@@ -157,8 +157,17 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     status = await speech.init();
     if (speech.lastError != null) lastError = speech.lastError;
 
-    // 监听随录像联动：开始录像再启动识别，停止录像即停识别；进页不自动起第二套监听。
-    if (isFallback) {
+    // 进页即起监听，提词页停留时量表一直有数据；录像开始只兜底确保在跑、不重复起。
+    if (!isFallback) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (_disposed) return;
+        try {
+          await _startListening();
+        } on NativeCaptureException catch (e) {
+          DiagLog.instance.log('recognition_start_failed', {'code': e.code});
+        }
+      });
+    } else {
       DiagLog.instance.log('runner_setup_fallback', {'status': status.name});
     }
     notifyListeners();
@@ -304,17 +313,6 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     }
   }
 
-  /// 录像停止后停掉识别监听。
-  Future<void> stopListeningForRecording() async {
-    _wantListening = false;
-    micLevel = 0;
-    if (speech.isListening) {
-      await speech.stop();
-    }
-    status = SpeechStatus.authorized;
-    notifyListeners();
-  }
-
   /// 开始录像（前置视频 + 麦克风音频）。失败抛出 [NativeCaptureException]。
   /// 按下瞬间先进入启动中态，不等原生回调；5 秒内没起录报可见错误。
   Future<void> startRecording() async {
@@ -392,7 +390,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
       albumAssetId = video.albumAssetId;
       albumErrorCode = video.albumErrorCode;
       albumErrorMessage = video.albumErrorMessage;
-      await stopListeningForRecording();
+      // 录像结束不停识别监听，提词页停留期间量表持续有数据。
       DiagLog.instance.log('record_stop', {
         'fileName': video.path.split('/').last,
         'duration': video.duration.toStringAsFixed(2),
@@ -436,12 +434,20 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     );
   }
 
-  /// 重来：清空进度、回到顶部；监听随下次录像联动启动，不在此自动起。
+  /// 重来：清空进度、回到顶部并恢复监听。
   Future<void> reset() async {
     _completed = false;
     model.reset();
     scroll.jumpToTop();
     micLevel = 0;
+    notifyListeners();
+    if (!isFallback) {
+      try {
+        await _startListening();
+      } on NativeCaptureException catch (e) {
+        DiagLog.instance.log('recognition_start_failed', {'code': e.code});
+      }
+    }
     notifyListeners();
   }
 

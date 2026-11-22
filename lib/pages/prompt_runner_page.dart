@@ -280,11 +280,15 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
             ),
           ),
 
-          // 右上角分段电平条：数据源为识别引擎同一路 tap 回推的 audio_level，未识别时全灰。
+          // 右上角分段电平条：只在量表子树监听 controller，避免整页随 10Hz 电平重建。
           Positioned(
             top: 56,
             right: 16,
-            child: _LevelMeter(level: _controller.micLevel),
+            child: ListenableBuilder(
+              listenable: _controller,
+              builder: (context, _) =>
+                  _LevelMeter(level: _controller.micLevel),
+            ),
           ),
 
           // 录制状态横幅：启动中提示文案；已在录显示红点 + 大号读秒。

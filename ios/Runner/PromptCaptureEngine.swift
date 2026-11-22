@@ -1091,7 +1091,7 @@ extension PromptCaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate,
     /// 从同一路 tap buffer 算 RMS 电平（0~1），轻微平滑后节流约 100ms 回推 audio_level；
     /// 不新建引擎、不走第二路采集。非 Float32 格式或无数据时静默跳过电平，不影响识别 append。
     private func pushLevel(from pcmBuffer: AVAudioPCMBuffer) {
-        guard pcmBuffer.format.commonFormat == .float32,
+        guard pcmBuffer.format.commonFormat == .pcmFormatFloat32,
               let channelData = pcmBuffer.floatChannelData else { return }
         let frameCount = Int(pcmBuffer.frameLength)
         let channelCount = Int(pcmBuffer.format.channelCount)
@@ -1109,8 +1109,16 @@ extension PromptCaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate,
         }
         guard sampleCount > 0 else { return }
         let rms = sqrt(sumSquares / Double(sampleCount))
-        let raw = min(1.0, rms * 6.0)
-        levelSmooth = 0.65 * levelSmooth + 0.35 * raw
+        // dBFS 归一化：-50dB 当作静音（0），-12dB 当作大声（1）；正常说话落在中段。
+        let db = 20.0 * log10(max(rms, 1e-7))
+        let raw = min(1.0, max(0.0, (db + 50.0) / 38.0))
+        // 非对称平滑：上冲快（0.8）、回落慢（0.3），既不拖峰值也不让条乱跳。
+        if raw > levelSmooth {
+            levelSmooth = 0.2 * levelSmooth + 0.8 * raw
+        } else {
+            levelSmooth = 0.7 * levelSmooth + 0.3 * raw
+        }
+        levelSmooth = min(1.0, max(0.0, levelSmooth))
 
         let now = Date()
         guard now.timeIntervalSince(lastLevelEmitAt) >= 0.1 else { return }
