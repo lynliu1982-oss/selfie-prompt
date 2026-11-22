@@ -225,11 +225,13 @@ class NativeCaptureService {
       throw NativeCaptureException(
         'channel_timeout',
         '原生调用超时（${callTimeout.inSeconds} 秒）：$method',
+        {'method': method},
       );
     } catch (e) {
       throw NativeCaptureException(
         'channel_error',
         '通道调用异常：$method，${e.runtimeType}',
+        {'method': method},
       );
     }
   }

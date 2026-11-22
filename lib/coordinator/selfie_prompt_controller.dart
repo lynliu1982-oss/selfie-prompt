@@ -34,6 +34,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
   Timer? _recordTimer;
   StreamSubscription<CaptureEvent>? _captureSub;
   bool _completed = false;
+  bool _disposed = false;
 
   /// 当前是否正在录像。
   bool isRecording = false;
@@ -128,21 +129,24 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     speech.onError = _handleSpeechError;
     speech.onLocaleChanged = _handleLocale;
 
-    // 进页立即解析一次语种，先把 chip 刷出来；不阻塞页面首帧。
-    unawaited(_resolveLocale());
+    // 首帧只渲染骨架；语种解析与识别启动都放到首帧之后，避免阻塞进页。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_disposed) return;
+      unawaited(_resolveLocale());
+    });
 
     status = await speech.init();
     if (speech.lastError != null) lastError = speech.lastError;
 
     if (!isFallback) {
-      try {
-        await _startListening();
-      } on NativeCaptureException catch (e) {
-        DiagLog.instance.log('recognition_start_failed', {
-          'code': e.code,
-        });
-        // 错误已写入 lastError 并 notifyListeners，由界面弹提示，不再向上抛。
-      }
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (_disposed) return;
+        try {
+          await _startListening();
+        } on NativeCaptureException catch (e) {
+          DiagLog.instance.log('recognition_start_failed', {'code': e.code});
+        }
+      });
     } else {
       DiagLog.instance.log('runner_setup_fallback', {'status': status.name});
     }
@@ -415,6 +419,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
 
   @override
   void dispose() {
+    _disposed = true;
     _watchdog?.cancel();
     _recordTimer?.cancel();
     _captureSub?.cancel();

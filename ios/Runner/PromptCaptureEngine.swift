@@ -39,6 +39,11 @@ final class PromptCaptureEngine: NSObject {
 
     private let sessionQueue = DispatchQueue(label: "prompt.capture.session", qos: .userInitiated)
     private let outputQueue = DispatchQueue(label: "prompt.capture.output", qos: .userInitiated)
+    /// 语种匹配 / 识别器创建放到该串行后台队列，避免阻塞主线程。
+    private let localeQueue = DispatchQueue(label: "prompt.capture.locale", qos: .userInitiated)
+    private var cachedSupportedLocales: [Locale]?
+    private var cachedLocaleKey: [String]?
+    private var cachedResolved: ResolvedLocale?
 
     private var session: AVCaptureSession?
     private var videoInput: AVCaptureDeviceInput?
@@ -447,6 +452,43 @@ final class PromptCaptureEngine: NSObject {
         ]
     }
 
+    /// 后台队列解析语种，结果回主线程；FlutterResult 只回调一次。
+    func resolveLocaleAsync(completion: @escaping (Result<[String: Any], CaptureEngineError>) -> Void) {
+        localeQueue.async {
+            do {
+                let resolved = try self.resolveRecognizerLocale()
+                let info: [String: Any] = [
+                    "locale": resolved.identifier,
+                    "onDevice": resolved.onDevice,
+                    "displayName": resolved.displayName,
+                ]
+                DispatchQueue.main.async { completion(.success(info)) }
+            } catch let error as CaptureEngineError {
+                DispatchQueue.main.async { completion(.failure(error)) }
+            } catch {
+                DispatchQueue.main.async {
+                    completion(.failure(CaptureEngineError(code: "unknown", message: error.localizedDescription)))
+                }
+            }
+        }
+    }
+
+    /// 后台队列启动识别（含会话配置、语种匹配、识别器创建），结果回主线程；只回调一次。
+    func startRecognitionAsync(completion: @escaping (Result<[String: Any], CaptureEngineError>) -> Void) {
+        localeQueue.async {
+            do {
+                let info = try self.startRecognition()
+                DispatchQueue.main.async { completion(.success(info)) }
+            } catch let error as CaptureEngineError {
+                DispatchQueue.main.async { completion(.failure(error)) }
+            } catch {
+                DispatchQueue.main.async {
+                    completion(.failure(CaptureEngineError(code: "unknown", message: error.localizedDescription)))
+                }
+            }
+        }
+    }
+
     @discardableResult
     func startRecognition() throws -> [String: Any] {
         do {
@@ -539,8 +581,17 @@ final class PromptCaptureEngine: NSObject {
     /// 匹配顺序：全等（忽略大小写与下划线/连字符）→ 去掉 region → script↔region 映射；
     /// 首选落空再取 preferredLanguages 的下一个。全部落空抛 `locale_unsupported`，
     /// details 携带尝试过的候选列表。
+    private func supportedLocaleList() -> [Locale] {
+        if let cached = cachedSupportedLocales { return cached }
+        let list = SFSpeechRecognizer.supportedLocales()
+        cachedSupportedLocales = list
+        return list
+    }
+
     private func resolveRecognizerLocale() throws -> ResolvedLocale {
-        let supported = SFSpeechRecognizer.supportedLocales()
+        let preferred = Locale.preferredLanguages
+        if cachedLocaleKey == preferred, let cached = cachedResolved { return cached }
+        let supported = supportedLocaleList()
         let supportedIds = supported.map { $0.identifier }
         let normalizedSupported = Set(supportedIds.map { Self.normalizeId($0) })
         // supported 侧同样去掉 region：preferred `en` 可命中 supported `en-US`。
@@ -596,7 +647,10 @@ final class PromptCaptureEngine: NSObject {
         let onDevice = recognizer.supportsOnDeviceRecognition
         let rawName = Locale.current.localizedString(forIdentifier: identifier) ?? identifier
         let displayName = "\(rawName)（\(onDevice ? "设备端" : "在线")）"
-        return ResolvedLocale(identifier: identifier, onDevice: onDevice, displayName: displayName)
+        let resolved = ResolvedLocale(identifier: identifier, onDevice: onDevice, displayName: displayName)
+        cachedLocaleKey = Locale.preferredLanguages
+        cachedResolved = resolved
+        return resolved
     }
 
     private static func normalizeId(_ id: String) -> String {
@@ -880,27 +934,25 @@ final class PromptCaptureBridge: NSObject {
             result(docs.path)
 
         case "getRecognitionLocale":
-            do {
-                let info = try engine.localeInfo()
-                result(info)
-            } catch let error as CaptureEngineError {
-                NSLog("[PromptCapture] getRecognitionLocale failed %@: %@", error.code, error.message)
-                result(FlutterError(code: error.code, message: error.message, details: error.details))
-            } catch {
-                NSLog("[PromptCapture] getRecognitionLocale failed unknown: %@", error.localizedDescription)
-                result(FlutterError(code: "unknown", message: error.localizedDescription, details: nil))
+            engine.resolveLocaleAsync { outcome in
+                switch outcome {
+                case .success(let payload):
+                    result(payload)
+                case .failure(let error):
+                    NSLog("[PromptCapture] getRecognitionLocale failed %@: %@", error.code, error.message)
+                    result(FlutterError(code: error.code, message: error.message, details: error.details))
+                }
             }
 
         case "startRecognition":
-            do {
-                let info = try engine.startRecognition()
-                result(info)
-            } catch let error as CaptureEngineError {
-                NSLog("[PromptCapture] startRecognition failed %@: %@", error.code, error.message)
-                result(FlutterError(code: error.code, message: error.message, details: error.details))
-            } catch {
-                NSLog("[PromptCapture] startRecognition failed unknown: %@", error.localizedDescription)
-                result(FlutterError(code: "unknown", message: error.localizedDescription, details: nil))
+            engine.startRecognitionAsync { outcome in
+                switch outcome {
+                case .success(let payload):
+                    result(payload)
+                case .failure(let error):
+                    NSLog("[PromptCapture] startRecognition failed %@: %@", error.code, error.message)
+                    result(FlutterError(code: error.code, message: error.message, details: error.details))
+                }
             }
 
         case "stopRecognition":
