@@ -23,6 +23,9 @@ class _LibraryPageState extends State<LibraryPage> {
     super.initState();
     DiagLog.instance.log('library_open', {'count': widget.library.items.length});
     widget.library.addListener(_refresh);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) DiagLog.instance.log('library_build_ok');
+    });
   }
 
   @override
@@ -36,6 +39,7 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Future<void> _create() async {
+    DiagLog.instance.log('tap_new');
     final result = await Navigator.of(context).push<PromptItem>(
       MaterialPageRoute(
         builder: (_) => EditorPage(library: widget.library),
@@ -57,15 +61,20 @@ class _LibraryPageState extends State<LibraryPage> {
     }
   }
 
-  void _start(PromptItem item) {
+  Future<void> _start(PromptItem item) async {
+    DiagLog.instance.log('tap_card', {'itemId': item.id});
+    DiagLog.instance.log('library_tap', {'itemId': item.id});
     DiagLog.instance.log('prompt_tap', {'itemId': item.id});
-    Navigator.of(context).push(
+    await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) =>
             PromptRunnerPage(library: widget.library, item: item),
       ),
     );
-    DiagLog.instance.log('runner_page_pushed', {'itemId': item.id});
+    if (mounted) {
+      DiagLog.instance
+          .log('runner_push_result', {'itemId': item.id, 'pushed': true});
+    }
   }
 
   Future<void> _openSettings() async {

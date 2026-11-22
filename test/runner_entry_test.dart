@@ -1,0 +1,130 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:selfie_prompt_demo/data/prompt_library.dart';
+import 'package:selfie_prompt_demo/pages/editor_page.dart';
+import 'package:selfie_prompt_demo/pages/library_page.dart';
+import 'package:selfie_prompt_demo/pages/prompt_runner_page.dart';
+
+/// 进页回归：首帧不抛、导航能推入、反复进 5 次不挂、窄屏长文案不溢出。
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late MethodChannel channel;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    channel = const MethodChannel('selfie_prompt/capture');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'requestAuth':
+          return {'camera': true, 'microphone': true, 'speech': true};
+        case 'getRecognitionLocale':
+          return {
+            'locale': 'zh-CN',
+            'onDevice': true,
+            'displayName': '中文（设备端）',
+          };
+        case 'startRecognition':
+          return {
+            'locale': 'zh-CN',
+            'onDevice': true,
+            'displayName': '中文（设备端）',
+          };
+        case 'stopRecognition':
+          return {'stopped': true};
+        case 'getDocumentsDir':
+          return '/docs';
+      }
+      return null;
+    });
+  });
+
+  testWidgets('直接 pump 提词页首帧不抛异常', (tester) async {
+    final library = await PromptLibrary.load();
+    await tester.pumpWidget(
+      MaterialApp(home: PromptRunnerPage(library: library, item: library.items.first)),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.takeException(), isNull);
+    expect(find.byType(PromptRunnerPage), findsOneWidget);
+  });
+
+  testWidgets('点新建按钮推入编辑页', (tester) async {
+    final library = await PromptLibrary.load();
+    await tester.pumpWidget(MaterialApp(home: LibraryPage(library: library)));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    await tester.tap(find.text('新建提示词'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(EditorPage), findsOneWidget);
+  });
+
+  testWidgets('列表点卡片后提词页入栈成功', (tester) async {
+    final library = await PromptLibrary.load();
+    await tester.pumpWidget(MaterialApp(home: LibraryPage(library: library)));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    await tester.tap(find.text('自我介绍'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(PromptRunnerPage), findsOneWidget);
+  });
+
+  testWidgets('连续进页 5 次再返回，无异常', (tester) async {
+    final library = await PromptLibrary.load();
+    await tester.pumpWidget(MaterialApp(home: LibraryPage(library: library)));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    for (var i = 0; i < 5; i++) {
+      await tester.tap(find.text('自我介绍'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.takeException(), isNull, reason: '第 ${i + 1} 次进页抛异常');
+      expect(find.byType(PromptRunnerPage), findsOneWidget);
+
+      Navigator.of(tester.element(find.byType(PromptRunnerPage))).pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(tester.takeException(), isNull, reason: '第 ${i + 1} 次返回抛异常');
+      expect(find.byType(PromptRunnerPage), findsNothing);
+    }
+  });
+
+  testWidgets('320pt 窄屏 + 超长语种文案不 RenderFlex 溢出', (tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getRecognitionLocale' || call.method == 'startRecognition') {
+        return {
+          'locale': 'en-US',
+          'onDevice': false,
+          'displayName':
+              'English（在线）abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz',
+        };
+      }
+      if (call.method == 'requestAuth') {
+        return {'camera': true, 'microphone': true, 'speech': true};
+      }
+      return null;
+    });
+
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1.0;
+    final library = await PromptLibrary.load();
+    await tester.pumpWidget(
+      MaterialApp(home: PromptRunnerPage(library: library, item: library.items.first)),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.takeException(), isNull);
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+}

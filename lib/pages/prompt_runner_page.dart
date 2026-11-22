@@ -31,20 +31,34 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   final _listKey = GlobalKey();
   String? _shownErrorKey;
   String? _previewError;
+  String? _initError;
+  bool _firstFrameLogged = false;
 
   AppSettings get _settings => widget.library.settings;
 
   @override
   void initState() {
     super.initState();
+    DiagLog.instance.log('runner_pushed', {'itemId': widget.item.id});
     DiagLog.instance.log('runner_page_open', {'itemId': widget.item.id});
     _controller = SelfiePromptController(promptText: widget.item.text);
     _controller.addListener(_onControllerChanged);
     try {
       _controller.setup();
-    } catch (e) {
-      DiagLog.instance.log('runner_setup_thrown', {'error': e.runtimeType});
+    } catch (e, stack) {
+      _initError = '${e.runtimeType}: ${e.toString()}';
+      DiagLog.instance.log('runner_setup_thrown', {
+        'error': e.runtimeType.toString(),
+        'message': e.toString(),
+        'stack': stack.toString().split('\n').take(5).join(' | '),
+      });
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_firstFrameLogged) return;
+      _firstFrameLogged = true;
+      if (!mounted) return;
+      DiagLog.instance.log('runner_firstframe', {'itemId': widget.item.id});
+    });
   }
 
   @override
@@ -187,6 +201,12 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (_initError != null) {
+      return Scaffold(
+        backgroundColor: Colors.black,
+        body: _PreviewPlaceholder(message: '提词页初始化失败：$_initError'),
+      );
+    }
     final size = MediaQuery.of(context).size;
     final sheetHeight = size.height * 0.62;
 
