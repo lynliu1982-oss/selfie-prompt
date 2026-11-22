@@ -4,6 +4,7 @@ import AVFoundation
 import Speech
 import CoreMedia
 import CoreVideo
+import AudioToolbox
 
 /// 原生采集 / 识别侧抛出的错误：code 与 message 都会透传给 Dart。
 struct CaptureEngineError: Error {
@@ -104,7 +105,7 @@ final class PromptCaptureEngine: NSObject {
             throw CaptureEngineError(code: "device_unavailable", message: "摄像头输入创建失败：\(error.localizedDescription)")
         }
 
-        guard let audioDevice = AVCaptureDevice.default(.builtInMicrophone, for: .audio) else {
+        guard let audioDevice = AVCaptureDevice.default(.builtInMicrophone, for: .audio, position: .unspecified) else {
             throw CaptureEngineError(code: "device_unavailable", message: "未检测到麦克风")
         }
         let audioInput: AVCaptureDeviceInput
@@ -123,7 +124,7 @@ final class PromptCaptureEngine: NSObject {
         let videoOutput = AVCaptureVideoDataOutput()
         videoOutput.alwaysDiscardsLateVideoFrames = true
         videoOutput.videoSettings = [
-            kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
         ]
         guard session.canAddOutput(videoOutput) else {
             throw CaptureEngineError(code: "capture_session_failed", message: "无法添加视频数据输出")
@@ -152,7 +153,7 @@ final class PromptCaptureEngine: NSObject {
     private func activateAudioSession() throws {
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.record, mode: .videoRecording, options: [.allowBluetooth])
+            try session.setCategory(.record, mode: .videoRecording, options: [.allowBluetoothHFP])
             try session.setActive(true, options: [])
         } catch {
             throw CaptureEngineError(code: "audio_session_failed", message: "音频会话启动失败：\(error.localizedDescription)")
@@ -456,7 +457,7 @@ extension PromptCaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate,
 
         // 2) 转 PCM 喂给识别请求。
         guard recognizing, recognitionRequest != nil else { return }
-        guard let pcmBuffer = AVAudioPCMBuffer(sampleBuffer: sampleBuffer) else {
+        guard let pcmBuffer = makePCMBuffer(from: sampleBuffer) else {
             emitError(code: "pcm_conversion_failed", message: "无法从音频帧构建 PCM 缓冲区")
             return
         }
@@ -488,7 +489,7 @@ extension PromptCaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate,
         var inputUsed = false
         let inputBlock: AVAudioConverterInputBlock = { _, outStatus in
             if inputUsed {
-                outStatus.pointee = .noData
+                outStatus.pointee = .noDataNow
                 return nil
             }
             inputUsed = true
@@ -497,12 +498,61 @@ extension PromptCaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate,
         }
 
         var conversionError: NSError?
-        let status = converter.convert(to: outBuffer, error: &conversionError, with: inputBlock)
+        let status = converter.convert(to: outBuffer, error: &conversionError, withInputFrom: inputBlock)
         if status == .error, let err = conversionError {
             emitError(code: "pcm_conversion_failed", message: "PCM 格式转换失败：\(err.localizedDescription)")
             return
         }
         recognitionRequest?.append(outBuffer)
+    }
+
+    /// 从音频 CMSampleBuffer 拷贝出 PCM 缓冲区（当前 SDK 无 sampleBuffer 构造器，按 ASBD 手动拷贝）。
+    private func makePCMBuffer(from sampleBuffer: CMSampleBuffer) -> AVAudioPCMBuffer? {
+        guard let formatDesc = CMSampleBufferGetFormatDescription(sampleBuffer) else { return nil }
+        guard var asbd = CMAudioFormatDescriptionGetStreamBasicDescription(formatDesc)?.pointee else { return nil }
+        guard let format = AVAudioFormat(streamDescription: &asbd) else { return nil }
+        let frames = CMSampleBufferGetNumSamples(sampleBuffer)
+        guard frames > 0 else { return nil }
+        guard let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)) else { return nil }
+        pcm.frameLength = AVAudioFrameCount(frames)
+
+        var audioBufferList = AudioBufferList()
+        var blockBuffer: CMBlockBuffer?
+        let status = CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
+            sampleBuffer,
+            bufferListSizeNeededOut: nil,
+            bufferListOut: &audioBufferList,
+            bufferListSize: MemoryLayout<AudioBufferList>.size(ofValue: audioBufferList),
+            blockBufferAllocator: nil,
+            blockBufferMemoryAllocator: nil,
+            flags: kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment,
+            blockBufferOut: &blockBuffer
+        )
+        guard status == noErr else { return nil }
+
+        let buffers = UnsafeMutableAudioBufferListPointer(&audioBufferList)
+        let channelCount = Int(format.channelCount)
+        let bytesPerFrame = Int(format.streamDescription.pointee.mBytesPerFrame)
+        let byteCount = Int(frames) * bytesPerFrame
+
+        if format.commonFormat == .pcmFormatInt16 {
+            guard let dst = pcm.int16ChannelData else { return nil }
+            for ch in 0..<channelCount {
+                guard let srcData = buffers[ch].mData else { continue }
+                dst[ch].withMemoryRebound(to: UInt8.self, capacity: byteCount) { dstBytes in
+                    memcpy(dstBytes, srcData, byteCount)
+                }
+            }
+        } else {
+            guard let dst = pcm.floatChannelData else { return nil }
+            for ch in 0..<channelCount {
+                guard let srcData = buffers[ch].mData else { continue }
+                dst[ch].withMemoryRebound(to: UInt8.self, capacity: byteCount) { dstBytes in
+                    memcpy(dstBytes, srcData, byteCount)
+                }
+            }
+        }
+        return pcm
     }
 
     func speechRecognizer(_ speechRecognizer: SFSpeechRecognizer, availabilityDidChange available: Bool) {
@@ -535,14 +585,14 @@ final class PromptCaptureBridge: NSObject {
         eventChannel = FlutterEventChannel(name: "selfie_prompt/capture_events", binaryMessenger: messenger)
         eventChannel?.setStreamHandler(self)
 
-        registrar.registerViewFactory(PromptPreviewFactory(engine: engine), withId: "selfie_prompt/preview")
+        registrar.register(PromptPreviewFactory(engine: engine), withId: "selfie_prompt/preview")
 
         engine.onEvent = { [weak self] event in
             self?.eventSink?(event)
         }
     }
 
-    private func handle(call: FlutterMethodCall, result: FlutterResult) {
+    private func handle(call: FlutterMethodCall, result: @escaping FlutterResult) {
         switch call.method {
         case "requestAuth":
             engine.requestPermissions { grants in
@@ -599,12 +649,14 @@ final class PromptCaptureBridge: NSObject {
 }
 
 extension PromptCaptureBridge: FlutterStreamHandler {
-    func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) {
+    func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
         eventSink = events
+        return nil
     }
 
-    func onCancel(withArguments arguments: Any?) {
+    func onCancel(withArguments arguments: Any?) -> FlutterError? {
         eventSink = nil
+        return nil
     }
 }
 
@@ -618,7 +670,7 @@ final class PromptPreviewFactory: NSObject, FlutterPlatformViewFactory {
 
     func create(withFrame frame: CGRect,
                 viewIdentifier viewId: Int64,
-                arguments args: Any?) -> NSObject<FlutterPlatformView> {
+                arguments args: Any?) -> any FlutterPlatformView {
         return PromptPreviewPlatformView(frame: frame, engine: engine)
     }
 }
