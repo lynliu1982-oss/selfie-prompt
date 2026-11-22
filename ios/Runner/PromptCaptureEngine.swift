@@ -643,6 +643,8 @@ final class PromptCaptureEngine: NSObject {
                     "type": "recognition",
                     "text": text,
                     "isFinal": result.isFinal,
+                    "taps": self.recognitionTapCount,
+                    "buffers": self.recognitionBufferCount,
                 ])
                 if result.isFinal {
                     self.recognizing = false

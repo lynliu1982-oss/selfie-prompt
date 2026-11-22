@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -33,6 +34,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   String? _previewError;
   String? _initError;
   bool _firstFrameLogged = false;
+  Timer? _uiRefreshTimer;
 
   AppSettings get _settings => widget.library.settings;
 
@@ -59,10 +61,16 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
       if (!mounted) return;
       DiagLog.instance.log('runner_firstframe', {'itemId': widget.item.id});
     });
+    // 页面自己起 100ms 定时器直接读录制态 / 时长刷新，事件丢了读秒也在走。
+    _uiRefreshTimer = Timer.periodic(const Duration(milliseconds: 100), (_) {
+      if (!mounted) return;
+      if (_controller.recordingActive) setState(() {});
+    });
   }
 
   @override
   void dispose() {
+    _uiRefreshTimer?.cancel();
     _controller.removeListener(_onControllerChanged);
     _controller.dispose();
     super.dispose();
@@ -267,6 +275,68 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
             ),
           ),
 
+          // 录制状态横幅：启动中提示文案；已在录显示红点 + 大号读秒。
+          if (_controller.recordingActive)
+            Positioned(
+              top: 96,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.55),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: _controller.isStarting
+                      ? const Text(
+                          '正在启动录制…',
+                          style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600),
+                        )
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 12,
+                              height: 12,
+                              decoration: const BoxDecoration(
+                                color: Color(0xFFE53935),
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              '录制中 ${formatRecordElapsed(_controller.recordElapsed)}',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 20,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                ),
+              ),
+            ),
+
+          // 右上角 REC 角标：录制时出现，停止消失。
+          if (_controller.isRecording)
+            Positioned(
+              top: 96,
+              right: 16,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE53935).withValues(alpha: 0.9),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Text(
+                  'REC',
+                  style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800),
+                ),
+              ),
+            ),
+
           // 底部磨砂浮层。
           Positioned(
             left: 0,
@@ -412,16 +482,6 @@ class _IconCircleButton extends StatelessWidget {
   }
 }
 
-/// 停止录像后的汇总文案：时长 + 大小 + 相册状态 + 沙盒路径。
-String _recordedSummary(SelfiePromptController c) {
-  final duration = c.recordedDuration?.toStringAsFixed(1) ?? '0.0';
-  final size = formatFileSize(c.recordedSizeBytes);
-  final album = c.albumSaved
-      ? '，已存相册'
-      : (c.albumErrorCode != null ? '，相册未存' : '');
-  return '已保存 $duration 秒 · $size$album\n${c.recordedPath ?? ''}';
-}
-
 /// 下部磨砂浮层：提示词列表 + 进度条 + 提示文案 + 操作按钮。
 class _PromptSheet extends StatelessWidget {
   final SelfiePromptController controller;
@@ -484,15 +544,30 @@ class _PromptSheet extends StatelessWidget {
               if (controller.recordedPath != null) ...[
                 const SizedBox(height: 8),
                 Center(
-                  child: Text(
-                    _recordedSummary(controller),
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Color(0xFF9BE39B),
-                      fontSize: 11,
-                    ),
+                  child: Column(
+                    children: [
+                      Text(
+                        '已录时长 ${(controller.recordedDuration ?? 0).toStringAsFixed(1)} 秒',
+                        style: const TextStyle(color: Color(0xFF9BE39B), fontSize: 12),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '文件大小 ${formatFileSize(controller.recordedSizeBytes)}',
+                        style: const TextStyle(color: Color(0xFF9BE39B), fontSize: 12),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        controller.albumSaved
+                            ? '已存入相册'
+                            : '相册未存：${controller.albumErrorMessage ?? controller.albumErrorCode ?? '未知原因'}',
+                        style: TextStyle(
+                          color: controller.albumSaved
+                              ? const Color(0xFF9BE39B)
+                              : const Color(0xFFFFC66D),
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -553,7 +628,8 @@ class _ActionRow extends StatelessWidget {
         ),
         _PrimaryButton(controller: controller, onTap: onPrimary),
         _RecordButton(
-          isRecording: controller.isRecording,
+          active: controller.recordingActive,
+          starting: controller.isStarting,
           elapsed: controller.recordElapsed,
           onTap: onRecord,
         ),
@@ -666,14 +742,16 @@ class _PrimaryButton extends StatelessWidget {
   }
 }
 
-/// 录像按钮：红色圆形；录制中显示停止方块与计时。
+/// 录像按钮：按下瞬间即切停止态（红底白色方点）；启动中显示「启动中」，录制中显示计时。
 class _RecordButton extends StatelessWidget {
-  final bool isRecording;
+  final bool active;
+  final bool starting;
   final Duration elapsed;
   final VoidCallback onTap;
 
   const _RecordButton({
-    required this.isRecording,
+    required this.active,
+    required this.starting,
     required this.elapsed,
     required this.onTap,
   });
@@ -688,23 +766,23 @@ class _RecordButton extends StatelessWidget {
         width: 64,
         height: 64,
         decoration: BoxDecoration(
-          color: isRecording
+          color: active
               ? AppColors.danger
               : AppColors.danger.withValues(alpha: 0.25),
           shape: BoxShape.circle,
-          border: isRecording ? null : Border.all(color: AppColors.danger, width: 2),
+          border: active ? null : Border.all(color: AppColors.danger, width: 2),
         ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
-              isRecording ? Icons.stop : Icons.videocam,
+              active ? Icons.stop : Icons.videocam,
               color: Colors.white,
               size: 22,
             ),
             const SizedBox(height: 4),
             Text(
-              isRecording ? _timerText : '录像',
+              active ? (starting ? '启动中' : _timerText) : '录像',
               style: const TextStyle(color: Colors.white, fontSize: 11),
             ),
           ],

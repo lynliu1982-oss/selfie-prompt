@@ -38,8 +38,17 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
   bool _completed = false;
   bool _disposed = false;
 
-  /// 当前是否正在录像。
+  /// 当前是否正在录像（原生已真正开录）。
   bool isRecording = false;
+
+  /// 点击后、原生确认开录前的启动中态；按钮 / 横幅立即进入该态，不等通道回调。
+  bool isStarting = false;
+
+  /// 启动看门狗：5 秒内没真正起录就报可见错误。
+  Timer? _recordStartWatchdog;
+
+  /// 界面是否处于「启动中或已在录」。
+  bool get recordingActive => isStarting || isRecording;
 
   /// 最近一次落盘视频的路径与时长（秒）。
   String? recordedPath;
@@ -301,18 +310,38 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
   }
 
   /// 开始录像（前置视频 + 麦克风音频）。失败抛出 [NativeCaptureException]。
+  /// 按下瞬间先进入启动中态，不等原生回调；5 秒内没起录报可见错误。
   Future<void> startRecording() async {
     lastError = null;
+    recordedPath = null;
+    recordedDuration = null;
+    recordedSizeBytes = null;
+    albumSaved = false;
+    albumAssetId = null;
+    albumErrorCode = null;
+    albumErrorMessage = null;
+    isStarting = true;
+    isRecording = false;
+    notifyListeners();
+
+    _recordStartWatchdog?.cancel();
+    _recordStartWatchdog = Timer(const Duration(seconds: 5), () {
+      if (_disposed || isRecording) return;
+      isStarting = false;
+      lastError = NativeCaptureException(
+        'record_start_timeout',
+        '5 秒内未启动录制，请检查相机 / 麦克风权限后重试',
+      );
+      DiagLog.instance.log('record_start_failed', {'code': 'record_start_timeout'});
+      notifyListeners();
+    });
+
     try {
       await capture.startRecord();
+      if (_disposed) return;
+      _recordStartWatchdog?.cancel();
+      isStarting = false;
       isRecording = true;
-      recordedPath = null;
-      recordedDuration = null;
-      recordedSizeBytes = null;
-      albumSaved = false;
-      albumAssetId = null;
-      albumErrorCode = null;
-      albumErrorMessage = null;
       _recordStartAt = DateTime.now();
       _recordTimer?.cancel();
       // 计时器 100ms 刷新，保证按钮计时走格。
@@ -322,6 +351,10 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
       DiagLog.instance.log('record_start');
       notifyListeners();
     } catch (e) {
+      _recordStartWatchdog?.cancel();
+      isStarting = false;
+      isRecording = false;
+      _recordStartAt = null;
       final err = _wrapCaptureError(e);
       lastError = err;
       DiagLog.instance.log('record_start_failed', {'code': err.code});
@@ -332,7 +365,14 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
 
   /// 停止录像，返回落盘结果；失败抛出 [NativeCaptureException]。
   Future<RecordedVideo?> stopRecording() async {
-    if (!isRecording) return null;
+    if (!recordingActive) return null;
+    _recordStartWatchdog?.cancel();
+    if (!isRecording) {
+      // 启动中就被点停：复位态，不向原生发停止。
+      isStarting = false;
+      notifyListeners();
+      return null;
+    }
     try {
       final video = await capture.stopRecord();
       isRecording = false;
@@ -413,7 +453,9 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
       case RecordingStateEvent(:final status, :final path, :final duration):
         if (status == 'stopped') {
           isRecording = false;
+          isStarting = false;
           _recordTimer?.cancel();
+          _recordStartWatchdog?.cancel();
           _recordStartAt = null;
           if (path != null && path.isNotEmpty) {
             recordedPath = path;
@@ -421,7 +463,9 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
           }
         } else if (status == 'cancelled') {
           isRecording = false;
+          isStarting = false;
           _recordTimer?.cancel();
+          _recordStartWatchdog?.cancel();
           _recordStartAt = null;
         }
         notifyListeners();
@@ -462,6 +506,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     _disposed = true;
     _watchdog?.cancel();
     _recordTimer?.cancel();
+    _recordStartWatchdog?.cancel();
     _cancelSilentTimer();
     _captureSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);

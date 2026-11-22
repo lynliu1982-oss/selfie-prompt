@@ -103,7 +103,16 @@ class RecognitionEvent extends CaptureEvent {
   final String text;
   final bool isFinal;
 
-  const RecognitionEvent({required this.text, required this.isFinal});
+  /// 音频回调块数（taps）与成功 append 给识别请求的块数（buffers）。
+  final int taps;
+  final int buffers;
+
+  const RecognitionEvent({
+    required this.text,
+    required this.isFinal,
+    this.taps = 0,
+    this.buffers = 0,
+  });
 }
 
 /// 识别语种 / 引擎类型信息变更（启动成功、切换时回推）。
@@ -259,6 +268,8 @@ class NativeCaptureService {
         return RecognitionEvent(
           text: (map['text'] as String? ?? ''),
           isFinal: map['isFinal'] == true,
+          taps: (map['taps'] as num?)?.toInt() ?? 0,
+          buffers: (map['buffers'] as num?)?.toInt() ?? 0,
         );
       case 'recognition_info':
         return RecognitionInfoEvent(
