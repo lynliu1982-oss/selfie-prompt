@@ -1029,7 +1029,7 @@ extension PromptCaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate,
         targetFormat = nil
 
         let format = input.outputFormat(forBus: 0)
-        recognitionEngine.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
+        input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
             self?.feedRecognitionBuffer(buffer)
         }
         recognitionEngine.prepare()
