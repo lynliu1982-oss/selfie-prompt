@@ -62,6 +62,7 @@ final class PromptCaptureEngine: NSObject {
     private var recognizer: SFSpeechRecognizer?
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
+    private var recognitionRenewalTimer: Timer?
     private var recognitionStartAt: Date?
     private var recognitionBufferCount = 0
     private var recognitionTapCount = 0
@@ -180,7 +181,7 @@ final class PromptCaptureEngine: NSObject {
     private func activateAudioSession() throws {
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.record, mode: .videoRecording, options: [.allowBluetoothHFP])
+            try session.setCategory(.playAndRecord, mode: .videoRecording, options: [.allowBluetoothHFP, .defaultToSpeaker])
             try session.setActive(true, options: [])
         } catch {
             throw CaptureEngineError(code: "audio_session_failed", message: "音频会话启动失败：\(error.localizedDescription)")
@@ -645,11 +646,13 @@ final class PromptCaptureEngine: NSObject {
                 ])
                 if result.isFinal {
                     self.recognizing = false
-                    self.emitDiag("recognition_end", ["reason": "final", "buffers": self.recognitionBufferCount])
+                    self.recognitionRenewalTimer?.invalidate()
+                    self.emitDiag("recognition_end", ["reason": "final", "buffers": self.recognitionBufferCount, "taps": self.recognitionTapCount])
                 }
             }
             if let error = error as NSError? {
                 self.recognizing = false
+                self.recognitionRenewalTimer?.invalidate()
                 self.emitDiag("recognition_failed", [
                     "code": "recognition_failed",
                     "message": error.localizedDescription,
@@ -677,6 +680,14 @@ final class PromptCaptureEngine: NSObject {
         self.resolvedLocale = resolved
         self.recognizing = true
 
+        // 单个 task 约 1 分钟被系统掐断：50 秒左右 endAudio 取 final，由 Dart 侧自动续听重建。
+        self.recognitionRenewalTimer?.invalidate()
+        self.recognitionRenewalTimer = Timer.scheduledTimer(withTimeInterval: 50, repeats: false) { [weak self] _ in
+            guard let self = self, self.recognizing else { return }
+            self.emitDiag("recognition_renewal", ["reason": "50s", "buffers": self.recognitionBufferCount])
+            self.recognitionRequest?.endAudio()
+        }
+
         emitDiag("recognition_ready", [
             "locale": resolved.identifier,
             "onDevice": true,
@@ -696,6 +707,8 @@ final class PromptCaptureEngine: NSObject {
     }
 
     func stopRecognition() {
+        recognitionRenewalTimer?.invalidate()
+        recognitionRenewalTimer = nil
         if recognizing {
             emitDiag("recognition_end", ["reason": "stop", "buffers": recognitionBufferCount, "taps": recognitionTapCount])
         }
