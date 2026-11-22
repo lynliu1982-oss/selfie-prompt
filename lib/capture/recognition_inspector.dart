@@ -119,6 +119,8 @@ class RecognitionInspector {
         lastErrorCode = code;
       case RecordingStateEvent():
         break;
+      case AudioLevelEvent():
+        break;
     }
     onChanged?.call();
   }

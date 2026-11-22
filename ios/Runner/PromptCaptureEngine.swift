@@ -73,15 +73,15 @@ final class PromptCaptureEngine: NSObject {
     private var recognitionFormatLogged = false
     private var firstPartialEmitted = false
     private var recognizing = false
+    // 电平表：同一路 tap buffer 算 RMS，轻微平滑后节流约 100ms 回推 audio_level，不另起采集。
+    private var levelSmooth: Double = 0
+    private var lastLevelEmitAt: Date = Date(timeIntervalSince1970: 0)
     /// 收尾流程：endAudio 后先等 final / 错误，超时兜底，再 cancel 清理。
     private var recognitionStopAt: Date?
     private var recognitionCleanedUp = false
     private var recognitionStopWatchdog: Timer?
     private var audioOutputAttachedAt: Date?
     private var resolvedLocale: ResolvedLocale?
-
-    private var converter: AVAudioConverter?
-    private var targetFormat: AVAudioFormat?
 
     /// 识别专用独立音频引擎：与录像采集会话分离，只在 inputNode 上装 tap 取麦克风。
     private let recognitionEngine = AVAudioEngine()
@@ -137,6 +137,7 @@ final class PromptCaptureEngine: NSObject {
         if configured { return }
 
         let session = AVCaptureSession()
+        session.automaticallyConfiguresApplicationAudioSession = false
         session.sessionPreset = .hd1280x720
 
         guard let videoDevice = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front) else {
@@ -259,6 +260,15 @@ final class PromptCaptureEngine: NSObject {
             view.layer.addSublayer(layer)
         }
         sessionQueue.async {
+            do {
+                try self.activateAudioSession()
+            } catch let error as CaptureEngineError {
+                self.emitError(code: error.code, message: error.message)
+                return
+            } catch {
+                self.emitError(code: "audio_session_failed", message: error.localizedDescription)
+                return
+            }
             guard let session = self.session, !session.isRunning else { return }
             session.startRunning()
         }
@@ -738,18 +748,20 @@ final class PromptCaptureEngine: NSObject {
             }
         }
 
+        self.recognitionRequest = request
+        self.recognizing = true
         do {
             try startRecognitionEngine()
         } catch {
+            self.recognizing = false
+            self.recognitionRequest = nil
             task.cancel()
             throw error
         }
 
         self.recognizer = recognizer
-        self.recognitionRequest = request
         self.recognitionTask = task
         self.resolvedLocale = resolved
-        self.recognizing = true
 
         // 单个 task 约 1 分钟被系统掐断：50 秒左右 endAudio 取 final，由 Dart 侧自动续听重建。
         self.recognitionRenewalTimer?.invalidate()
@@ -810,6 +822,8 @@ final class PromptCaptureEngine: NSObject {
         recognitionTask = nil
         recognitionRequest = nil
         recognizing = false
+        levelSmooth = 0
+        emit(["type": "audio_level", "level": 0])
 
         recognitionEngine.inputNode.removeTap(onBus: 0)
         if recognitionEngineStarted {
@@ -1025,11 +1039,11 @@ extension PromptCaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate,
             recognitionEngine.stop()
             recognitionEngineStarted = false
         }
-        converter = nil
-        targetFormat = nil
-
         let format = input.outputFormat(forBus: 0)
-        input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            throw CaptureEngineError(code: "invalid_mic_format", message: "麦克风输入格式不可用")
+        }
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
             self?.feedRecognitionBuffer(buffer)
         }
         recognitionEngine.prepare()
@@ -1052,7 +1066,7 @@ extension PromptCaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate,
         ])
     }
 
-    /// 识别引擎 tap 回调：转 16k / 单声道 / Float32 / 非交错后 append 给识别请求。
+    /// 识别引擎 tap 回调：直接提交麦克风原始 PCM。
     private func feedRecognitionBuffer(_ pcmBuffer: AVAudioPCMBuffer) {
         guard recognizing, let request = recognitionRequest else { return }
         recognitionTapCount += 1
@@ -1068,56 +1082,40 @@ extension PromptCaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate,
             ])
         }
 
-        if converter == nil {
-            guard let target = AVAudioFormat(commonFormat: .pcmFormatFloat32,
-                                              sampleRate: 16000,
-                                              channels: 1,
-                                              interleaved: false) else {
-                emitError(code: "pcm_conversion_failed", message: "无法构造识别目标 PCM 格式")
-                return
-            }
-            guard let conv = AVAudioConverter(from: pcmBuffer.format, to: target) else {
-                emitError(code: "pcm_conversion_failed", message: "音频格式转换器初始化失败")
-                return
-            }
-            converter = conv
-            targetFormat = target
-        }
-        guard let targetFormat = targetFormat, let converter = converter else { return }
-
-        let ratio = targetFormat.sampleRate / pcmBuffer.format.sampleRate
-        let capacity = AVAudioFrameCount(Double(pcmBuffer.frameLength) * ratio + 16)
-        guard let outBuffer = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: capacity) else {
-            emitError(code: "pcm_conversion_failed", message: "识别 PCM 缓冲区分配失败")
-            return
-        }
-
-        var inputUsed = false
-        let inputBlock: AVAudioConverterInputBlock = { _, outStatus in
-            if inputUsed {
-                outStatus.pointee = .noDataNow
-                return nil
-            }
-            inputUsed = true
-            outStatus.pointee = .haveData
-            return pcmBuffer
-        }
-
-        var conversionError: NSError?
-        let status = converter.convert(to: outBuffer, error: &conversionError, withInputFrom: inputBlock)
-        if status == .error, let err = conversionError {
-            emitDiag("recognition_converter_error", [
-                "domain": err.domain,
-                "errorCode": err.code,
-                "message": err.localizedDescription,
-                "tapCount": recognitionTapCount,
-            ])
-            emitError(code: "pcm_conversion_failed", message: "PCM 格式转换失败：\(err.localizedDescription)")
-            return
-        }
-        guard status == .haveData, outBuffer.frameLength > 0 else { return }
-        request.append(outBuffer)
+        guard pcmBuffer.frameLength > 0 else { return }
+        request.append(pcmBuffer)
         recognitionBufferCount += 1
+        pushLevel(from: pcmBuffer)
+    }
+
+    /// 从同一路 tap buffer 算 RMS 电平（0~1），轻微平滑后节流约 100ms 回推 audio_level；
+    /// 不新建引擎、不走第二路采集。非 Float32 格式或无数据时静默跳过电平，不影响识别 append。
+    private func pushLevel(from pcmBuffer: AVAudioPCMBuffer) {
+        guard pcmBuffer.format.commonFormat == .float32,
+              let channelData = pcmBuffer.floatChannelData else { return }
+        let frameCount = Int(pcmBuffer.frameLength)
+        let channelCount = Int(pcmBuffer.format.channelCount)
+        guard frameCount > 0, channelCount > 0 else { return }
+
+        var sumSquares: Double = 0
+        var sampleCount = 0
+        for ch in 0..<channelCount {
+            let samples = channelData[ch]
+            for i in 0..<frameCount {
+                let s = Double(samples[i])
+                sumSquares += s * s
+                sampleCount += 1
+            }
+        }
+        guard sampleCount > 0 else { return }
+        let rms = sqrt(sumSquares / Double(sampleCount))
+        let raw = min(1.0, rms * 6.0)
+        levelSmooth = 0.65 * levelSmooth + 0.35 * raw
+
+        let now = Date()
+        guard now.timeIntervalSince(lastLevelEmitAt) >= 0.1 else { return }
+        lastLevelEmitAt = now
+        emit(["type": "audio_level", "level": levelSmooth])
     }
 
     func speechRecognizer(_ speechRecognizer: SFSpeechRecognizer, availabilityDidChange available: Bool) {

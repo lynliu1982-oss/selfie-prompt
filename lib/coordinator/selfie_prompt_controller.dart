@@ -66,6 +66,9 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
   /// 识别启动后 20 秒仍无任何 partial，提示未识别到内容。
   bool silentTooLong = false;
 
+  /// 识别 tap 同一缓冲区回推的实时电平（0~1），仅用于右上角分段电平条。
+  double micLevel = 0;
+
   /// 本次识别使用的语种与引擎类型（只来自原生回传，Dart 不猜语种）。
   RecognitionLocale? recognitionLocale;
 
@@ -106,11 +109,10 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
   /// 识别语种展示文案（原生回传的 displayName，如「中文（设备端）」）；未解析到时为 null。
   String? get localeLabel => recognitionLocale?.displayName;
 
-  /// 右侧主按钮文案。
+  /// 降级 / 完成模式左侧小按钮文案。
   String get primaryButtonLabel {
     if (_completed) return '再读一遍';
-    if (isFallback) return '手动下一句';
-    return isListening ? '暂停' : '继续';
+    return '手动下一句';
   }
 
   /// 底部提示文案。
@@ -155,16 +157,8 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     status = await speech.init();
     if (speech.lastError != null) lastError = speech.lastError;
 
-    if (!isFallback) {
-      WidgetsBinding.instance.addPostFrameCallback((_) async {
-        if (_disposed) return;
-        try {
-          await _startListening();
-        } on NativeCaptureException catch (e) {
-          DiagLog.instance.log('recognition_start_failed', {'code': e.code});
-        }
-      });
-    } else {
+    // 监听随录像联动：开始录像再启动识别，停止录像即停识别；进页不自动起第二套监听。
+    if (isFallback) {
       DiagLog.instance.log('runner_setup_fallback', {'status': status.name});
     }
     notifyListeners();
@@ -287,7 +281,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     status = SpeechStatus.authorized;
   }
 
-  /// 右侧主按钮：语音模式下开始 / 暂停；降级模式逐句推进；完成后重新开始。
+  /// 左侧小按钮：完成后重新开始；降级模式逐句推进。语音监听随录像联动，不走此按钮。
   Future<void> primaryAction() async {
     if (_completed) {
       await reset();
@@ -297,15 +291,27 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
       model.advanceManually();
       if (model.progress >= 0.999) _finish();
       notifyListeners();
-      return;
     }
-    if (speech.isListening) {
-      _wantListening = false;
-      await speech.stop();
-      status = SpeechStatus.authorized;
-    } else {
+  }
+
+  /// 录像开始后确保监听在跑：已在监听或降级 / 完成态不重复起，避免第二套机制。
+  Future<void> ensureListeningForRecording() async {
+    if (isFallback || _completed || speech.isListening) return;
+    try {
       await _startListening();
+    } on NativeCaptureException catch (e) {
+      DiagLog.instance.log('recognition_start_failed', {'code': e.code});
     }
+  }
+
+  /// 录像停止后停掉识别监听。
+  Future<void> stopListeningForRecording() async {
+    _wantListening = false;
+    micLevel = 0;
+    if (speech.isListening) {
+      await speech.stop();
+    }
+    status = SpeechStatus.authorized;
     notifyListeners();
   }
 
@@ -349,6 +355,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
         notifyListeners();
       });
       DiagLog.instance.log('record_start');
+      unawaited(ensureListeningForRecording());
       notifyListeners();
     } catch (e) {
       _recordStartWatchdog?.cancel();
@@ -385,6 +392,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
       albumAssetId = video.albumAssetId;
       albumErrorCode = video.albumErrorCode;
       albumErrorMessage = video.albumErrorMessage;
+      await stopListeningForRecording();
       DiagLog.instance.log('record_stop', {
         'fileName': video.path.split('/').last,
         'duration': video.duration.toStringAsFixed(2),
@@ -428,20 +436,12 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     );
   }
 
-  /// 重来：清空进度、回到顶部并恢复监听。
+  /// 重来：清空进度、回到顶部；监听随下次录像联动启动，不在此自动起。
   Future<void> reset() async {
     _completed = false;
     model.reset();
     scroll.jumpToTop();
-    notifyListeners();
-    if (!isFallback) {
-      try {
-        await _startListening();
-      } on NativeCaptureException catch (e) {
-        DiagLog.instance.log('recognition_start_failed', {'code': e.code});
-        // 同上：错误走 lastError 与界面提示。
-      }
-    }
+    micLevel = 0;
     notifyListeners();
   }
 
@@ -482,6 +482,9 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
         lastError = NativeCaptureException(code, message, details);
         debugPrint('[Prompt] capture error $code: $message');
         DiagLog.instance.log('capture_error', {'code': code});
+        notifyListeners();
+      case AudioLevelEvent(:final level):
+        micLevel = level;
         notifyListeners();
       case RecognitionEvent():
         break;

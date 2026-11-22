@@ -144,6 +144,13 @@ class RecognitionDiagEvent extends CaptureEvent {
   const RecognitionDiagEvent({required this.event, this.fields = const {}});
 }
 
+/// 识别 tap 同一缓冲区算出的实时电平（0~1），用于右上角分段电平条。
+class AudioLevelEvent extends CaptureEvent {
+  final double level;
+
+  const AudioLevelEvent({required this.level});
+}
+
 /// 原生侧错误事件（code + message，可选辅助数据）。
 class CaptureErrorEvent extends CaptureEvent {
   final String code;
@@ -280,6 +287,10 @@ class NativeCaptureService {
           status: (map['status'] as String? ?? 'unknown'),
           path: map['path'] as String?,
           duration: (map['duration'] as num?)?.toDouble(),
+        );
+      case 'audio_level':
+        return AudioLevelEvent(
+          level: ((map['level'] as num?)?.toDouble() ?? 0).clamp(0.0, 1.0),
         );
       case 'recognition_diag':
         return RecognitionDiagEvent(

@@ -280,6 +280,13 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
             ),
           ),
 
+          // 右上角分段电平条：数据源为识别引擎同一路 tap 回推的 audio_level，未识别时全灰。
+          Positioned(
+            top: 56,
+            right: 16,
+            child: _LevelMeter(level: _controller.micLevel),
+          ),
+
           // 录制状态横幅：启动中提示文案；已在录显示红点 + 大号读秒。
           if (_controller.recordingActive)
             Positioned(
@@ -630,22 +637,39 @@ class _ActionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final showPrimary = controller.isFallback || controller.isCompleted;
+    // 左列宽度随是否出现降级 / 完成小按钮变化；右侧等宽占位，保证中间录像按钮视觉正中。
+    final leftWidth = showPrimary ? 196.0 : 64.0;
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        _RoundButton(
-          label: '重来',
-          icon: Icons.refresh,
-          backgroundColor: AppColors.surface,
-          onTap: controller.reset,
+        SizedBox(
+          width: leftWidth,
+          child: Row(
+            children: [
+              _RoundButton(
+                label: '重来',
+                icon: Icons.refresh,
+                backgroundColor: AppColors.surface,
+                onTap: controller.reset,
+              ),
+              if (showPrimary) ...[
+                const SizedBox(width: 12),
+                _PrimaryPill(controller: controller, onTap: onPrimary),
+              ],
+            ],
+          ),
         ),
-        _PrimaryButton(controller: controller, onTap: onPrimary),
-        _RecordButton(
-          active: controller.recordingActive,
-          starting: controller.isStarting,
-          elapsed: controller.recordElapsed,
-          onTap: onRecord,
+        Expanded(
+          child: Center(
+            child: _RecordButton(
+              active: controller.recordingActive,
+              starting: controller.isStarting,
+              elapsed: controller.recordElapsed,
+              onTap: onRecord,
+            ),
+          ),
         ),
+        SizedBox(width: leftWidth),
       ],
     );
   }
@@ -691,66 +715,38 @@ class _RoundButton extends StatelessWidget {
   }
 }
 
-/// 右侧主按钮：语音模式为紫色麦克风（监听时带光晕）；降级模式为「手动下一句」。
-class _PrimaryButton extends StatelessWidget {
+/// 左侧小胶囊：仅降级 / 完成模式出现，承担「手动下一句 / 再读一遍」；语音监听随录像联动。
+class _PrimaryPill extends StatelessWidget {
   final SelfiePromptController controller;
   final VoidCallback onTap;
 
-  const _PrimaryButton({required this.controller, required this.onTap});
+  const _PrimaryPill({required this.controller, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    if (controller.isFallback || controller.isCompleted) {
-      return GestureDetector(
-        onTap: onTap,
-        child: Container(
-          height: 64,
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          decoration: BoxDecoration(
-            color: AppColors.accent,
-            borderRadius: BorderRadius.circular(32),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                controller.isCompleted ? Icons.replay : Icons.touch_app,
-                color: Colors.white,
-                size: 22,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                controller.primaryButtonLabel,
-                style: const TextStyle(color: Colors.white, fontSize: 14),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    final listening = controller.isListening;
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: 64,
-        height: 64,
+        height: 48,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
         decoration: BoxDecoration(
           color: AppColors.accent,
-          shape: BoxShape.circle,
-          boxShadow: listening
-              ? [
-                  BoxShadow(
-                    color: AppColors.accent.withValues(alpha: 0.5),
-                    blurRadius: 20,
-                    spreadRadius: 4,
-                  ),
-                ]
-              : null,
+          borderRadius: BorderRadius.circular(24),
         ),
-        child: Icon(
-          listening ? Icons.mic : Icons.mic_none,
-          color: Colors.white,
-          size: 26,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              controller.isCompleted ? Icons.replay : Icons.touch_app,
+              color: Colors.white,
+              size: 20,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              controller.primaryButtonLabel,
+              style: const TextStyle(color: Colors.white, fontSize: 13),
+            ),
+          ],
         ),
       ),
     );
@@ -778,8 +774,8 @@ class _RecordButton extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: 64,
-        height: 64,
+        width: 72,
+        height: 72,
         decoration: BoxDecoration(
           color: active
               ? AppColors.danger
@@ -793,7 +789,7 @@ class _RecordButton extends StatelessWidget {
             Icon(
               active ? Icons.stop : Icons.videocam,
               color: Colors.white,
-              size: 22,
+              size: 24,
             ),
             const SizedBox(height: 4),
             Text(
@@ -802,6 +798,42 @@ class _RecordButton extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// 右上角分段电平条：16 根等高竖条，按电平从左往右点亮绿色，其余灰色；不做连续渐变。
+class _LevelMeter extends StatelessWidget {
+  final double level;
+
+  const _LevelMeter({required this.level});
+
+  static const int barCount = 16;
+
+  @override
+  Widget build(BuildContext context) {
+    final lit = (level * barCount).round().clamp(0, barCount);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: List.generate(barCount, (i) {
+          final on = i < lit;
+          return Container(
+            width: 4,
+            height: 14,
+            margin: EdgeInsets.only(right: i == barCount - 1 ? 0 : 2),
+            decoration: BoxDecoration(
+              color: on ? const Color(0xFF34C759) : const Color(0xFF5A5A5A),
+              borderRadius: BorderRadius.circular(2),
+            ),
+          );
+        }),
       ),
     );
   }

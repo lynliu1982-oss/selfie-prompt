@@ -140,6 +140,9 @@ class SpeechService {
       case RecordingStateEvent():
         // 录像状态由协调器另行订阅，这里忽略。
         break;
+      case AudioLevelEvent():
+        // 电平表由协调器直接订阅刷新，这里忽略。
+        break;
       case RecognitionDiagEvent():
         // 诊断事件由协调器落 diag.log，这里忽略。
         break;
