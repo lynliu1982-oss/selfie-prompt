@@ -178,10 +178,19 @@ final class PromptCaptureEngine: NSObject {
 
         if audioOutputAttachedAt == nil {
             audioOutputAttachedAt = Date()
+            // 采样率 / 通道从当前音频格式描述取；AVCaptureDevice 本身没有 sampleRate / inputChannels 属性。
+            let audioDevice = audioInput.device
+            var attachSampleRate: Double = 0
+            var attachChannels: Int = 0
+            if let fdesc = audioDevice.activeFormat.formatDescription as? CMAudioFormatDescription,
+               let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(fdesc) {
+                attachSampleRate = asbd.pointee.mSampleRate
+                attachChannels = Int(asbd.pointee.mChannelsPerFrame)
+            }
             emitDiag("audio_output_attach", [
                 "at": String(format: "%.3f", Date().timeIntervalSince1970),
-                "sourceSampleRate": audioInput.device?.sampleRate ?? 0,
-                "sourceChannels": audioInput.device?.inputChannels ?? 0,
+                "sourceSampleRate": attachSampleRate,
+                "sourceChannels": attachChannels,
             ])
         }
 
