@@ -360,9 +360,8 @@ final class SelftestRunner: NSObject {
 
         // 临时 request：只承接 append，不建 recognitionTask、不取结果。
         let probeRequest = SFSpeechAudioBufferRecognitionRequest()
-        let probeQueue = DispatchQueue(label: "selftest.mic.probe", qos: .userInitiated)
 
-        input.installTap(onBus: 0, bufferSize: 4096, format: format, queue: probeQueue) { [weak self] buffer, _ in
+        input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
             guard let self = self else { return }
             self.micTapBlocks += 1
             probeRequest.append(buffer)
