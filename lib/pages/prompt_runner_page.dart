@@ -1,13 +1,11 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../app/app_theme.dart';
-import '../capture/inspection_card.dart';
 import '../capture/native_capture.dart';
-import '../capture/recognition_inspector.dart';
 import '../capture/record_format.dart';
 import '../coordinator/selfie_prompt_controller.dart';
 import '../data/prompt_library.dart';
@@ -31,8 +29,8 @@ class PromptRunnerPage extends StatefulWidget {
 
 class _PromptRunnerPageState extends State<PromptRunnerPage> {
   late final SelfiePromptController _controller;
-  final RecognitionInspector _inspector = RecognitionInspector();
-  final _listKey = GlobalKey();
+  final _currentSentenceKey = GlobalKey();
+  int _lastScrolledSentence = 0;
   String? _shownErrorKey;
   String? _previewError;
   String? _initError;
@@ -48,11 +46,6 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     DiagLog.instance.log('runner_page_open', {'itemId': widget.item.id});
     _controller = SelfiePromptController(promptText: widget.item.text);
     _controller.addListener(_onControllerChanged);
-    // 验证卡片只订阅识别事件流，识别仍由麦克风 / 录像按钮触发，卡片不自起识别。
-    _inspector.onChanged = () {
-      if (mounted) setState(() {});
-    };
-    _inspector.start();
     try {
       _controller.setup();
     } catch (e, stack) {
@@ -80,29 +73,29 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   void dispose() {
     _uiRefreshTimer?.cancel();
     _controller.removeListener(_onControllerChanged);
-    _inspector.dispose();
     _controller.dispose();
     super.dispose();
   }
 
   void _onControllerChanged() {
+    if (!mounted) return;
+    final binding = WidgetsBinding.instance;
+    if (binding.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      binding.addPostFrameCallback((_) => _onControllerChanged());
+      return;
+    }
+    setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _showErrorIfNeeded();
       _syncPreviewError();
-      // 控制器状态（语种 chip / 录像计时 / 按钮 / 提示文案 / 落盘汇总）变化后重建页面。
-      setState(() {});
-      if (!_settings.autoScroll) return;
-      final box = _listKey.currentContext?.size;
-      final list = PromptSentenceList(
-        model: _controller.model,
-        fontSize: _settings.fontSize,
-      );
-      _controller.scroll.alignTo(
-        _controller.model.currentIndex,
-        lineHeight: list.lineHeight,
-        viewportHeight: box?.height ?? 300,
-      );
+      if (!_settings.autoScroll || _controller.scroll.autoScrollPaused) return;
+      final sentence = _controller.model.currentSegmentIndex;
+      if (sentence == _lastScrolledSentence) return;
+      final row = _currentSentenceKey.currentContext?.findRenderObject();
+      if (row == null) return;
+      _lastScrolledSentence = sentence;
+      _controller.scroll.alignTo(row);
     });
   }
 
@@ -114,7 +107,9 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     _shownErrorKey = key;
     final detail = _detailText(err.details);
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(detail.isEmpty ? '${err.message}（${err.code}）' : detail)),
+      SnackBar(
+        content: Text(detail.isEmpty ? '${err.message}（${err.code}）' : detail),
+      ),
     );
   }
 
@@ -139,9 +134,8 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
 
   void _showError(NativeCaptureException e) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('${e.message}（${e.code}）')),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('${e.message}（${e.code}）')));
   }
 
   Future<void> _onPrimary() async {
@@ -162,11 +156,13 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
           final albumText = video.albumSaved
               ? '，已存入相册'
               : (video.albumErrorCode != null
-                  ? '，相册未保存：${video.albumErrorMessage ?? video.albumErrorCode}'
-                  : '');
+                    ? '，相册未保存：${video.albumErrorMessage ?? video.albumErrorCode}'
+                    : '');
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('视频已保存，时长 ${video.duration.toStringAsFixed(1)} 秒，$size$albumText'),
+              content: Text(
+                '视频已保存，时长 ${video.duration.toStringAsFixed(1)} 秒，$size$albumText',
+              ),
             ),
           );
         }
@@ -225,7 +221,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
       );
     }
     final size = MediaQuery.of(context).size;
-    final sheetHeight = size.height * 0.62;
+    final sheetHeight = size.height * 0.5;
 
     return Scaffold(
       body: Stack(
@@ -284,15 +280,6 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
             ),
           ),
 
-          // 识别实时内容（验证用）卡片：顶部栏下方、提词文字上方；高度上限屏高三分之一，内部滚动，录制时常驻。
-          Positioned(
-            left: 16,
-            right: 16,
-            top: 104,
-            height: size.height / 3,
-            child: InspectionCard(inspector: _inspector),
-          ),
-
           // 录制状态横幅：启动中提示文案；已在录显示红点 + 大号读秒。
           if (_controller.recordingActive)
             Positioned(
@@ -301,7 +288,10 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
               right: 0,
               child: Center(
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 10,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.black.withValues(alpha: 0.55),
                     borderRadius: BorderRadius.circular(16),
@@ -309,7 +299,11 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                   child: _controller.isStarting
                       ? const Text(
                           '正在启动录制…',
-                          style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600),
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
                         )
                       : Row(
                           mainAxisSize: MainAxisSize.min,
@@ -343,14 +337,21 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
               top: 96,
               right: 16,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
                 decoration: BoxDecoration(
                   color: const Color(0xFFE53935).withValues(alpha: 0.9),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: const Text(
                   'REC',
-                  style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w800),
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
             ),
@@ -363,7 +364,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
             height: sheetHeight,
             child: _PromptSheet(
               controller: _controller,
-              listKey: _listKey,
+              currentSentenceKey: _currentSentenceKey,
               fontSize: _settings.fontSize,
               onPrimary: _onPrimary,
               onRecord: _toggleRecord,
@@ -456,11 +457,16 @@ class _PreviewPlaceholder extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.videocam_off_outlined,
-                color: Colors.white54, size: 40),
+            const Icon(
+              Icons.videocam_off_outlined,
+              color: Colors.white54,
+              size: 40,
+            ),
             const SizedBox(height: 12),
-            const Text('预览不可用',
-                style: TextStyle(color: Colors.white70, fontSize: 15)),
+            const Text(
+              '预览不可用',
+              style: TextStyle(color: Colors.white70, fontSize: 15),
+            ),
             const SizedBox(height: 6),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 32),
@@ -500,17 +506,17 @@ class _IconCircleButton extends StatelessWidget {
   }
 }
 
-/// 下部磨砂浮层：提示词列表 + 进度条 + 提示文案 + 操作按钮。
+/// 下部磨砂浮层：提示词列表、操作按钮和进度条。
 class _PromptSheet extends StatelessWidget {
   final SelfiePromptController controller;
-  final GlobalKey listKey;
+  final GlobalKey currentSentenceKey;
   final double fontSize;
   final VoidCallback onPrimary;
   final VoidCallback onRecord;
 
   const _PromptSheet({
     required this.controller,
-    required this.listKey,
+    required this.currentSentenceKey,
     required this.fontSize,
     required this.onPrimary,
     required this.onRecord,
@@ -520,83 +526,72 @@ class _PromptSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-        child: Container(
-          color: Colors.black.withValues(alpha: 0.6),
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: GestureDetector(
-                  onVerticalDragStart: controller.scroll.handleDragStart,
-                  onVerticalDragEnd: controller.scroll.handleDragEnd,
-                  child: SingleChildScrollView(
-                    controller: controller.scroll.scrollController,
-                    child: Container(
-                      key: listKey,
-                      child: PromptSentenceList(
-                        model: controller.model,
-                        fontSize: fontSize,
+      child: Container(
+        // 底部提示词框底/边框不透明度 15%，文字保持原样不透明，保证可读。
+        color: Colors.black.withValues(alpha: 0.15),
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: GestureDetector(
+                onVerticalDragStart: controller.scroll.handleDragStart,
+                onVerticalDragEnd: controller.scroll.handleDragEnd,
+                child: SingleChildScrollView(
+                  controller: controller.scroll.scrollController,
+                  child: PromptSentenceList(
+                    model: controller.model,
+                    fontSize: fontSize,
+                    currentSentenceKey: currentSentenceKey,
+                  ),
+                ),
+              ),
+            ),
+            if (controller.recordedPath != null) ...[
+              const SizedBox(height: 8),
+              Center(
+                child: Column(
+                  children: [
+                    Text(
+                      '已录时长 ${(controller.recordedDuration ?? 0).toStringAsFixed(1)} 秒',
+                      style: const TextStyle(
+                        color: Color(0xFF9BE39B),
+                        fontSize: 12,
                       ),
                     ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              _ProgressBar(controller: controller),
-              const SizedBox(height: 10),
-              Center(
-                child: Text(
-                  controller.hintText,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: controller.isSilent && controller.isListening
-                        ? const Color(0xFFFFC66D)
-                        : Colors.white70,
-                    fontSize: 12,
-                  ),
-                ),
-              ),
-              if (controller.recordedPath != null) ...[
-                const SizedBox(height: 8),
-                Center(
-                  child: Column(
-                    children: [
-                      Text(
-                        '已录时长 ${(controller.recordedDuration ?? 0).toStringAsFixed(1)} 秒',
-                        style: const TextStyle(color: Color(0xFF9BE39B), fontSize: 12),
+                    const SizedBox(height: 2),
+                    Text(
+                      '文件大小 ${formatFileSize(controller.recordedSizeBytes)}',
+                      style: const TextStyle(
+                        color: Color(0xFF9BE39B),
+                        fontSize: 12,
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '文件大小 ${formatFileSize(controller.recordedSizeBytes)}',
-                        style: const TextStyle(color: Color(0xFF9BE39B), fontSize: 12),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      controller.albumSaved
+                          ? '已存入相册'
+                          : '相册未存：${controller.albumErrorMessage ?? controller.albumErrorCode ?? '未知原因'}',
+                      style: TextStyle(
+                        color: controller.albumSaved
+                            ? const Color(0xFF9BE39B)
+                            : const Color(0xFFFFC66D),
+                        fontSize: 12,
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        controller.albumSaved
-                            ? '已存入相册'
-                            : '相册未存：${controller.albumErrorMessage ?? controller.albumErrorCode ?? '未知原因'}',
-                        style: TextStyle(
-                          color: controller.albumSaved
-                              ? const Color(0xFF9BE39B)
-                              : const Color(0xFFFFC66D),
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              ],
-              const SizedBox(height: 16),
-              _ActionRow(
-                controller: controller,
-                onPrimary: onPrimary,
-                onRecord: onRecord,
               ),
             ],
-          ),
+            const SizedBox(height: 16),
+            _ActionRow(
+              controller: controller,
+              onPrimary: onPrimary,
+              onRecord: onRecord,
+            ),
+            const SizedBox(height: 8),
+            _ProgressBar(controller: controller),
+          ],
         ),
       ),
     );
@@ -685,8 +680,10 @@ class _RoundButton extends StatelessWidget {
           children: [
             Icon(icon, color: Colors.white, size: 22),
             const SizedBox(height: 4),
-            Text(label,
-                style: const TextStyle(color: Colors.white, fontSize: 12)),
+            Text(
+              label,
+              style: const TextStyle(color: Colors.white, fontSize: 12),
+            ),
           ],
         ),
       ),
@@ -838,8 +835,10 @@ class _QuickSettingsSheetState extends State<_QuickSettingsSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('显示设置',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+            const Text(
+              '显示设置',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+            ),
             const SizedBox(height: 20),
             Row(
               children: [
@@ -861,7 +860,9 @@ class _QuickSettingsSheetState extends State<_QuickSettingsSheet> {
                     _draft.fontSize.round().toString(),
                     textAlign: TextAlign.right,
                     style: const TextStyle(
-                        fontSize: 14, color: AppColors.textSecondary),
+                      fontSize: 14,
+                      color: AppColors.textSecondary,
+                    ),
                   ),
                 ),
               ],
@@ -869,9 +870,10 @@ class _QuickSettingsSheetState extends State<_QuickSettingsSheet> {
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('前置镜头镜像', style: TextStyle(fontSize: 14)),
-              subtitle: const Text('自拍预览左右翻转，和镜子一致',
-                  style:
-                      TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+              subtitle: const Text(
+                '自拍预览左右翻转，和镜子一致',
+                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              ),
               value: _draft.mirror,
               activeTrackColor: AppColors.accent,
               onChanged: (v) => _update(_draft.copyWith(mirror: v)),
@@ -879,9 +881,10 @@ class _QuickSettingsSheetState extends State<_QuickSettingsSheet> {
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('自动滚动', style: TextStyle(fontSize: 14)),
-              subtitle: const Text('朗读时文字自动跟随当前句',
-                  style:
-                      TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+              subtitle: const Text(
+                '朗读时文字自动跟随当前句',
+                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              ),
               value: _draft.autoScroll,
               activeTrackColor: AppColors.accent,
               onChanged: (v) => _update(_draft.copyWith(autoScroll: v)),
