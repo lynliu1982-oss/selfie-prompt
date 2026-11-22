@@ -27,12 +27,42 @@ class RecordedVideo {
   /// 录像时长（秒）。
   final double duration;
 
-  const RecordedVideo({required this.path, required this.duration});
+  /// 文件大小（字节）；原生未回传时为 null。
+  final int? fileSizeBytes;
+
+  /// 是否已存入系统相册。
+  final bool albumSaved;
+
+  /// 相册资产标识；未保存 / 失败时为 null。
+  final String? albumAssetId;
+
+  /// 相册保存失败的错误码；成功为 null。
+  final String? albumErrorCode;
+
+  /// 相册保存失败的原始描述；成功为 null。
+  final String? albumErrorMessage;
+
+  const RecordedVideo({
+    required this.path,
+    required this.duration,
+    this.fileSizeBytes,
+    this.albumSaved = false,
+    this.albumAssetId,
+    this.albumErrorCode,
+    this.albumErrorMessage,
+  });
 
   factory RecordedVideo.fromMap(Map<dynamic, dynamic> map) {
+    final album = map['album'];
+    final albumMap = album is Map ? album : const {};
     return RecordedVideo(
       path: (map['path'] as String? ?? '').trim(),
       duration: (map['duration'] as num? ?? 0).toDouble(),
+      fileSizeBytes: (map['fileSizeBytes'] as num?)?.toInt(),
+      albumSaved: albumMap['saved'] == true,
+      albumAssetId: albumMap['assetId'] as String?,
+      albumErrorCode: albumMap['errorCode'] as String?,
+      albumErrorMessage: albumMap['errorMessage'] as String?,
     );
   }
 }
@@ -115,12 +145,15 @@ class CaptureErrorEvent extends CaptureEvent {
 /// - EventChannel `selfie_prompt/capture_events`
 ///
 /// 所有失败都以 [NativeCaptureException] 抛出（含 code/message），
-/// 不允许静默降级。
+/// 不允许静默降级。通道调用统一加超时，超时与未注册 / 其他异常都转成可见错误。
 class NativeCaptureService {
   static const MethodChannel _methodChannel =
       MethodChannel('selfie_prompt/capture');
   static const EventChannel _eventChannel =
       EventChannel('selfie_prompt/capture_events');
+
+  /// 单次通道调用超时（秒）。
+  static const Duration callTimeout = Duration(seconds: 5);
 
   Stream<CaptureEvent>? _eventStream;
 
@@ -133,7 +166,7 @@ class NativeCaptureService {
   /// 开始录像（前置视频 + 麦克风音频，写 H.264/AAC mp4）。
   Future<void> startRecord() => _invokeVoid('startRecord');
 
-  /// 停止录像，返回保存路径与时长（秒）。
+  /// 停止录像，返回保存路径、时长、文件大小与相册结果。
   Future<RecordedVideo> stopRecord() async {
     final raw = await _invokeMap('stopRecord');
     return RecordedVideo.fromMap(raw);
@@ -178,7 +211,9 @@ class NativeCaptureService {
 
   Future<dynamic> _invokeRaw(String method) async {
     try {
-      return await _methodChannel.invokeMethod(method);
+      return await _methodChannel
+          .invokeMethod(method)
+          .timeout(callTimeout, onTimeout: throwTimeout);
     } on PlatformException catch (e) {
       throw NativeCaptureException(e.code, e.message ?? '未知错误', e.details);
     } on MissingPluginException {
@@ -186,8 +221,20 @@ class NativeCaptureService {
         'missing_plugin',
         '原生通道未注册：$method',
       );
+    } on TimeoutException {
+      throw NativeCaptureException(
+        'channel_timeout',
+        '原生调用超时（${callTimeout.inSeconds} 秒）：$method',
+      );
+    } catch (e) {
+      throw NativeCaptureException(
+        'channel_error',
+        '通道调用异常：$method，${e.runtimeType}',
+      );
     }
   }
+
+  static Never throwTimeout() => throw TimeoutException('channel timeout');
 
   CaptureEvent _decodeEvent(dynamic raw) {
     if (raw is! Map) {

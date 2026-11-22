@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../app/app_theme.dart';
 import '../capture/native_capture.dart';
+import '../capture/record_format.dart';
 import '../coordinator/selfie_prompt_controller.dart';
 import '../data/prompt_library.dart';
 import '../diag/diag_log.dart';
@@ -58,6 +59,8 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
       if (!mounted) return;
       _showErrorIfNeeded();
       _syncPreviewError();
+      // 控制器状态（语种 chip / 录像计时 / 按钮 / 提示文案 / 落盘汇总）变化后重建页面。
+      setState(() {});
       if (!_settings.autoScroll) return;
       final box = _listKey.currentContext?.size;
       final list = PromptSentenceList(
@@ -119,21 +122,31 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   }
 
   Future<void> _toggleRecord() async {
+    DiagLog.instance.log('record_tap', {'recording': _controller.isRecording});
     try {
       if (_controller.isRecording) {
         final video = await _controller.stopRecording();
         if (video != null && mounted) {
+          final size = formatFileSize(video.fileSizeBytes);
+          final albumText = video.albumSaved
+              ? '，已存入相册'
+              : (video.albumErrorCode != null
+                  ? '，相册未保存：${video.albumErrorMessage ?? video.albumErrorCode}'
+                  : '');
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('视频已保存，时长 ${video.duration.toStringAsFixed(1)} 秒'),
+              content: Text('视频已保存，时长 ${video.duration.toStringAsFixed(1)} 秒，$size$albumText'),
             ),
           );
         }
       } else {
         await _controller.startRecording();
       }
-    } on NativeCaptureException catch (e) {
-      _showError(e);
+    } catch (e) {
+      final err = e is NativeCaptureException
+          ? e
+          : NativeCaptureException('channel_error', '录像操作异常：${e.runtimeType}');
+      _showError(err);
     }
   }
 
@@ -199,27 +212,38 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
             ),
           ),
 
-          // 顶部栏：返回 / 句进度 / 设置。
+          // 顶部栏：返回 / 句进度 / 语种 chip / 设置。SafeArea 避让刘海与状态栏。
           Positioned(
-            top: MediaQuery.of(context).padding.top + 12,
-            left: 16,
-            right: 16,
-            child: Row(
-              children: [
-                _IconCircleButton(
-                  icon: Icons.arrow_back_ios_new,
-                  onTap: () => Navigator.of(context).maybePop(),
+            top: 0,
+            left: 0,
+            right: 0,
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: Row(
+                  children: [
+                    _IconCircleButton(
+                      icon: Icons.arrow_back_ios_new,
+                      onTap: () => Navigator.of(context).maybePop(),
+                    ),
+                    const SizedBox(width: 10),
+                    _ProgressCapsule(controller: _controller),
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: _LocaleChip(
+                        label: _controller.localeLabel,
+                        errorCode: _controller.localeErrorCode,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    _IconCircleButton(
+                      icon: Icons.tune,
+                      onTap: _openQuickSettings,
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 10),
-                _ProgressCapsule(controller: _controller),
-                const SizedBox(width: 10),
-                _LocaleChip(label: _controller.localeLabel),
-                const Spacer(),
-                _IconCircleButton(
-                  icon: Icons.tune,
-                  onTap: _openQuickSettings,
-                ),
-              ],
+              ),
             ),
           ),
 
@@ -271,23 +295,40 @@ class _ProgressCapsule extends StatelessWidget {
   }
 }
 
-/// 识别语种展示：文案只渲染原生回传的 displayName（如「中文（设备端）」）。
+/// 识别语种展示：三态——解析中 / 成功（原生回传 displayName）/ 失败（错误码）。
+/// 文案只渲染原生回传结果；宽度受限 + 单行省略，窄屏不溢出。
 class _LocaleChip extends StatelessWidget {
   final String? label;
+  final String? errorCode;
 
-  const _LocaleChip({required this.label});
+  const _LocaleChip({required this.label, this.errorCode});
+
+  String get _text {
+    if (label != null && label!.isNotEmpty) return '识别：$label';
+    if (errorCode != null) return '识别：不可用（$errorCode）';
+    return '识别：解析中…';
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.4),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        label == null ? '识别：…' : '识别：$label',
-        style: const TextStyle(color: Colors.white, fontSize: 12),
+    final maxWidth = MediaQuery.of(context).size.width * 0.55;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.45),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(
+            _text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white, fontSize: 12),
+          ),
+        ),
       ),
     );
   }
@@ -349,6 +390,16 @@ class _IconCircleButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 停止录像后的汇总文案：时长 + 大小 + 相册状态 + 沙盒路径。
+String _recordedSummary(SelfiePromptController c) {
+  final duration = c.recordedDuration?.toStringAsFixed(1) ?? '0.0';
+  final size = formatFileSize(c.recordedSizeBytes);
+  final album = c.albumSaved
+      ? '，已存相册'
+      : (c.albumErrorCode != null ? '，相册未存' : '');
+  return '已保存 $duration 秒 · $size$album\n${c.recordedPath ?? ''}';
 }
 
 /// 下部磨砂浮层：提示词列表 + 进度条 + 提示文案 + 操作按钮。
@@ -414,8 +465,7 @@ class _PromptSheet extends StatelessWidget {
                 const SizedBox(height: 8),
                 Center(
                   child: Text(
-                    '已保存：${controller.recordedPath}'
-                    '（${controller.recordedDuration?.toStringAsFixed(1) ?? '0.0'} 秒）',
+                    _recordedSummary(controller),
                     textAlign: TextAlign.center,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
@@ -608,11 +658,7 @@ class _RecordButton extends StatelessWidget {
     required this.onTap,
   });
 
-  String get _timerText {
-    final minutes = elapsed.inMinutes.toString().padLeft(2, '0');
-    final seconds = (elapsed.inSeconds % 60).toString().padLeft(2, '0');
-    return '$minutes:$seconds';
-  }
+  String get _timerText => formatRecordElapsed(elapsed);
 
   @override
   Widget build(BuildContext context) {

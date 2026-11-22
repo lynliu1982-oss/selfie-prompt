@@ -1,0 +1,127 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:selfie_prompt_demo/data/prompt_library.dart';
+import 'package:selfie_prompt_demo/pages/prompt_runner_page.dart';
+
+/// 录像链路容错 + 语种 chip 三态 / 窄屏不溢出回归。
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late MethodChannel channel;
+  Object? localeError;
+  Object? recordError;
+  String? longDisplayName;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    localeError = null;
+    recordError = null;
+    longDisplayName = null;
+    channel = const MethodChannel('selfie_prompt/capture');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'requestAuth':
+          return {'camera': true, 'microphone': true, 'speech': true};
+        case 'getRecognitionLocale':
+          if (localeError != null) throw localeError!;
+          return {
+            'locale': 'zh-CN',
+            'onDevice': true,
+            'displayName': longDisplayName ?? '中文（设备端）',
+          };
+        case 'startRecognition':
+          if (localeError != null) throw localeError!;
+          return {
+            'locale': 'zh-CN',
+            'onDevice': true,
+            'displayName': longDisplayName ?? '中文（设备端）',
+          };
+        case 'startRecord':
+          if (recordError != null) throw recordError!;
+          return {'started': true, 'path': null, 'duration': 0.0};
+        case 'stopRecord':
+          return {
+            'path': '/docs/demo.mp4',
+            'duration': 1.0,
+            'fileSizeBytes': 1024 * 1024,
+            'album': {'saved': true, 'assetId': 'asset-1'},
+          };
+        case 'cancelRecord':
+          return {'cancelled': true};
+        case 'stopRecognition':
+          return {'stopped': true};
+        case 'getDocumentsDir':
+          return '/docs';
+      }
+      return null;
+    });
+  });
+
+  Future<PromptLibrary> pumpRunner(WidgetTester tester) async {
+    final library = await PromptLibrary.load();
+    await tester.pumpWidget(
+      MaterialApp(home: PromptRunnerPage(library: library, item: library.items.first)),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    return library;
+  }
+
+  testWidgets('chip 解析中先显示「识别：解析中…」，成功后显示语种', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final library = await PromptLibrary.load();
+    await tester.pumpWidget(
+      MaterialApp(home: PromptRunnerPage(library: library, item: library.items.first)),
+    );
+    expect(find.text('识别：解析中…'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    expect(find.text('识别：中文（设备端）'), findsOneWidget);
+  });
+
+  testWidgets('chip 失败态显示错误码，永不为空', (tester) async {
+    localeError = PlatformException(
+      code: 'locale_unsupported',
+      message: '不支持该语种',
+      details: {'candidates': ['zh-CN']},
+    );
+    await pumpRunner(tester);
+    await tester.pump();
+    expect(find.text('识别：不可用（locale_unsupported）'), findsOneWidget);
+  });
+
+  testWidgets('320pt 窄屏超长语种文案不出现 RenderFlex 溢出', (tester) async {
+    longDisplayName =
+        'English（在线）abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz';
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1.0;
+    await pumpRunner(tester);
+    expect(tester.takeException(), isNull);
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+
+  testWidgets('startRecord 抛 PlatformException 时弹出错误提示，不静默', (tester) async {
+    recordError = PlatformException(
+      code: 'writer_setup_failed',
+      message: '视频写入器创建失败：模拟错误',
+    );
+    await pumpRunner(tester);
+
+    await tester.tap(find.byIcon(Icons.videocam));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final snackBarText = tester
+        .widget<Text>(find.descendant(
+          of: find.byType(SnackBar),
+          matching: find.byType(Text),
+        ))
+        .data;
+    expect(snackBarText, contains('writer_setup_failed'));
+  });
+}

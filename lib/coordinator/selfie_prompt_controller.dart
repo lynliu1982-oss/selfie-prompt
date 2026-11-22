@@ -41,6 +41,11 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
   /// 最近一次落盘视频的路径与时长（秒）。
   String? recordedPath;
   double? recordedDuration;
+  int? recordedSizeBytes;
+  bool albumSaved = false;
+  String? albumAssetId;
+  String? albumErrorCode;
+  String? albumErrorMessage;
   DateTime? _recordStartAt;
 
   /// 最近一次失败的错误（含 code / message / details），供界面弹提示。
@@ -48,6 +53,9 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
 
   /// 本次识别使用的语种与引擎类型（只来自原生回传，Dart 不猜语种）。
   RecognitionLocale? recognitionLocale;
+
+  /// 语种解析失败的错误码；成功 / 解析中为 null。
+  String? localeErrorCode;
 
   SelfiePromptController({
     required String promptText,
@@ -120,6 +128,9 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     speech.onError = _handleSpeechError;
     speech.onLocaleChanged = _handleLocale;
 
+    // 进页立即解析一次语种，先把 chip 刷出来；不阻塞页面首帧。
+    unawaited(_resolveLocale());
+
     status = await speech.init();
     if (speech.lastError != null) lastError = speech.lastError;
 
@@ -164,10 +175,34 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
 
   void _handleLocale(RecognitionLocale locale) {
     recognitionLocale = locale;
+    localeErrorCode = null;
     DiagLog.instance.log('locale_resolved', {
       'locale': locale.locale,
       'onDevice': locale.onDevice,
+      'matchStrategy': 'preferredLanguages',
     });
+    notifyListeners();
+  }
+
+  /// 进页预解析一次语种（不启动识别任务）；成功 / 失败都落 diag 并刷新 chip。
+  Future<void> _resolveLocale() async {
+    try {
+      final info = await capture.getRecognitionLocale();
+      recognitionLocale = info;
+      localeErrorCode = null;
+      DiagLog.instance.log('locale_resolved', {
+        'locale': info.locale,
+        'onDevice': info.onDevice,
+        'matchStrategy': 'preferredLanguages',
+      });
+    } catch (e) {
+      final err = e is NativeCaptureException ? e : _wrapCaptureError(e);
+      localeErrorCode = err.code;
+      DiagLog.instance.log('locale_resolve_failed', {
+        'code': err.code,
+        'candidates': err.details,
+      });
+    }
     notifyListeners();
   }
 
@@ -236,16 +271,23 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
       isRecording = true;
       recordedPath = null;
       recordedDuration = null;
+      recordedSizeBytes = null;
+      albumSaved = false;
+      albumAssetId = null;
+      albumErrorCode = null;
+      albumErrorMessage = null;
       _recordStartAt = DateTime.now();
       _recordTimer?.cancel();
-      _recordTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      // 计时器 100ms 刷新，保证按钮计时走格。
+      _recordTimer = Timer.periodic(const Duration(milliseconds: 100), (_) {
         notifyListeners();
       });
       DiagLog.instance.log('record_start');
       notifyListeners();
-    } on NativeCaptureException catch (e) {
-      lastError = e;
-      DiagLog.instance.log('record_start_failed', {'code': e.code});
+    } catch (e) {
+      final err = _wrapCaptureError(e);
+      lastError = err;
+      DiagLog.instance.log('record_start_failed', {'code': err.code});
       notifyListeners();
       rethrow;
     }
@@ -261,15 +303,26 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
       _recordStartAt = null;
       recordedPath = video.path;
       recordedDuration = video.duration;
+      recordedSizeBytes = video.fileSizeBytes;
+      albumSaved = video.albumSaved;
+      albumAssetId = video.albumAssetId;
+      albumErrorCode = video.albumErrorCode;
+      albumErrorMessage = video.albumErrorMessage;
       DiagLog.instance.log('record_stop', {
         'fileName': video.path.split('/').last,
         'duration': video.duration.toStringAsFixed(2),
+        'sizeBytes': video.fileSizeBytes,
+        'albumSaved': video.albumSaved,
+        'albumAssetId': video.albumAssetId,
+        'albumErrorCode': video.albumErrorCode,
+        'albumErrorMessage': video.albumErrorMessage,
       });
       notifyListeners();
       return video;
-    } on NativeCaptureException catch (e) {
-      lastError = e;
-      DiagLog.instance.log('record_stop_failed', {'code': e.code});
+    } catch (e) {
+      final err = _wrapCaptureError(e);
+      lastError = err;
+      DiagLog.instance.log('record_stop_failed', {'code': err.code});
       notifyListeners();
       rethrow;
     }
@@ -280,12 +333,22 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     try {
       await capture.cancelRecord();
       DiagLog.instance.log('record_cancel');
-    } on NativeCaptureException catch (e) {
-      lastError = e;
-      DiagLog.instance.log('record_cancel_failed', {'code': e.code});
+    } catch (e) {
+      final err = _wrapCaptureError(e);
+      lastError = err;
+      DiagLog.instance.log('record_cancel_failed', {'code': err.code});
       notifyListeners();
       rethrow;
     }
+  }
+
+  /// 把任意通道异常统一包成可见的 [NativeCaptureException]，杜绝静默漏出。
+  NativeCaptureException _wrapCaptureError(Object e) {
+    if (e is NativeCaptureException) return e;
+    return NativeCaptureException(
+      'channel_error',
+      '录像操作异常：${e.runtimeType}，${e.toString()}',
+    );
   }
 
   /// 重来：清空进度、回到顶部并恢复监听。

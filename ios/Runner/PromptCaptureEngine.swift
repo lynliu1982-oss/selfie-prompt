@@ -2,6 +2,7 @@ import Flutter
 import UIKit
 import AVFoundation
 import Speech
+import Photos
 import CoreMedia
 import CoreVideo
 import AudioToolbox
@@ -272,10 +273,11 @@ final class PromptCaptureEngine: NSObject {
         self.audioWriterInput = audioInput
         self.writerStarted = false
         self.outputURL = url
+        NSLog("[PromptCapture] writer output path=%@", url.path)
         return url
     }
 
-    /// 开始录像。返回前完成会话 / 写入器准备；失败抛 `CaptureEngineError`。
+    /// 开始录像。返回前逐项自查会话 / 输出挂载 / 目录可写 / 写入器；失败抛 `CaptureEngineError`。
     func startRecord() throws {
         try sessionQueue.sync {
             try configureSession()
@@ -283,17 +285,33 @@ final class PromptCaptureEngine: NSObject {
             guard let session = session else {
                 throw CaptureEngineError(code: "capture_session_failed", message: "采集会话未就绪")
             }
+            guard videoOutput != nil, audioOutput != nil else {
+                throw CaptureEngineError(code: "output_not_added", message: "音视频数据输出未挂载到采集会话")
+            }
             if !session.isRunning {
                 session.startRunning()
+            }
+            // Documents 可写探针：写临时文件后立即删除，不可写直接报错。
+            let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            let probe = docs.appendingPathComponent(".write_probe_\(UUID().uuidString).tmp")
+            do {
+                try "probe".write(to: probe, atomically: true, encoding: .utf8)
+                try FileManager.default.removeItem(at: probe)
+            } catch {
+                throw CaptureEngineError(
+                    code: "documents_unavailable",
+                    message: "Documents 目录不可写：\(error.localizedDescription)",
+                )
             }
             _ = try makeWriter()
             recording = true
             recordStartDate = Date()
         }
+        NSLog("[PromptCapture] startRecord ok, session running=%@", session?.isRunning ?? false ? "YES" : "NO")
         emit(["type": "recording", "status": "recording"])
     }
 
-    /// 停止录像，回调里带保存路径与时长（秒）。
+    /// 停止录像，回调里带保存路径、时长（秒）、文件大小与相册写入结果。
     func stopRecord(completion: @escaping (Result<[String: Any], CaptureEngineError>) -> Void) {
         sessionQueue.async {
             guard self.recording, let writer = self.writer, let url = self.outputURL else {
@@ -307,16 +325,26 @@ final class PromptCaptureEngine: NSObject {
             self.audioWriterInput?.markAsFinished()
             writer.finishWriting {
                 if writer.status == .completed {
+                    let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber
+                    let fileSize = size?.int64Value ?? 0
+                    NSLog("[PromptCapture] writer completed: %@, size=%lld", url.lastPathComponent, fileSize)
                     self.cleanupWriter()
-                    let result: [String: Any] = ["path": url.path, "duration": duration]
-                    DispatchQueue.main.async {
-                        self.emit([
-                            "type": "recording",
-                            "status": "stopped",
+                    self.saveToAlbum(url: url) { album in
+                        let result: [String: Any] = [
                             "path": url.path,
                             "duration": duration,
-                        ])
-                        completion(.success(result))
+                            "fileSizeBytes": fileSize,
+                            "album": album,
+                        ]
+                        DispatchQueue.main.async {
+                            self.emit([
+                                "type": "recording",
+                                "status": "stopped",
+                                "path": url.path,
+                                "duration": duration,
+                            ])
+                            completion(.success(result))
+                        }
                     }
                 } else {
                     let underlying = writer.error ?? NSError(domain: "PromptCapture", code: -1, userInfo: nil)
@@ -331,6 +359,58 @@ final class PromptCaptureEngine: NSObject {
                 }
             }
         }
+    }
+
+    /// 以 addOnly 方式把视频写入系统相册；失败不删除沙盒文件，结果回传给 Dart。
+    private func saveToAlbum(url: URL, completion: @escaping ([String: Any]) -> Void) {
+        let status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+        switch status {
+        case .notDetermined:
+            PHPhotoLibrary.requestAuthorization(for: .addOnly) { newStatus in
+                self.continueSaveToAlbum(url: url, status: newStatus, completion: completion)
+            }
+        default:
+            continueSaveToAlbum(url: url, status: status, completion: completion)
+        }
+    }
+
+    private func continueSaveToAlbum(url: URL, status: PHAuthorizationStatus,
+                                      completion: @escaping ([String: Any]) -> Void) {
+        guard status == .authorized || status == .limited else {
+            NSLog("[PromptCapture] photo library denied: %d", status.rawValue)
+            completion([
+                "saved": false,
+                "errorCode": "photo_library_denied",
+                "errorMessage": "相册写入权限未授予",
+            ])
+            return
+        }
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            completion([
+                "saved": false,
+                "errorCode": "video_unreadable",
+                "errorMessage": "录制文件不存在，无法存入相册",
+            ])
+            return
+        }
+
+        var placeholderId: String?
+        PHPhotoLibrary.shared().performChanges({
+            let request = PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url)
+            placeholderId = request?.placeholderForCreatedAsset?.localIdentifier
+        }, completionHandler: { success, error in
+            if success {
+                NSLog("[PromptCapture] saved to album, asset=%@", placeholderId ?? "")
+                completion(["saved": true, "assetId": placeholderId ?? ""])
+            } else {
+                NSLog("[PromptCapture] save to album failed: %@", error?.localizedDescription ?? "unknown")
+                completion([
+                    "saved": false,
+                    "errorCode": "photo_save_failed",
+                    "errorMessage": error?.localizedDescription ?? "相册保存失败",
+                ])
+            }
+        })
     }
 
     /// 取消录像并删除未落盘完成的文件。
@@ -593,7 +673,15 @@ extension PromptCaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate,
             return
         }
         if !writerStarted {
-            writer.startWriting()
+            let started = writer.startWriting()
+            NSLog("[PromptCapture] writer startWriting=%@ status=%d", started ? "YES" : "NO", writer.status.rawValue)
+            guard started else {
+                emitError(
+                    code: "writer_setup_failed",
+                    message: "startWriting 失败：\(writer.error?.localizedDescription ?? "未知错误")",
+                )
+                return
+            }
             writer.startSession(atSourceTime: CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
             writerStarted = true
         }
@@ -766,7 +854,7 @@ final class PromptCaptureBridge: NSObject {
                 result(["started": true, "path": NSNull(), "duration": 0.0])
             } catch let error as CaptureEngineError {
                 NSLog("[PromptCapture] startRecord failed %@: %@", error.code, error.message)
-                result(FlutterError(code: error.code, message: error.message, details: nil))
+                result(FlutterError(code: error.code, message: error.message, details: error.details))
             } catch {
                 NSLog("[PromptCapture] startRecord failed unknown: %@", error.localizedDescription)
                 result(FlutterError(code: "unknown", message: error.localizedDescription, details: nil))
@@ -779,7 +867,7 @@ final class PromptCaptureBridge: NSObject {
                     result(payload)
                 case .failure(let error):
                     NSLog("[PromptCapture] stopRecord failed %@: %@", error.code, error.message)
-                    result(FlutterError(code: error.code, message: error.message, details: nil))
+                    result(FlutterError(code: error.code, message: error.message, details: error.details))
                 }
             }
 
