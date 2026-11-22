@@ -1,0 +1,656 @@
+import Flutter
+import UIKit
+import AVFoundation
+import Speech
+import CoreMedia
+import CoreVideo
+
+/// 原生采集 / 识别侧抛出的错误：code 与 message 都会透传给 Dart。
+struct CaptureEngineError: Error {
+    let code: String
+    let message: String
+}
+
+/// 自拍提词原生引擎：
+/// - 前置相机视频 + 麦克风音频共用同一个 `AVCaptureSession`；
+/// - 视频经 `AVAssetWriter` 写 H.264/AAC 的 .mp4；
+/// - 音频一路写 mp4 音轨，另一路经 `AVAudioConverter` 转 16k/Int16 PCM，
+///   喂给 `SFSpeechAudioBufferRecognitionRequest` 做 zh-CN 流式识别（partial results）；
+/// - 全 App 只有本引擎占用 `AVAudioSession`，识别器不另起音频会话。
+final class PromptCaptureEngine: NSObject {
+    static let shared = PromptCaptureEngine()
+
+    private let sessionQueue = DispatchQueue(label: "prompt.capture.session", qos: .userInitiated)
+    private let outputQueue = DispatchQueue(label: "prompt.capture.output", qos: .userInitiated)
+
+    private var session: AVCaptureSession?
+    private var videoInput: AVCaptureDeviceInput?
+    private var audioInput: AVCaptureDeviceInput?
+    private var videoOutput: AVCaptureVideoDataOutput?
+    private var audioOutput: AVCaptureAudioDataOutput?
+
+    private var writer: AVAssetWriter?
+    private var videoWriterInput: AVAssetWriterInput?
+    private var audioWriterInput: AVAssetWriterInput?
+    private var writerStarted = false
+    private var recording = false
+    private var recordStartDate: Date?
+    private var outputURL: URL?
+
+    private var recognizer: SFSpeechRecognizer?
+    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
+    private var recognitionTask: SFSpeechRecognitionTask?
+    private var recognizing = false
+
+    private var converter: AVAudioConverter?
+    private var targetFormat: AVAudioFormat?
+
+    private var previewLayer: AVCaptureVideoPreviewLayer?
+    private var configured = false
+
+    /// 引擎向通道回推事件的回调（在主线程触发）。
+    var onEvent: (([String: Any]) -> Void)?
+
+    var previewLayerForPreview: AVCaptureVideoPreviewLayer? { previewLayer }
+
+    // MARK: - 权限
+
+    /// 申请相机 / 麦克风 / 语音识别三项权限，汇总返回授权结果。
+    func requestPermissions(completion: @escaping ([String: Bool]) -> Void) {
+        let group = DispatchGroup()
+        var cameraGranted = false
+        var micGranted = false
+        var speechGranted = false
+
+        group.enter()
+        AVCaptureDevice.requestAccess(for: .video) { granted in
+            cameraGranted = granted
+            group.leave()
+        }
+        group.enter()
+        AVCaptureDevice.requestAccess(for: .audio) { granted in
+            micGranted = granted
+            group.leave()
+        }
+        group.enter()
+        SFSpeechRecognizer.requestAuthorization { status in
+            speechGranted = (status == .authorized)
+            group.leave()
+        }
+        group.notify(queue: .main) {
+            completion([
+                "camera": cameraGranted,
+                "microphone": micGranted,
+                "speech": speechGranted,
+            ])
+        }
+    }
+
+    // MARK: - 采集会话
+
+    private func configureSession() throws {
+        if configured { return }
+
+        let session = AVCaptureSession()
+        session.sessionPreset = .hd1280x720
+
+        guard let videoDevice = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front) else {
+            throw CaptureEngineError(code: "device_unavailable", message: "未检测到前置摄像头")
+        }
+        let videoInput: AVCaptureDeviceInput
+        do {
+            videoInput = try AVCaptureDeviceInput(device: videoDevice)
+        } catch {
+            throw CaptureEngineError(code: "device_unavailable", message: "摄像头输入创建失败：\(error.localizedDescription)")
+        }
+
+        guard let audioDevice = AVCaptureDevice.default(.builtInMicrophone, for: .audio) else {
+            throw CaptureEngineError(code: "device_unavailable", message: "未检测到麦克风")
+        }
+        let audioInput: AVCaptureDeviceInput
+        do {
+            audioInput = try AVCaptureDeviceInput(device: audioDevice)
+        } catch {
+            throw CaptureEngineError(code: "device_unavailable", message: "麦克风输入创建失败：\(error.localizedDescription)")
+        }
+
+        guard session.canAddInput(videoInput), session.canAddInput(audioInput) else {
+            throw CaptureEngineError(code: "capture_session_failed", message: "无法向采集会话添加音视频输入")
+        }
+        session.addInput(videoInput)
+        session.addInput(audioInput)
+
+        let videoOutput = AVCaptureVideoDataOutput()
+        videoOutput.alwaysDiscardsLateVideoFrames = true
+        videoOutput.videoSettings = [
+            kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
+        ]
+        guard session.canAddOutput(videoOutput) else {
+            throw CaptureEngineError(code: "capture_session_failed", message: "无法添加视频数据输出")
+        }
+        session.addOutput(videoOutput)
+        videoOutput.setSampleBufferDelegate(self, queue: outputQueue)
+
+        let audioOutput = AVCaptureAudioDataOutput()
+        guard session.canAddOutput(audioOutput) else {
+            throw CaptureEngineError(code: "capture_session_failed", message: "无法添加音频数据输出")
+        }
+        session.addOutput(audioOutput)
+        audioOutput.setSampleBufferDelegate(self, queue: outputQueue)
+
+        self.session = session
+        self.videoInput = videoInput
+        self.audioInput = audioInput
+        self.videoOutput = videoOutput
+        self.audioOutput = audioOutput
+        self.previewLayer = AVCaptureVideoPreviewLayer(session: session)
+        self.previewLayer?.videoGravity = .resizeAspectFill
+        self.configured = true
+    }
+
+    /// 全 App 唯一的音频会话占用者：采集与识别共用，不允许第二处再激活。
+    private func activateAudioSession() throws {
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.record, mode: .videoRecording, options: [.allowBluetooth])
+            try session.setActive(true, options: [])
+        } catch {
+            throw CaptureEngineError(code: "audio_session_failed", message: "音频会话启动失败：\(error.localizedDescription)")
+        }
+    }
+
+    /// 启动采集会话（供预览 PlatformView 创建后调用）。
+    func startPreview() throws {
+        try sessionQueue.sync {
+            try configureSession()
+            try activateAudioSession()
+            guard let session = session, !session.isRunning else { return }
+            session.startRunning()
+        }
+    }
+
+    /// 把预览层挂到 PlatformView 的 UIView 上。
+    func attachPreview(to view: UIView) {
+        do {
+            try sessionQueue.sync {
+                try configureSession()
+            }
+        } catch {
+            emitError(code: "capture_session_failed", message: "预览启动失败：\(error.localizedDescription)")
+            return
+        }
+        guard let layer = previewLayer else { return }
+        layer.frame = view.bounds
+        if layer.superlayer == nil {
+            view.layer.addSublayer(layer)
+        }
+        sessionQueue.async {
+            guard let session = self.session, !session.isRunning else { return }
+            session.startRunning()
+        }
+    }
+
+    // MARK: - 录像
+
+    private func makeWriter() throws -> URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let stamp = DateFormatter()
+        stamp.dateFormat = "yyyyMMdd_HHmmss"
+        let url = docs.appendingPathComponent("prompt_capture_\(stamp.string(from: Date())).mp4")
+
+        let writer: AVAssetWriter
+        do {
+            writer = try AVAssetWriter(url: url, fileType: .mp4)
+        } catch {
+            throw CaptureEngineError(code: "writer_setup_failed", message: "视频写入器创建失败：\(error.localizedDescription)")
+        }
+
+        var width = 720
+        var height = 1280
+        if let device = videoInput?.device {
+            let dims = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
+            width = Int(dims.width)
+            height = Int(dims.height)
+        }
+
+        let videoSettings: [String: Any] = [
+            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoWidthKey: width,
+            AVVideoHeightKey: height,
+            AVVideoCompressionPropertiesKey: [
+                AVVideoAverageBitRateKey: 2_500_000,
+                AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
+            ],
+        ]
+        let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
+        videoInput.expectsMediaDataInRealTime = true
+        guard writer.canAdd(videoInput) else {
+            throw CaptureEngineError(code: "writer_setup_failed", message: "无法添加视频轨")
+        }
+        writer.add(videoInput)
+
+        let audioSettings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: 44100,
+            AVNumberOfChannelsKey: 1,
+            AVEncoderBitRateKey: 128_000,
+        ]
+        let audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: audioSettings)
+        audioInput.expectsMediaDataInRealTime = true
+        guard writer.canAdd(audioInput) else {
+            throw CaptureEngineError(code: "writer_setup_failed", message: "无法添加音频轨")
+        }
+        writer.add(audioInput)
+
+        self.writer = writer
+        self.videoWriterInput = videoInput
+        self.audioWriterInput = audioInput
+        self.writerStarted = false
+        self.outputURL = url
+        return url
+    }
+
+    /// 开始录像。返回前完成会话 / 写入器准备；失败抛 `CaptureEngineError`。
+    func startRecord() throws {
+        try sessionQueue.sync {
+            try configureSession()
+            try activateAudioSession()
+            guard let session = session else {
+                throw CaptureEngineError(code: "capture_session_failed", message: "采集会话未就绪")
+            }
+            if !session.isRunning {
+                session.startRunning()
+            }
+            _ = try makeWriter()
+            recording = true
+            recordStartDate = Date()
+        }
+        emit(["type": "recording", "status": "recording"])
+    }
+
+    /// 停止录像，回调里带保存路径与时长（秒）。
+    func stopRecord(completion: @escaping (Result<[String: Any], CaptureEngineError>) -> Void) {
+        sessionQueue.async {
+            guard self.recording, let writer = self.writer, let url = self.outputURL else {
+                completion(.failure(CaptureEngineError(code: "not_recording", message: "当前没有正在录制的视频")))
+                return
+            }
+            self.recording = false
+            let duration = self.recordStartDate.map { Date().timeIntervalSince($0) } ?? 0
+
+            self.videoWriterInput?.markAsFinished()
+            self.audioWriterInput?.markAsFinished()
+            writer.finishWriting {
+                if writer.status == .completed {
+                    self.cleanupWriter()
+                    let result: [String: Any] = ["path": url.path, "duration": duration]
+                    DispatchQueue.main.async {
+                        self.emit([
+                            "type": "recording",
+                            "status": "stopped",
+                            "path": url.path,
+                            "duration": duration,
+                        ])
+                        completion(.success(result))
+                    }
+                } else {
+                    let underlying = writer.error ?? NSError(domain: "PromptCapture", code: -1, userInfo: nil)
+                    self.cleanupWriter()
+                    try? FileManager.default.removeItem(at: url)
+                    DispatchQueue.main.async {
+                        completion(.failure(CaptureEngineError(
+                            code: "writer_finish_failed",
+                            message: "视频落盘失败：\(underlying.localizedDescription)",
+                        )))
+                    }
+                }
+            }
+        }
+    }
+
+    /// 取消录像并删除未落盘完成的文件。
+    func cancelRecord() {
+        sessionQueue.async {
+            self.recording = false
+            if let url = self.outputURL {
+                try? FileManager.default.removeItem(at: url)
+            }
+            self.cleanupWriter()
+            DispatchQueue.main.async {
+                self.emit(["type": "recording", "status": "cancelled"])
+            }
+        }
+    }
+
+    private func cleanupWriter() {
+        writer = nil
+        videoWriterInput = nil
+        audioWriterInput = nil
+        writerStarted = false
+        outputURL = nil
+    }
+
+    // MARK: - 语音识别（Apple SFSpeech，zh-CN，partial results）
+
+    func startRecognition() throws {
+        do {
+            try sessionQueue.sync {
+                try configureSession()
+                try activateAudioSession()
+                guard let session = self.session, !session.isRunning else { return }
+                session.startRunning()
+            }
+        } catch {
+            throw CaptureEngineError(code: "capture_session_failed", message: "识别前采集会话未就绪：\(error.localizedDescription)")
+        }
+
+        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN")),
+              recognizer.isAvailable else {
+            throw CaptureEngineError(code: "recognizer_unavailable", message: "当前设备不支持中文语音识别")
+        }
+
+        recognitionTask?.cancel()
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.shouldReportPartialResults = true
+        // 只用设备端识别，不接云端 ASR。
+        request.requiresOnDeviceRecognition = true
+        recognizer.delegate = self
+
+        let task = recognizer.recognitionTask(with: request) { [weak self] result, error in
+            guard let self = self else { return }
+            if let result = result {
+                let text = result.bestTranscription.formattedString
+                self.emit([
+                    "type": "recognition",
+                    "text": text,
+                    "isFinal": result.isFinal,
+                ])
+                if result.isFinal {
+                    self.recognizing = false
+                }
+            }
+            if let error = error as NSError? {
+                self.recognizing = false
+                self.emit([
+                    "type": "error",
+                    "code": "recognition_failed",
+                    "message": "语音识别出错：\(error.localizedDescription)",
+                ])
+            }
+        }
+
+        self.recognizer = recognizer
+        self.recognitionRequest = request
+        self.recognitionTask = task
+        self.recognizing = true
+    }
+
+    func stopRecognition() {
+        recognitionTask?.cancel()
+        recognitionTask = nil
+        recognitionRequest = nil
+        recognizing = false
+    }
+
+    // MARK: - 事件回推
+
+    private func emit(_ event: [String: Any]) {
+        DispatchQueue.main.async {
+            self.onEvent?(event)
+        }
+    }
+
+    private func emitError(code: String, message: String) {
+        NSLog("[PromptCapture] error %@: %@", code, message)
+        emit(["type": "error", "code": code, "message": message])
+    }
+}
+
+// MARK: - 采集输出代理
+
+extension PromptCaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate,
+    AVCaptureAudioDataOutputSampleBufferDelegate,
+    SFSpeechRecognizerDelegate {
+
+    func captureOutput(_ output: AVCaptureOutput,
+                       didOutput sampleBuffer: CMSampleBuffer,
+                       from connection: AVCaptureConnection) {
+        if output as? AVCaptureVideoDataOutput != nil {
+            handleVideoSample(sampleBuffer)
+        } else {
+            handleAudioSample(sampleBuffer)
+        }
+    }
+
+    private func handleVideoSample(_ sampleBuffer: CMSampleBuffer) {
+        // 视频轨写入。
+        guard recording,
+              let writer = writer,
+              let videoInput = videoWriterInput else { return }
+
+        if writer.status == .failed {
+            emitError(code: "writer_setup_failed", message: "视频写入器状态异常：\(writer.error?.localizedDescription ?? "未知错误")")
+            return
+        }
+        if !writerStarted {
+            writer.startWriting()
+            writer.startSession(atSourceTime: CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
+            writerStarted = true
+        }
+        if videoInput.isReadyForMoreMediaData {
+            videoInput.append(sampleBuffer)
+        }
+    }
+
+    private func handleAudioSample(_ sampleBuffer: CMSampleBuffer) {
+        // 1) 音频轨写入 mp4。
+        if recording,
+           let writer = writer,
+           let audioInput = audioWriterInput,
+           writerStarted,
+           writer.status == .writing {
+            if audioInput.isReadyForMoreMediaData {
+                audioInput.append(sampleBuffer)
+            }
+        }
+
+        // 2) 转 PCM 喂给识别请求。
+        guard recognizing, recognitionRequest != nil else { return }
+        guard let pcmBuffer = AVAudioPCMBuffer(sampleBuffer: sampleBuffer) else {
+            emitError(code: "pcm_conversion_failed", message: "无法从音频帧构建 PCM 缓冲区")
+            return
+        }
+
+        if converter == nil {
+            guard let target = AVAudioFormat(commonFormat: .pcmFormatInt16,
+                                              sampleRate: 16000,
+                                              channels: 1,
+                                              interleaved: true) else {
+                emitError(code: "pcm_conversion_failed", message: "无法构造识别目标 PCM 格式")
+                return
+            }
+            guard let conv = AVAudioConverter(from: pcmBuffer.format, to: target) else {
+                emitError(code: "pcm_conversion_failed", message: "音频格式转换器初始化失败")
+                return
+            }
+            converter = conv
+            targetFormat = target
+        }
+        guard let targetFormat = targetFormat, let converter = converter else { return }
+
+        let ratio = targetFormat.sampleRate / pcmBuffer.format.sampleRate
+        let capacity = AVAudioFrameCount(Double(pcmBuffer.frameLength) * ratio + 1024)
+        guard let outBuffer = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: capacity) else {
+            emitError(code: "pcm_conversion_failed", message: "识别 PCM 缓冲区分配失败")
+            return
+        }
+
+        var inputUsed = false
+        let inputBlock: AVAudioConverterInputBlock = { _, outStatus in
+            if inputUsed {
+                outStatus.pointee = .noData
+                return nil
+            }
+            inputUsed = true
+            outStatus.pointee = .haveData
+            return pcmBuffer
+        }
+
+        var conversionError: NSError?
+        let status = converter.convert(to: outBuffer, error: &conversionError, with: inputBlock)
+        if status == .error, let err = conversionError {
+            emitError(code: "pcm_conversion_failed", message: "PCM 格式转换失败：\(err.localizedDescription)")
+            return
+        }
+        recognitionRequest?.append(outBuffer)
+    }
+
+    func speechRecognizer(_ speechRecognizer: SFSpeechRecognizer, availabilityDidChange available: Bool) {
+        if !available && recognizing {
+            recognizing = false
+            emitError(code: "recognizer_unavailable", message: "语音识别引擎当前不可用")
+        }
+    }
+}
+
+// MARK: - 通道与 PlatformView 注册
+
+/// MethodChannel `selfie_prompt/capture` + EventChannel `selfie_prompt/capture_events` 绑定。
+final class PromptCaptureBridge: NSObject {
+    static let shared = PromptCaptureBridge()
+
+    private let engine = PromptCaptureEngine.shared
+    private var methodChannel: FlutterMethodChannel?
+    private var eventChannel: FlutterEventChannel?
+    private var eventSink: FlutterEventSink?
+
+    func configure(registrar: FlutterApplicationRegistrar) {
+        let messenger = registrar.messenger()
+
+        methodChannel = FlutterMethodChannel(name: "selfie_prompt/capture", binaryMessenger: messenger)
+        methodChannel?.setMethodCallHandler { [weak self] call, result in
+            self?.handle(call: call, result: result)
+        }
+
+        eventChannel = FlutterEventChannel(name: "selfie_prompt/capture_events", binaryMessenger: messenger)
+        eventChannel?.setStreamHandler(self)
+
+        registrar.registerViewFactory(PromptPreviewFactory(engine: engine), withId: "selfie_prompt/preview")
+
+        engine.onEvent = { [weak self] event in
+            self?.eventSink?(event)
+        }
+    }
+
+    private func handle(call: FlutterMethodCall, result: FlutterResult) {
+        switch call.method {
+        case "requestAuth":
+            engine.requestPermissions { grants in
+                result(grants)
+            }
+
+        case "startRecord":
+            do {
+                try engine.startRecord()
+                result(["started": true, "path": NSNull(), "duration": 0.0])
+            } catch let error as CaptureEngineError {
+                NSLog("[PromptCapture] startRecord failed %@: %@", error.code, error.message)
+                result(FlutterError(code: error.code, message: error.message, details: nil))
+            } catch {
+                NSLog("[PromptCapture] startRecord failed unknown: %@", error.localizedDescription)
+                result(FlutterError(code: "unknown", message: error.localizedDescription, details: nil))
+            }
+
+        case "stopRecord":
+            engine.stopRecord { outcome in
+                switch outcome {
+                case .success(let payload):
+                    result(payload)
+                case .failure(let error):
+                    NSLog("[PromptCapture] stopRecord failed %@: %@", error.code, error.message)
+                    result(FlutterError(code: error.code, message: error.message, details: nil))
+                }
+            }
+
+        case "cancelRecord":
+            engine.cancelRecord()
+            result(["cancelled": true])
+
+        case "startRecognition":
+            do {
+                try engine.startRecognition()
+                result(["started": true])
+            } catch let error as CaptureEngineError {
+                NSLog("[PromptCapture] startRecognition failed %@: %@", error.code, error.message)
+                result(FlutterError(code: error.code, message: error.message, details: nil))
+            } catch {
+                NSLog("[PromptCapture] startRecognition failed unknown: %@", error.localizedDescription)
+                result(FlutterError(code: "unknown", message: error.localizedDescription, details: nil))
+            }
+
+        case "stopRecognition":
+            engine.stopRecognition()
+            result(["stopped": true])
+
+        default:
+            result(FlutterError(code: "not_implemented", message: "未知通道方法：\(call.method)", details: nil))
+        }
+    }
+}
+
+extension PromptCaptureBridge: FlutterStreamHandler {
+    func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) {
+        eventSink = events
+    }
+
+    func onCancel(withArguments arguments: Any?) {
+        eventSink = nil
+    }
+}
+
+/// 预览 PlatformView 工厂：viewType = `selfie_prompt/preview`。
+final class PromptPreviewFactory: NSObject, FlutterPlatformViewFactory {
+    private let engine: PromptCaptureEngine
+
+    init(engine: PromptCaptureEngine) {
+        self.engine = engine
+    }
+
+    func create(withFrame frame: CGRect,
+                viewIdentifier viewId: Int64,
+                arguments args: Any?) -> NSObject<FlutterPlatformView> {
+        return PromptPreviewPlatformView(frame: frame, engine: engine)
+    }
+}
+
+private final class PromptPreviewPlatformView: NSObject, FlutterPlatformView {
+    private let previewView: PromptPreviewUIView
+
+    init(frame: CGRect, engine: PromptCaptureEngine) {
+        previewView = PromptPreviewUIView(frame: frame, engine: engine)
+    }
+
+    func view() -> UIView {
+        return previewView
+    }
+}
+
+private final class PromptPreviewUIView: UIView {
+    private let engine: PromptCaptureEngine
+
+    init(frame: CGRect, engine: PromptCaptureEngine) {
+        self.engine = engine
+        super.init(frame: frame)
+        backgroundColor = .black
+        engine.attachPreview(to: self)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        engine.previewLayerForPreview?.frame = bounds
+    }
+}

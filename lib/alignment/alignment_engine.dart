@@ -11,7 +11,7 @@ class AlignmentResult {
   const AlignmentResult({required this.readPrefix, required this.currentIndex});
 }
 
-/// 本地字符级文本对齐引擎（纯 Dart，不依赖 Speech / camera 插件，可独立单测）。
+/// 本地字符级文本对齐引擎（纯 Dart，不依赖语音 / 采集插件，可独立单测）。
 ///
 /// 职责：把 ASR 识别出的文本对齐到目标提示词，输出「已读前缀索引」。
 ///

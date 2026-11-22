@@ -1,0 +1,51 @@
+import 'package:flutter/material.dart';
+
+/// 全局视觉规范（深色 + 强调紫）。
+class AppColors {
+  static const background = Color(0xFF1C1C1E);
+  static const surface = Color(0xFF2C2C2E);
+  static const surfaceHigh = Color(0xFF3A3A3C);
+  static const accent = Color(0xFF7C5CFF);
+  static const textPrimary = Colors.white;
+  static const textSecondary = Color(0xB3FFFFFF);
+  static const textTertiary = Color(0x66FFFFFF);
+  static const danger = Color(0xFFFF453A);
+}
+
+ThemeData buildAppTheme() {
+  final base = ThemeData(
+    brightness: Brightness.dark,
+    useMaterial3: true,
+    scaffoldBackgroundColor: AppColors.background,
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: AppColors.accent,
+      brightness: Brightness.dark,
+    ).copyWith(primary: AppColors.accent, surface: AppColors.background),
+  );
+
+  return base.copyWith(
+    appBarTheme: const AppBarTheme(
+      backgroundColor: AppColors.background,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      centerTitle: true,
+      titleTextStyle: TextStyle(
+        color: AppColors.textPrimary,
+        fontSize: 17,
+        fontWeight: FontWeight.w600,
+      ),
+      iconTheme: IconThemeData(color: AppColors.textPrimary),
+    ),
+    snackBarTheme: const SnackBarThemeData(
+      backgroundColor: AppColors.surfaceHigh,
+      contentTextStyle: TextStyle(color: Colors.white, fontSize: 13),
+      behavior: SnackBarBehavior.floating,
+    ),
+    listTileTheme: const ListTileThemeData(iconColor: AppColors.textSecondary),
+    dividerTheme: const DividerThemeData(color: Color(0x1AFFFFFF), thickness: 1),
+    textTheme: base.textTheme.apply(
+      bodyColor: AppColors.textPrimary,
+      displayColor: AppColors.textPrimary,
+    ),
+  );
+}

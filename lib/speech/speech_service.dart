@@ -1,4 +1,8 @@
-import 'package:speech_to_text/speech_to_text.dart' as stt;
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../capture/native_capture.dart';
 
 /// 语音识别状态。
 enum SpeechStatus {
@@ -21,77 +25,109 @@ enum SpeechStatus {
   offline,
 }
 
-/// 语音识别服务（封装 speech_to_text）。
+/// 语音识别服务（封装 iOS 原生 Apple SFSpeech 引擎）。
 ///
-/// iOS 底层走 Apple Speech，Android 走系统 SpeechRecognizer；
-/// 优先 on-device 识别，取 partial results，语种 zh-CN。
-/// 任何一步不可用都返回对应状态，由上层切换到手动推进模式。
+/// 识别音频由原生采集会话统一喂给 `SFSpeechAudioBufferRecognitionRequest`，
+/// 取 partial results，语种 zh-CN，仅设备端识别。
+/// 任何一步失败都会把 [NativeCaptureException]（code + message）落到
+/// [lastError] 并触发 [onError]，不再静默吞掉。
 class SpeechService {
-  final stt.SpeechToText _stt = stt.SpeechToText();
+  final NativeCaptureService _capture = NativeCaptureService();
 
+  StreamSubscription<CaptureEvent>? _subscription;
   bool _listening = false;
+  VoidCallback? _onSessionEnd;
+  void Function(String words)? _onResult;
+
+  /// 最近一次失败的错误（含 code / message），成功后清空。
+  NativeCaptureException? lastError;
+
+  /// 识别过程中收到原生错误时回调，供界面弹提示。
+  VoidCallback? onError;
+
   bool get isListening => _listening;
 
-  /// 初始化并校验权限、中文语种与识别能力。
+  /// 初始化并校验权限与识别能力。
   Future<SpeechStatus> init() async {
-    bool available;
+    lastError = null;
     try {
-      available = await _stt.initialize(
-        onStatus: _onStatus,
-        onError: _onError,
-      );
-    } catch (_) {
+      final auth = await _capture.requestAuth();
+      final microphone = auth['microphone'] ?? false;
+      final speech = auth['speech'] ?? false;
+
+      if (!microphone) {
+        lastError = NativeCaptureException(
+          'permission_microphone_denied',
+          '麦克风权限未授予，无法拾取朗读语音',
+        );
+        return SpeechStatus.denied;
+      }
+      if (!speech) {
+        lastError = NativeCaptureException(
+          'permission_speech_denied',
+          '语音识别权限未授予，无法识别朗读内容',
+        );
+        return SpeechStatus.denied;
+      }
+      return SpeechStatus.authorized;
+    } on NativeCaptureException catch (e) {
+      lastError = e;
       return SpeechStatus.unavailable;
     }
-    if (!available) return SpeechStatus.unavailable;
-
-    final permission = await _stt.hasPermission;
-    if (!permission) return SpeechStatus.denied;
-
-    final locales = await _stt.locales();
-    final hasZh = locales.any((l) =>
-        l.localeId.toLowerCase().replaceAll('_', '-').startsWith('zh'));
-    if (!hasZh) return SpeechStatus.unavailable;
-
-    return SpeechStatus.authorized;
   }
 
   /// 开始监听，持续回调识别文本（含 partial）。成功返回 true。
+  ///
+  /// [onSessionEnd] 在系统结束本次听写（静音超时 / final）时回调，供上层自动续听。
+  /// 失败时抛出 [NativeCaptureException]，由上层弹提示，不返回 false 了事。
   Future<bool> startListening({
     required void Function(String words) onResult,
+    VoidCallback? onSessionEnd,
   }) async {
-    if (!_stt.isAvailable) return false;
+    lastError = null;
+    _onResult = onResult;
+    _onSessionEnd = onSessionEnd;
+
+    await _capture.startRecognition();
+    _subscription ??= _capture.events().listen(_onEvent);
+    _listening = true;
+    return true;
+  }
+
+  /// 停止监听（主动停止不会触发 [onSessionEnd]）。
+  Future<void> stop() async {
+    _listening = false;
+    _onSessionEnd = null;
     try {
-      await _stt.listen(
-        onResult: (result) => onResult(result.recognizedWords),
-        listenOptions: stt.SpeechListenOptions(
-          partialResults: true,
-          // 优先本地识别；平台不支持时由错误回调进入降级。
-          onDevice: true,
-          localeId: 'zh_CN',
-          listenMode: stt.ListenMode.dictation,
-          cancelOnError: true,
-        ),
-      );
-      _listening = true;
-      return true;
+      await _capture.stopRecognition();
     } catch (_) {
-      _listening = false;
-      return false;
+      // 停止阶段的二次失败不向上抛，避免影响页面退出流程。
     }
   }
 
-  /// 停止监听。
-  Future<void> stop() async {
-    _listening = false;
-    await _stt.stop();
+  /// 释放事件订阅。
+  void dispose() {
+    _subscription?.cancel();
+    _subscription = null;
   }
 
-  void _onStatus(String status) {
-    _listening = status == 'listening';
-  }
-
-  void _onError(dynamic error) {
-    _listening = false;
+  void _onEvent(CaptureEvent event) {
+    switch (event) {
+      case RecognitionEvent(:final text, :final isFinal):
+        if (text.trim().isNotEmpty) _onResult?.call(text);
+        if (isFinal) {
+          _listening = false;
+          final callback = _onSessionEnd;
+          _onSessionEnd = null;
+          callback?.call();
+        }
+      case CaptureErrorEvent(:final code, :final message):
+        _listening = false;
+        lastError = NativeCaptureException(code, message);
+        onError?.call();
+      case RecordingStateEvent():
+        // 录像状态由协调器另行订阅，这里忽略。
+        break;
+    }
   }
 }
