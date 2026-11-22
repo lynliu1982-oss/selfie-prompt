@@ -7,6 +7,7 @@ import '../diag/diag_log.dart';
 import '../prompt/prompt_text_model.dart';
 import '../scroll/prompt_scroll_controller.dart';
 import '../speech/speech_service.dart';
+import 'silence_policy.dart';
 
 /// 自拍提示词协调器：串联语音识别、录像采集、对齐引擎、文本状态与滚动控制。
 ///
@@ -32,6 +33,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
   DateTime? _lastSpeechAt;
   Timer? _watchdog;
   Timer? _recordTimer;
+  Timer? _silentTimer;
   StreamSubscription<CaptureEvent>? _captureSub;
   bool _completed = false;
   bool _disposed = false;
@@ -51,6 +53,9 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
 
   /// 最近一次失败的错误（含 code / message / details），供界面弹提示。
   NativeCaptureException? lastError;
+
+  /// 识别启动后 20 秒仍无任何 partial，提示未识别到内容。
+  bool silentTooLong = false;
 
   /// 本次识别使用的语种与引擎类型（只来自原生回传，Dart 不猜语种）。
   RecognitionLocale? recognitionLocale;
@@ -81,7 +86,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
   bool get isSilent {
     final last = _lastSpeechAt;
     if (last == null) return false;
-    return DateTime.now().difference(last).inSeconds >= 8;
+    return DateTime.now().difference(last).inSeconds >= SilencePolicy.silentHintSeconds;
   }
 
   /// 录像已进行时长（秒）。
@@ -110,6 +115,9 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
       case SpeechStatus.offline:
         return '语音识别暂不可用，可点「手动下一句」逐句推进。';
       case SpeechStatus.listening:
+        if (silentTooLong) {
+          return '20 秒未识别到内容，请检查麦克风或端侧离线语音包';
+        }
         return isSilent ? '没听到声音，靠近点麦克风或手动点下一句' : '对着镜头朗读，文字会跟着你走';
       case SpeechStatus.authorized:
         return '语音就绪，点麦克风开始朗读。';
@@ -163,6 +171,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
       _restartFailures = 0;
       _lastSpeechAt = DateTime.now();
       status = SpeechStatus.listening;
+      _armSilentTimer();
     } on NativeCaptureException catch (e) {
       lastError = e;
       _restartFailures++;
@@ -216,6 +225,9 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     if (err != null) {
       debugPrint('[Prompt] speech error ${err.code}: ${err.message}');
       DiagLog.instance.log('recognition_failed', {'code': err.code});
+      if (err.code == 'locale_ondevice_unsupported') {
+        localeErrorCode = err.code;
+      }
     }
     notifyListeners();
   }
@@ -228,10 +240,31 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     });
   }
 
+  void _armSilentTimer() {
+    _silentTimer?.cancel();
+    silentTooLong = false;
+    _silentTimer = Timer(Duration(seconds: SilencePolicy.silentTooLongSeconds), () {
+      if (_disposed || !speech.isListening || _completed) return;
+      silentTooLong = true;
+      DiagLog.instance.log('recognition_silent_20s', {
+        'seconds': SilencePolicy.silentTooLongSeconds,
+        'listening': speech.isListening,
+      });
+      notifyListeners();
+    });
+  }
+
+  void _cancelSilentTimer() {
+    _silentTimer?.cancel();
+    _silentTimer = null;
+  }
+
   void _onPartial(String words) {
     if (words.trim().isNotEmpty) {
       _lastSpeechAt = DateTime.now();
       _restartFailures = 0;
+      silentTooLong = false;
+      _cancelSilentTimer();
     }
     model.updateFromSpeech(words);
     if (model.progress >= 0.999 && !_completed) _finish();
@@ -394,6 +427,13 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
         notifyListeners();
       case RecognitionInfoEvent(:final locale):
         _handleLocale(locale);
+      case RecognitionDiagEvent(:final event, :final fields):
+        final payload = Map<String, dynamic>.from(fields)
+          ..remove('type')
+          ..remove('event');
+        DiagLog.instance.log(event, payload);
+        if (event == 'recognition_first_partial') _cancelSilentTimer();
+        notifyListeners();
       case CaptureErrorEvent(:final code, :final message, :final details):
         lastError = NativeCaptureException(code, message, details);
         debugPrint('[Prompt] capture error $code: $message');
@@ -422,6 +462,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     _disposed = true;
     _watchdog?.cancel();
     _recordTimer?.cancel();
+    _cancelSilentTimer();
     _captureSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     speech.stop();

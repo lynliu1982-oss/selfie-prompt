@@ -62,6 +62,11 @@ final class PromptCaptureEngine: NSObject {
     private var recognizer: SFSpeechRecognizer?
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
+    private var recognitionStartAt: Date?
+    private var recognitionBufferCount = 0
+    private var recognitionTapCount = 0
+    private var recognitionFormatLogged = false
+    private var firstPartialEmitted = false
     private var recognizing = false
     private var resolvedLocale: ResolvedLocale?
 
@@ -223,6 +228,55 @@ final class PromptCaptureEngine: NSObject {
 
     // MARK: - 录像
 
+    private func currentDeviceOrientation() -> UIDeviceOrientation {
+        var orientation = UIDevice.current.orientation
+        if orientation == .unknown || orientation == .faceUp || orientation == .faceDown {
+            if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
+                switch scene.interfaceOrientation {
+                case .portrait: orientation = .portrait
+                case .portraitUpsideDown: orientation = .portraitUpsideDown
+                case .landscapeLeft: orientation = .landscapeLeft
+                case .landscapeRight: orientation = .landscapeRight
+                default: break
+                }
+            }
+        }
+        return orientation
+    }
+
+    /// 方向映射到视频 connection 的旋转角（度）：
+    /// portrait 0 / landscapeLeft 90 / portraitUpsideDown 180 / landscapeRight 270。
+    /// 旋转只在 connection 上设一次，writer input 不再叠加 transform；文件不做前置镜像。
+    private func orientationAngle(for orientation: UIDeviceOrientation) -> (Int, Bool) {
+        switch orientation {
+        case .portrait:
+            return (0, true)
+        case .portraitUpsideDown:
+            return (180, true)
+        case .landscapeLeft:
+            return (90, false)
+        case .landscapeRight:
+            return (270, false)
+        default:
+            return (0, true)
+        }
+    }
+
+    /// 把旋转角写到视频 connection（iOS 17 videoRotationAngle，老版本回退 videoOrientation）。
+    private func applyConnectionRotation(angle: Int) {
+        guard let connection = videoOutput?.connection(with: .video) else { return }
+        if #available(iOS 17.0, *) {
+            connection.videoRotationAngle = CGFloat(angle)
+        } else {
+            switch angle {
+            case 90: connection.videoOrientation = .landscapeRight
+            case 180: connection.videoOrientation = .portraitUpsideDown
+            case 270: connection.videoOrientation = .landscapeLeft
+            default: connection.videoOrientation = .portrait
+            }
+        }
+    }
+
     private func makeWriter() throws -> URL {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let stamp = DateFormatter()
@@ -236,8 +290,8 @@ final class PromptCaptureEngine: NSObject {
             throw CaptureEngineError(code: "writer_setup_failed", message: "视频写入器创建失败：\(error.localizedDescription)")
         }
 
-        var width = 720
-        var height = 1280
+        var width = 1280
+        var height = 720
         if let device = videoInput?.device {
             let dims = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
             width = Int(dims.width)
@@ -308,7 +362,21 @@ final class PromptCaptureEngine: NSObject {
                     message: "Documents 目录不可写：\(error.localizedDescription)",
                 )
             }
+            // 录制开始那一刻锁定设备方向，录制中旋转不改变已写文件；先设 connection 旋转，再建 writer。
+            let orientation = self.currentDeviceOrientation()
+            let (angle, portrait) = self.orientationAngle(for: orientation)
+            self.applyConnectionRotation(angle: angle)
             _ = try makeWriter()
+            let settings = self.videoWriterInput?.outputSettings as? [String: Any]
+            self.emitDiag("record_orientation", [
+                "deviceOrientation": "\(orientation.rawValue)",
+                "angle": angle,
+                "portrait": portrait,
+            ])
+            self.emitDiag("writer_track_size", [
+                "width": settings?[AVVideoWidthKey] ?? 0,
+                "height": settings?[AVVideoHeightKey] ?? 0,
+            ])
             recording = true
             recordStartDate = Date()
         }
@@ -491,13 +559,42 @@ final class PromptCaptureEngine: NSObject {
 
     @discardableResult
     func startRecognition() throws -> [String: Any] {
+        emitDiag("recognition_start_requested")
+        recognitionStartAt = Date()
+        recognitionBufferCount = 0
+        recognitionTapCount = 0
+        recognitionFormatLogged = false
+        firstPartialEmitted = false
+
+        // 顺序：先授权 → 再激活音频会话 → 最后建识别任务。
+        let auth = SFSpeechRecognizer.authorizationStatus()
+        emitDiag("recognition_authorization", ["status": "\(auth.rawValue)"])
+        guard auth == .authorized else {
+            throw CaptureEngineError(
+                code: "permission_speech_denied",
+                message: "语音识别权限未授权（status=\(auth.rawValue)）",
+            )
+        }
+
         do {
             try sessionQueue.sync {
                 try configureSession()
-                try activateAudioSession()
+                do {
+                    try activateAudioSession()
+                    emitDiag("recognition_audio_session", ["ok": true])
+                } catch {
+                    emitDiag("recognition_audio_session", [
+                        "ok": false,
+                        "code": "audio_session_failed",
+                        "message": error.localizedDescription,
+                    ])
+                    throw error
+                }
                 guard let session = self.session, !session.isRunning else { return }
                 session.startRunning()
             }
+        } catch let engineError as CaptureEngineError {
+            throw engineError
         } catch {
             throw CaptureEngineError(code: "capture_session_failed", message: "识别前采集会话未就绪：\(error.localizedDescription)")
         }
@@ -514,17 +611,33 @@ final class PromptCaptureEngine: NSObject {
             )
         }
 
+        // 本轮要求只用端侧，不联网；端侧模型不可用就明确报错，不回退在线。
+        guard recognizer.supportsOnDeviceRecognition else {
+            throw CaptureEngineError(
+                code: "locale_ondevice_unsupported",
+                message: "当前语种无可用端侧离线模型，请到 设置→通用→键盘/语言 下载中文离线语音包",
+                details: ["locale": resolved.identifier],
+            )
+        }
+
         recognitionTask?.cancel()
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
-        // 端侧支持就走端侧；不支持则回退系统默认（联网），不因端侧缺失禁用识别。
-        request.requiresOnDeviceRecognition = resolved.onDevice
+        request.requiresOnDeviceRecognition = true
         recognizer.delegate = self
 
         let task = recognizer.recognitionTask(with: request) { [weak self] result, error in
             guard let self = self else { return }
             if let result = result {
                 let text = result.bestTranscription.formattedString
+                if !self.firstPartialEmitted && !result.isFinal && !text.isEmpty {
+                    self.firstPartialEmitted = true
+                    let elapsed = self.recognitionStartAt.map { Date().timeIntervalSince($0) } ?? 0
+                    self.emitDiag("recognition_first_partial", [
+                        "elapsed": String(format: "%.2f", elapsed),
+                        "buffers": self.recognitionBufferCount,
+                    ])
+                }
                 self.emit([
                     "type": "recognition",
                     "text": text,
@@ -532,10 +645,20 @@ final class PromptCaptureEngine: NSObject {
                 ])
                 if result.isFinal {
                     self.recognizing = false
+                    self.emitDiag("recognition_end", ["reason": "final", "buffers": self.recognitionBufferCount])
                 }
             }
             if let error = error as NSError? {
                 self.recognizing = false
+                self.emitDiag("recognition_failed", [
+                    "code": "recognition_failed",
+                    "message": error.localizedDescription,
+                    "failureReason": error.localizedFailureReason ?? "",
+                    "domain": error.domain,
+                    "errorCode": error.code,
+                    "buffers": self.recognitionBufferCount,
+                    "taps": self.recognitionTapCount,
+                ])
                 var payload: [String: Any] = [
                     "type": "error",
                     "code": "recognition_failed",
@@ -554,6 +677,10 @@ final class PromptCaptureEngine: NSObject {
         self.resolvedLocale = resolved
         self.recognizing = true
 
+        emitDiag("recognition_ready", [
+            "locale": resolved.identifier,
+            "onDevice": true,
+        ])
         emit([
             "type": "recognition_info",
             "locale": resolved.identifier,
@@ -569,6 +696,11 @@ final class PromptCaptureEngine: NSObject {
     }
 
     func stopRecognition() {
+        if recognizing {
+            emitDiag("recognition_end", ["reason": "stop", "buffers": recognitionBufferCount, "taps": recognitionTapCount])
+        }
+        // 先 endAudio 让任务出 final，再 cancel 兜底；旧请求与任务结束后置 nil，不复用。
+        recognitionRequest?.endAudio()
         recognitionTask?.cancel()
         recognitionTask = nil
         recognitionRequest = nil
@@ -698,6 +830,14 @@ final class PromptCaptureEngine: NSObject {
         NSLog("[PromptCapture] error %@: %@", code, message)
         emit(["type": "error", "code": code, "message": message])
     }
+
+    /// 透传识别链路诊断事件给 Dart，由 Dart 落 diag.log。
+    private func emitDiag(_ event: String, _ fields: [String: Any] = [:]) {
+        var payload: [String: Any] = ["type": "recognition_diag", "event": event]
+        fields.forEach { payload[$0] = $1 }
+        NSLog("[PromptCapture] diag %@", event)
+        emit(payload)
+    }
 }
 
 // MARK: - 采集输出代理
@@ -757,17 +897,30 @@ extension PromptCaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate,
         }
 
         // 2) 转 PCM 喂给识别请求。
-        guard recognizing, recognitionRequest != nil else { return }
+        guard recognizing, let request = recognitionRequest else { return }
+        recognitionTapCount += 1
         guard let pcmBuffer = makePCMBuffer(from: sampleBuffer) else {
             emitError(code: "pcm_conversion_failed", message: "无法从音频帧构建 PCM 缓冲区")
             return
         }
 
+        if !recognitionFormatLogged {
+            recognitionFormatLogged = true
+            let f = pcmBuffer.format
+            emitDiag("recognition_audio_format", [
+                "srcSampleRate": f.sampleRate,
+                "srcChannels": f.channelCount,
+                "srcInterleaved": f.isInterleaved,
+                "srcCommonFormat": "\(f.commonFormat.rawValue)",
+            ])
+        }
+
         if converter == nil {
-            guard let target = AVAudioFormat(commonFormat: .pcmFormatInt16,
+            // 识别目标：Float32 / 单声道 / 非交错 / 16k，SFSpeech 对该格式最稳。
+            guard let target = AVAudioFormat(commonFormat: .pcmFormatFloat32,
                                               sampleRate: 16000,
                                               channels: 1,
-                                              interleaved: true) else {
+                                              interleaved: false) else {
                 emitError(code: "pcm_conversion_failed", message: "无法构造识别目标 PCM 格式")
                 return
             }
@@ -781,7 +934,7 @@ extension PromptCaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate,
         guard let targetFormat = targetFormat, let converter = converter else { return }
 
         let ratio = targetFormat.sampleRate / pcmBuffer.format.sampleRate
-        let capacity = AVAudioFrameCount(Double(pcmBuffer.frameLength) * ratio + 1024)
+        let capacity = AVAudioFrameCount(Double(pcmBuffer.frameLength) * ratio + 16)
         guard let outBuffer = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: capacity) else {
             emitError(code: "pcm_conversion_failed", message: "识别 PCM 缓冲区分配失败")
             return
@@ -801,10 +954,18 @@ extension PromptCaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate,
         var conversionError: NSError?
         let status = converter.convert(to: outBuffer, error: &conversionError, withInputFrom: inputBlock)
         if status == .error, let err = conversionError {
+            emitDiag("recognition_converter_error", [
+                "domain": err.domain,
+                "errorCode": err.code,
+                "message": err.localizedDescription,
+                "tapCount": recognitionTapCount,
+            ])
             emitError(code: "pcm_conversion_failed", message: "PCM 格式转换失败：\(err.localizedDescription)")
             return
         }
-        recognitionRequest?.append(outBuffer)
+        guard status == .haveData, outBuffer.frameLength > 0 else { return }
+        request.append(outBuffer)
+        recognitionBufferCount += 1
     }
 
     /// 从音频 CMSampleBuffer 拷贝出 PCM 缓冲区（当前 SDK 无 sampleBuffer 构造器，按 ASBD 手动拷贝）。

@@ -127,6 +127,14 @@ class RecordingStateEvent extends CaptureEvent {
   });
 }
 
+/// 原生侧诊断事件：透传 recognition_* 埋点，Dart 落 diag.log。
+class RecognitionDiagEvent extends CaptureEvent {
+  final String event;
+  final Map<String, dynamic> fields;
+
+  const RecognitionDiagEvent({required this.event, this.fields = const {}});
+}
+
 /// 原生侧错误事件（code + message，可选辅助数据）。
 class CaptureErrorEvent extends CaptureEvent {
   final String code;
@@ -261,6 +269,11 @@ class NativeCaptureService {
           status: (map['status'] as String? ?? 'unknown'),
           path: map['path'] as String?,
           duration: (map['duration'] as num?)?.toDouble(),
+        );
+      case 'recognition_diag':
+        return RecognitionDiagEvent(
+          event: (map['event'] as String? ?? 'unknown'),
+          fields: Map<String, dynamic>.from(map),
         );
       case 'error':
         return CaptureErrorEvent(
