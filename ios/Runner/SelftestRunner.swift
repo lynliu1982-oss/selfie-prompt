@@ -37,6 +37,15 @@ final class SelftestRunner: NSObject {
     private var readFrames = 0
     private var appendedFrames = 0
 
+    // 麦克风探针（只数块，不出字）
+    private var aFinished = false
+    private var micEngine: AVAudioEngine?
+    private var micTapBlocks = 0
+    private var micAppended = 0
+    private var micErrorDomain = ""
+    private var micErrorCode = 0
+    private var micErrorDesc = ""
+
     private var overlayLabel: UILabel?
 
     // MARK: - 入口
@@ -89,7 +98,7 @@ final class SelftestRunner: NSObject {
         let auth = SFSpeechRecognizer.authorizationStatus()
         appendLine("auth_status_raw=\(auth.rawValue)")
         guard auth == .authorized else {
-            finish(outcome: false, reason: "语音识别权限未授权 status=\(auth.rawValue)")
+            finishAEarly(reason: "语音识别权限未授权 status=\(auth.rawValue)")
             return
         }
 
@@ -99,7 +108,7 @@ final class SelftestRunner: NSObject {
                 appendLine("fallback: 启用 TTS 备用路径")
                 runTTSFallback()
             } else {
-                finish(outcome: false, reason: "no_audio_source 未找到已录 mp4，未退回 TTS")
+                finishAEarly(reason: "no_audio_source 未找到已录 mp4，未退回 TTS")
             }
             return
         }
@@ -129,17 +138,17 @@ final class SelftestRunner: NSObject {
         appendLine("video_duration=\(String(format: "%.2f", videoDuration))s")
 
         guard let audioTrack = asset.tracks(withMediaType: .audio).first else {
-            finish(outcome: false, reason: "mp4 无音频轨 file=\(usedFile)")
+            finishAEarly(reason: "mp4 无音频轨 file=\(usedFile)")
             return
         }
 
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN")),
               recognizer.isAvailable else {
-            finish(outcome: false, reason: "识别器不可用 locale=zh-CN")
+            finishAEarly(reason: "识别器不可用 locale=zh-CN")
             return
         }
         guard recognizer.supportsOnDeviceRecognition else {
-            finish(outcome: false, reason: "该语种不支持端侧听写")
+            finishAEarly(reason: "该语种不支持端侧听写")
             return
         }
 
@@ -148,7 +157,7 @@ final class SelftestRunner: NSObject {
             reader = try AVAssetReader(asset: asset)
         } catch {
             let nserr = error as NSError
-            finish(outcome: false, reason: "asset_reader_init_failed \(nserr.domain)/\(nserr.code): \(nserr.localizedDescription)")
+            finishAEarly(reason: "asset_reader_init_failed \(nserr.domain)/\(nserr.code): \(nserr.localizedDescription)")
             return
         }
 
@@ -165,7 +174,7 @@ final class SelftestRunner: NSObject {
         reader.add(output)
         guard reader.startReading() else {
             let nserr = reader.error as NSError?
-            finish(outcome: false, reason: "asset_reader_start_failed \(nserr?.domain ?? "")/\(nserr?.code ?? -1): \(nserr?.localizedDescription ?? "未知错误")")
+            finishAEarly(reason: "asset_reader_start_failed \(nserr?.domain ?? "")/\(nserr?.code ?? -1): \(nserr?.localizedDescription ?? "未知错误")")
             return
         }
 
@@ -194,7 +203,7 @@ final class SelftestRunner: NSObject {
                 self.appendLine("error domain=\(error.domain) code=\(error.code) desc=\(error.localizedDescription)")
             }
             if result?.isFinal == true || error != nil {
-                self.finishIfNeeded()
+                self.finishA()
             }
         }
 
@@ -215,10 +224,10 @@ final class SelftestRunner: NSObject {
 
         // 读完素材后等 final，3 秒兜底。
         queue.asyncAfter(deadline: .now() + 3.0) { [weak self] in
-            guard let self = self, !self.finished else { return }
+            guard let self = self, !self.aFinished else { return }
             self.appendLine("watchdog_timeout partial=\(self.partialCount)")
             task.cancel()
-            self.finishIfNeeded()
+            self.finishA()
         }
     }
 
@@ -275,47 +284,135 @@ final class SelftestRunner: NSObject {
 
     private func runTTSFallback() {
         appendLine("tts_fallback: 备用合成路径，默认关闭")
-        finish(outcome: false, reason: "TTS 备用路径未启用，主路径无音频源")
+        finishAEarly(reason: "TTS 备用路径未启用，主路径无音频源")
     }
 
     // MARK: - 收尾
 
-    private func finishIfNeeded() {
-        guard !finished else { return }
+    /// A 测收尾：final 文本非空即判出字，不再按关键词白名单判断；写完结论后接麦克风探针。
+    private func finishA() {
+        guard !aFinished else { return }
+        aFinished = true
 
         let elapsed = startAt.map { Date().timeIntervalSince($0) } ?? 0
         appendLine("elapsed=\(String(format: "%.2f", elapsed))s partial=\(partialCount) final=\(finalText)")
 
-        let hasText = !finalText.isEmpty &&
-            (finalText.contains("测试") || finalText.contains("识别") || finalText.contains("显示") || finalText.contains("你好"))
         let outcome: Bool
         let reason: String
         if requestCreated == false {
             outcome = false
             reason = "识别请求创建失败"
-        } else if !errorDesc.isEmpty {
-            outcome = false
-            reason = "识别错误 \(errorDomain)/\(errorCode): \(errorDesc)"
         } else if readFrames == 0 {
             outcome = false
             reason = "未读出任何音频帧 file=\(usedFile)"
-        } else if hasText {
+        } else if !finalText.isEmpty {
             outcome = true
             reason = "识别到文本"
+        } else if !errorDesc.isEmpty {
+            outcome = false
+            reason = "识别错误 \(errorDomain)/\(errorCode): \(errorDesc)"
         } else {
             outcome = false
             reason = "无 final 文本（partial=\(partialCount)，read_frames=\(readFrames)）"
         }
-        finish(outcome: outcome, reason: reason)
-    }
-
-    private func finish(outcome: Bool, reason: String) {
-        guard !finished else { return }
-        finished = true
         let verdict = outcome ? "出字" : "不出字"
         let payload = outcome ? "文本=\(finalText)" : "原因=\(reason)"
         appendLine("URL/文件识别：\(verdict)（\(payload)）")
-        setOverlay("自测完成：\(verdict)")
+
+        queue.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            self?.runMicProbe()
+        }
+    }
+
+    /// 早期失败（无素材 / 无音轨 / 识别器不可用等）：记 A 测不出字，仍接着跑麦克风探针。
+    private func finishAEarly(reason: String) {
+        guard !aFinished else { return }
+        aFinished = true
+        appendLine("URL/文件识别：不出字（原因=\(reason)）")
+        queue.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            self?.runMicProbe()
+        }
+    }
+
+    // MARK: - 麦克风 tap 探针（只数块，不出字）
+
+    /// 文件喂入之后起独立 AVAudioEngine，inputNode 装 tap 收 10 秒；
+    /// 缓冲 append 到一个临时 request（不建识别任务、不出字），只统计回调块数与 append 块数。
+    private func runMicProbe() {
+        appendLine("=== 麦克风 tap 探针：采集 10 秒，只数块不出字 ===")
+
+        let engine = AVAudioEngine()
+        micEngine = engine
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playAndRecord, mode: .videoRecording, options: [.defaultToSpeaker, .allowBluetooth])
+            try session.setActive(true, options: [])
+        } catch {
+            let nserr = error as NSError
+            micErrorDomain = nserr.domain
+            micErrorCode = nserr.code
+            micErrorDesc = nserr.localizedDescription
+            appendLine("mic_session_failed domain=\(nserr.domain) code=\(nserr.code) desc=\(nserr.localizedDescription)")
+        }
+
+        // 临时 request：只承接 append，不建 recognitionTask、不取结果。
+        let probeRequest = SFSpeechAudioBufferRecognitionRequest()
+        let probeQueue = DispatchQueue(label: "selftest.mic.probe", qos: .userInitiated)
+
+        input.installTap(onBus: 0, bufferSize: 4096, format: format, queue: probeQueue) { [weak self] buffer, _ in
+            guard let self = self else { return }
+            self.micTapBlocks += 1
+            probeRequest.append(buffer)
+            self.micAppended += 1
+        }
+
+        appendLine("tap_attach at=\(String(format: "%.3f", Date().timeIntervalSince1970)) " +
+            "sampleRate=\(format.sampleRate) channels=\(format.channelCount) " +
+            "interleaved=\(format.isInterleaved) commonFormat=\(format.commonFormat.rawValue)")
+
+        engine.prepare()
+        do {
+            try engine.start()
+        } catch {
+            let nserr = error as NSError
+            micErrorDomain = nserr.domain
+            micErrorCode = nserr.code
+            micErrorDesc = nserr.localizedDescription
+            appendLine("mic_engine_start_failed domain=\(nserr.domain) code=\(nserr.code) desc=\(nserr.localizedDescription)")
+        }
+
+        queue.asyncAfter(deadline: .now() + 10.0) { [weak self, weak engine] in
+            guard let self = self else { return }
+            guard let engine = engine else { return }
+            input.removeTap(onBus: 0)
+            if engine.isRunning {
+                engine.stop()
+            }
+            appendLine("tap_detach at=\(String(format: "%.3f", Date().timeIntervalSince1970)) " +
+                "taps=\(self.micTapBlocks) appended=\(self.micAppended)")
+            self.finishProbe()
+        }
+    }
+
+    /// 探针收尾：写麦克风链路结论行，再结束整个自测。
+    private func finishProbe() {
+        guard !finished else { return }
+        finished = true
+        let link: String
+        if micTapBlocks > 0 {
+            link = "有音频块 \(micTapBlocks)（append \(micAppended)）"
+        } else {
+            link = "零块"
+        }
+        var line = "麦克风链路：\(link)"
+        if !micErrorDesc.isEmpty {
+            line += "（错误 \(micErrorDomain)/\(micErrorCode): \(micErrorDesc)）"
+        }
+        appendLine(line)
+        setOverlay("自测完成")
     }
 
     private func appendLine(_ message: String) {
