@@ -83,6 +83,13 @@ final class PromptCaptureEngine: NSObject {
     private var converter: AVAudioConverter?
     private var targetFormat: AVAudioFormat?
 
+    /// 识别专用独立音频引擎：与录像采集会话分离，只在 inputNode 上装 tap 取麦克风。
+    private let recognitionEngine = AVAudioEngine()
+    private var recognitionEngineStarted = false
+    private let recognitionTapQueue = DispatchQueue(label: "prompt.recognition.tap", qos: .userInitiated)
+    /// 音频会话只激活一次；预览采集与识别共用，不重复 setActive。
+    private var audioSessionActive = false
+
     private var previewLayer: AVCaptureVideoPreviewLayer?
     private var configured = false
 
@@ -204,12 +211,15 @@ final class PromptCaptureEngine: NSObject {
         self.configured = true
     }
 
-    /// 全 App 唯一的音频会话占用者：采集与识别共用，不允许第二处再激活。
+    /// 全 App 唯一的音频会话占用者：采集与识别共用；setActive 只做一次，不重复激活。
     private func activateAudioSession() throws {
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playAndRecord, mode: .videoRecording, options: [.allowBluetoothHFP, .defaultToSpeaker])
-            try session.setActive(true, options: [])
+            if !audioSessionActive {
+                try session.setActive(true, options: [])
+                audioSessionActive = true
+            }
         } catch {
             throw CaptureEngineError(code: "audio_session_failed", message: "音频会话启动失败：\(error.localizedDescription)")
         }
@@ -728,6 +738,13 @@ final class PromptCaptureEngine: NSObject {
             }
         }
 
+        do {
+            try startRecognitionEngine()
+        } catch {
+            task.cancel()
+            throw error
+        }
+
         self.recognizer = recognizer
         self.recognitionRequest = request
         self.recognitionTask = task
@@ -782,7 +799,8 @@ final class PromptCaptureEngine: NSObject {
         cleanupRecognition()
     }
 
-    /// 取消并置空识别任务 / 请求，拆除识别链路；打拆除时间点与本轮计数、最后错误码。
+    /// 等 final / 错误回调后（或 2 秒兜底）拆除识别链路：cancel 任务 → 拆 tap → 停引擎；
+    /// 音频会话由预览采集共用，此处不 setActive(false)，避免打断录像。
     private func cleanupRecognition() {
         guard !recognitionCleanedUp else { return }
         recognitionCleanedUp = true
@@ -792,7 +810,14 @@ final class PromptCaptureEngine: NSObject {
         recognitionTask = nil
         recognitionRequest = nil
         recognizing = false
-        emitDiag("audio_output_detach", [
+
+        recognitionEngine.inputNode.removeTap(onBus: 0)
+        if recognitionEngineStarted {
+            recognitionEngine.stop()
+            recognitionEngineStarted = false
+        }
+
+        emitDiag("tap_detach", [
             "at": String(format: "%.3f", Date().timeIntervalSince1970),
             "taps": recognitionTapCount,
             "buffers": recognitionBufferCount,
@@ -981,24 +1006,56 @@ extension PromptCaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate,
     }
 
     private func handleAudioSample(_ sampleBuffer: CMSampleBuffer) {
-        // 1) 音频轨写入 mp4。
-        if recording,
-           let writer = writer,
-           let audioInput = audioWriterInput,
-           writerStarted,
-           writer.status == .writing {
-            if audioInput.isReadyForMoreMediaData {
-                audioInput.append(sampleBuffer)
-            }
+        // 采集会话音频只写录像音轨；识别走独立 AVAudioEngine 的 tap，不再从这里喂识别。
+        guard recording,
+              let writer = writer,
+              let audioInput = audioWriterInput,
+              writerStarted,
+              writer.status == .writing else { return }
+        if audioInput.isReadyForMoreMediaData {
+            audioInput.append(sampleBuffer)
         }
+    }
 
-        // 2) 转 PCM 喂给识别请求。
+    /// 启动识别专用引擎：inputNode 装 tap，专属串行队列回调；失败抛可见错误，不静默。
+    private func startRecognitionEngine() throws {
+        let input = recognitionEngine.inputNode
+        input.removeTap(onBus: 0)
+        if recognitionEngineStarted {
+            recognitionEngine.stop()
+            recognitionEngineStarted = false
+        }
+        converter = nil
+        targetFormat = nil
+
+        let format = input.outputFormat(forBus: 0)
+        recognitionEngine.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
+            self?.feedRecognitionBuffer(buffer)
+        }
+        recognitionEngine.prepare()
+        do {
+            try recognitionEngine.start()
+            recognitionEngineStarted = true
+        } catch {
+            input.removeTap(onBus: 0)
+            throw CaptureEngineError(
+                code: "engine_start_failed",
+                message: "识别音频引擎启动失败：\(error.localizedDescription)",
+            )
+        }
+        emitDiag("tap_attach", [
+            "at": String(format: "%.3f", Date().timeIntervalSince1970),
+            "sampleRate": format.sampleRate,
+            "channels": format.channelCount,
+            "interleaved": format.isInterleaved,
+            "commonFormat": "\(format.commonFormat.rawValue)",
+        ])
+    }
+
+    /// 识别引擎 tap 回调：转 16k / 单声道 / Float32 / 非交错后 append 给识别请求。
+    private func feedRecognitionBuffer(_ pcmBuffer: AVAudioPCMBuffer) {
         guard recognizing, let request = recognitionRequest else { return }
         recognitionTapCount += 1
-        guard let pcmBuffer = makePCMBuffer(from: sampleBuffer) else {
-            emitError(code: "pcm_conversion_failed", message: "无法从音频帧构建 PCM 缓冲区")
-            return
-        }
 
         if !recognitionFormatLogged {
             recognitionFormatLogged = true
@@ -1012,7 +1069,6 @@ extension PromptCaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate,
         }
 
         if converter == nil {
-            // 识别目标：Float32 / 单声道 / 非交错 / 16k，SFSpeech 对该格式最稳。
             guard let target = AVAudioFormat(commonFormat: .pcmFormatFloat32,
                                               sampleRate: 16000,
                                               channels: 1,
@@ -1062,55 +1118,6 @@ extension PromptCaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate,
         guard status == .haveData, outBuffer.frameLength > 0 else { return }
         request.append(outBuffer)
         recognitionBufferCount += 1
-    }
-
-    /// 从音频 CMSampleBuffer 拷贝出 PCM 缓冲区（当前 SDK 无 sampleBuffer 构造器，按 ASBD 手动拷贝）。
-    private func makePCMBuffer(from sampleBuffer: CMSampleBuffer) -> AVAudioPCMBuffer? {
-        guard let formatDesc = CMSampleBufferGetFormatDescription(sampleBuffer) else { return nil }
-        guard var asbd = CMAudioFormatDescriptionGetStreamBasicDescription(formatDesc)?.pointee else { return nil }
-        guard let format = AVAudioFormat(streamDescription: &asbd) else { return nil }
-        let frames = CMSampleBufferGetNumSamples(sampleBuffer)
-        guard frames > 0 else { return nil }
-        guard let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)) else { return nil }
-        pcm.frameLength = AVAudioFrameCount(frames)
-
-        var audioBufferList = AudioBufferList()
-        var blockBuffer: CMBlockBuffer?
-        let status = CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
-            sampleBuffer,
-            bufferListSizeNeededOut: nil,
-            bufferListOut: &audioBufferList,
-            bufferListSize: MemoryLayout<AudioBufferList>.size(ofValue: audioBufferList),
-            blockBufferAllocator: nil,
-            blockBufferMemoryAllocator: nil,
-            flags: kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment,
-            blockBufferOut: &blockBuffer
-        )
-        guard status == noErr else { return nil }
-
-        let buffers = UnsafeMutableAudioBufferListPointer(&audioBufferList)
-        let channelCount = Int(format.channelCount)
-        let bytesPerFrame = Int(format.streamDescription.pointee.mBytesPerFrame)
-        let byteCount = Int(frames) * bytesPerFrame
-
-        if format.commonFormat == .pcmFormatInt16 {
-            guard let dst = pcm.int16ChannelData else { return nil }
-            for ch in 0..<channelCount {
-                guard let srcData = buffers[ch].mData else { continue }
-                dst[ch].withMemoryRebound(to: UInt8.self, capacity: byteCount) { dstBytes in
-                    memcpy(dstBytes, srcData, byteCount)
-                }
-            }
-        } else {
-            guard let dst = pcm.floatChannelData else { return nil }
-            for ch in 0..<channelCount {
-                guard let srcData = buffers[ch].mData else { continue }
-                dst[ch].withMemoryRebound(to: UInt8.self, capacity: byteCount) { dstBytes in
-                    memcpy(dstBytes, srcData, byteCount)
-                }
-            }
-        }
-        return pcm
     }
 
     func speechRecognizer(_ speechRecognizer: SFSpeechRecognizer, availabilityDidChange available: Bool) {
