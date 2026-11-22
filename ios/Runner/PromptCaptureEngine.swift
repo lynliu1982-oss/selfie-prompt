@@ -41,7 +41,7 @@ final class PromptCaptureEngine: NSObject {
     private let outputQueue = DispatchQueue(label: "prompt.capture.output", qos: .userInitiated)
     /// 语种匹配 / 识别器创建放到该串行后台队列，避免阻塞主线程。
     private let localeQueue = DispatchQueue(label: "prompt.capture.locale", qos: .userInitiated)
-    private var cachedSupportedLocales: [Locale]?
+    private var cachedSupportedLocales: Set<Locale>?
     private var cachedLocaleKey: [String]?
     private var cachedResolved: ResolvedLocale?
 
@@ -581,7 +581,7 @@ final class PromptCaptureEngine: NSObject {
     /// 匹配顺序：全等（忽略大小写与下划线/连字符）→ 去掉 region → script↔region 映射；
     /// 首选落空再取 preferredLanguages 的下一个。全部落空抛 `locale_unsupported`，
     /// details 携带尝试过的候选列表。
-    private func supportedLocaleList() -> [Locale] {
+    private func supportedLocaleList() -> Set<Locale> {
         if let cached = cachedSupportedLocales { return cached }
         let list = SFSpeechRecognizer.supportedLocales()
         cachedSupportedLocales = list
