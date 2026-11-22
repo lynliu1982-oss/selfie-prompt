@@ -204,7 +204,7 @@ final class PromptCaptureEngine: NSObject {
         // 前置自拍镜像在原生预览层连接上处理，避免 Dart 侧 Transform 套 PlatformView 导致图层异常。
         if let connection = layer.connection {
             connection.automaticallyAdjustsVideoMirroring = false
-            connection.videoMirrored = mirror
+            connection.isVideoMirrored = mirror
         }
         if layer.superlayer == nil {
             view.layer.addSublayer(layer)
@@ -746,7 +746,7 @@ final class PromptCaptureBridge: NSObject {
         eventChannel = FlutterEventChannel(name: "selfie_prompt/capture_events", binaryMessenger: messenger)
         eventChannel?.setStreamHandler(self)
 
-        registrar.registerViewFactory(PromptPreviewFactory(engine: engine), withId: "selfie_prompt/preview")
+        registrar.register(PromptPreviewFactory(engine: engine), withId: "selfie_prompt/preview")
 
         engine.onEvent = { [weak self] event in
             self?.eventSink?(event)
