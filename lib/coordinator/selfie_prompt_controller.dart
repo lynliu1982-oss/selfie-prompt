@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../capture/native_capture.dart';
+import '../diag/diag_log.dart';
 import '../prompt/prompt_text_model.dart';
 import '../scroll/prompt_scroll_controller.dart';
 import '../speech/speech_service.dart';
@@ -42,8 +43,11 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
   double? recordedDuration;
   DateTime? _recordStartAt;
 
-  /// 最近一次失败的错误（含 code / message），供界面弹提示。
+  /// 最近一次失败的错误（含 code / message / details），供界面弹提示。
   NativeCaptureException? lastError;
+
+  /// 本次识别使用的语种与引擎类型（只来自原生回传，Dart 不猜语种）。
+  RecognitionLocale? recognitionLocale;
 
   SelfiePromptController({
     required String promptText,
@@ -76,6 +80,9 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
       ? Duration.zero
       : DateTime.now().difference(_recordStartAt!);
 
+  /// 识别语种展示文案（原生回传的 displayName，如「中文（设备端）」）；未解析到时为 null。
+  String? get localeLabel => recognitionLocale?.displayName;
+
   /// 右侧主按钮文案。
   String get primaryButtonLabel {
     if (_completed) return '再读一遍';
@@ -104,12 +111,14 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
 
   /// 初始化语音并开始监听；不可用时自动进入降级模式，错误写入 [lastError]。
   Future<void> setup() async {
+    DiagLog.instance.log('runner_setup_start');
     WidgetsBinding.instance.addObserver(this);
     _watchdog = Timer.periodic(const Duration(seconds: 2), (_) {
       if (speech.isListening || isRecording) notifyListeners();
     });
     _captureSub = capture.events().listen(_onCaptureEvent);
     speech.onError = _handleSpeechError;
+    speech.onLocaleChanged = _handleLocale;
 
     status = await speech.init();
     if (speech.lastError != null) lastError = speech.lastError;
@@ -117,9 +126,14 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     if (!isFallback) {
       try {
         await _startListening();
-      } on NativeCaptureException {
+      } on NativeCaptureException catch (e) {
+        DiagLog.instance.log('recognition_start_failed', {
+          'code': e.code,
+        });
         // 错误已写入 lastError 并 notifyListeners，由界面弹提示，不再向上抛。
       }
+    } else {
+      DiagLog.instance.log('runner_setup_fallback', {'status': status.name});
     }
     notifyListeners();
   }
@@ -137,6 +151,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     } on NativeCaptureException catch (e) {
       lastError = e;
       _restartFailures++;
+      DiagLog.instance.log('recognition_start_failed', {'code': e.code});
       if (_restartFailures >= 3) {
         _wantListening = false;
         status = SpeechStatus.offline;
@@ -147,11 +162,21 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     notifyListeners();
   }
 
+  void _handleLocale(RecognitionLocale locale) {
+    recognitionLocale = locale;
+    DiagLog.instance.log('locale_resolved', {
+      'locale': locale.locale,
+      'onDevice': locale.onDevice,
+    });
+    notifyListeners();
+  }
+
   void _handleSpeechError() {
     final err = speech.lastError;
     lastError = err;
     if (err != null) {
       debugPrint('[Prompt] speech error ${err.code}: ${err.message}');
+      DiagLog.instance.log('recognition_failed', {'code': err.code});
     }
     notifyListeners();
   }
@@ -216,9 +241,11 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
       _recordTimer = Timer.periodic(const Duration(seconds: 1), (_) {
         notifyListeners();
       });
+      DiagLog.instance.log('record_start');
       notifyListeners();
     } on NativeCaptureException catch (e) {
       lastError = e;
+      DiagLog.instance.log('record_start_failed', {'code': e.code});
       notifyListeners();
       rethrow;
     }
@@ -234,10 +261,15 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
       _recordStartAt = null;
       recordedPath = video.path;
       recordedDuration = video.duration;
+      DiagLog.instance.log('record_stop', {
+        'fileName': video.path.split('/').last,
+        'duration': video.duration.toStringAsFixed(2),
+      });
       notifyListeners();
       return video;
     } on NativeCaptureException catch (e) {
       lastError = e;
+      DiagLog.instance.log('record_stop_failed', {'code': e.code});
       notifyListeners();
       rethrow;
     }
@@ -247,8 +279,10 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
   Future<void> cancelRecording() async {
     try {
       await capture.cancelRecord();
+      DiagLog.instance.log('record_cancel');
     } on NativeCaptureException catch (e) {
       lastError = e;
+      DiagLog.instance.log('record_cancel_failed', {'code': e.code});
       notifyListeners();
       rethrow;
     }
@@ -263,7 +297,8 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     if (!isFallback) {
       try {
         await _startListening();
-      } on NativeCaptureException {
+      } on NativeCaptureException catch (e) {
+        DiagLog.instance.log('recognition_start_failed', {'code': e.code});
         // 同上：错误走 lastError 与界面提示。
       }
     }
@@ -290,9 +325,12 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
           _recordStartAt = null;
         }
         notifyListeners();
-      case CaptureErrorEvent(:final code, :final message):
-        lastError = NativeCaptureException(code, message);
+      case RecognitionInfoEvent(:final locale):
+        _handleLocale(locale);
+      case CaptureErrorEvent(:final code, :final message, :final details):
+        lastError = NativeCaptureException(code, message, details);
         debugPrint('[Prompt] capture error $code: $message');
+        DiagLog.instance.log('capture_error', {'code': code});
         notifyListeners();
       case RecognitionEvent():
         break;

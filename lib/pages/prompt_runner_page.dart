@@ -7,6 +7,7 @@ import '../app/app_theme.dart';
 import '../capture/native_capture.dart';
 import '../coordinator/selfie_prompt_controller.dart';
 import '../data/prompt_library.dart';
+import '../diag/diag_log.dart';
 import '../prompt/prompt_text_view.dart';
 
 /// 提词页：全屏前置相机（原生 PlatformView）+ 底部磨砂浮层提示词。
@@ -28,15 +29,21 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   late final SelfiePromptController _controller;
   final _listKey = GlobalKey();
   String? _shownErrorKey;
+  String? _previewError;
 
   AppSettings get _settings => widget.library.settings;
 
   @override
   void initState() {
     super.initState();
+    DiagLog.instance.log('runner_page_open', {'itemId': widget.item.id});
     _controller = SelfiePromptController(promptText: widget.item.text);
     _controller.addListener(_onControllerChanged);
-    _controller.setup();
+    try {
+      _controller.setup();
+    } catch (e) {
+      DiagLog.instance.log('runner_setup_thrown', {'error': e.runtimeType});
+    }
   }
 
   @override
@@ -50,6 +57,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _showErrorIfNeeded();
+      _syncPreviewError();
       if (!_settings.autoScroll) return;
       final box = _listKey.currentContext?.size;
       final list = PromptSentenceList(
@@ -70,9 +78,29 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     final key = '${err.code}|${err.message}';
     if (key == _shownErrorKey) return;
     _shownErrorKey = key;
+    final detail = _detailText(err.details);
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('${err.message}（${err.code}）')),
+      SnackBar(content: Text(detail.isEmpty ? '${err.message}（${err.code}）' : detail)),
     );
+  }
+
+  String _detailText(dynamic details) {
+    if (details is Map && details['candidates'] is List) {
+      final candidates = (details['candidates'] as List).join('、');
+      return '${_controller.lastError?.message}（${_controller.lastError?.code}）\n尝试过的候选：$candidates';
+    }
+    return '';
+  }
+
+  /// 同步平台预览失败状态：预览创建失败时展示可见兜底占位，不白屏。
+  void _syncPreviewError() {
+    final err = _controller.lastError;
+    final failed = err != null && err.code == 'preview_setup_failed';
+    final next = failed ? '${err.message}（${err.code}）' : null;
+    if (next != _previewError) {
+      setState(() => _previewError = next);
+      if (failed) DiagLog.instance.log('preview_failed', {'code': err.code});
+    }
   }
 
   void _showError(NativeCaptureException e) {
@@ -128,19 +156,20 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   }
 
   Widget _buildPreview() {
-    const preview = UiKitView(
-      viewType: 'selfie_prompt/preview',
-      creationParams: {'mirror': true},
-      creationParamsCodec: StandardMessageCodec(),
-    );
-    if (_settings.mirror) {
-      return Transform.scale(
-        scaleX: -1.0,
-        scaleY: 1.0,
-        child: preview,
-      );
+    // 平台预览失败时展示可见兜底占位（含失败原因），避免白屏 / 黑屏。
+    if (_previewError != null) {
+      return _PreviewPlaceholder(message: _previewError!);
     }
-    return preview;
+    // 镜像由原生 AVCaptureVideoPreviewLayer 连接方向处理，PlatformView 外层
+    // 不再套 Transform（任意 Transform 包裹 platform view 在 iOS 上易图层异常）。
+    return UiKitView(
+      viewType: 'selfie_prompt/preview',
+      creationParams: {'mirror': _settings.mirror},
+      creationParamsCodec: const StandardMessageCodec(),
+      onPlatformViewCreated: (_) {
+        DiagLog.instance.log('preview_created');
+      },
+    );
   }
 
   @override
@@ -183,6 +212,8 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                 ),
                 const SizedBox(width: 10),
                 _ProgressCapsule(controller: _controller),
+                const SizedBox(width: 10),
+                _LocaleChip(label: _controller.localeLabel),
                 const Spacer(),
                 _IconCircleButton(
                   icon: Icons.tune,
@@ -235,6 +266,63 @@ class _ProgressCapsule extends StatelessWidget {
       child: Text(
         '$current/$total',
         style: const TextStyle(color: Colors.white, fontSize: 14),
+      ),
+    );
+  }
+}
+
+/// 识别语种展示：文案只渲染原生回传的 displayName（如「中文（设备端）」）。
+class _LocaleChip extends StatelessWidget {
+  final String? label;
+
+  const _LocaleChip({required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.4),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        label == null ? '识别：…' : '识别：$label',
+        style: const TextStyle(color: Colors.white, fontSize: 12),
+      ),
+    );
+  }
+}
+
+/// 平台预览失败兜底占位：黑底 + 图标 + 失败原因，不允许白屏。
+class _PreviewPlaceholder extends StatelessWidget {
+  final String message;
+
+  const _PreviewPlaceholder({required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      color: Colors.black,
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.videocam_off_outlined,
+                color: Colors.white54, size: 40),
+            const SizedBox(height: 12),
+            const Text('预览不可用',
+                style: TextStyle(color: Colors.white70, fontSize: 15)),
+            const SizedBox(height: 6),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 32),
+              child: Text(
+                message,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white38, fontSize: 12),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

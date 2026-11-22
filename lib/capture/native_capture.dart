@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
-/// 原生采集 / 识别侧抛出的异常：携带通道返回的 code 与 message。
+/// 原生采集 / 识别侧抛出的异常：携带通道返回的 code、message 与可选辅助数据。
 class NativeCaptureException implements Exception {
   /// 错误码，与 iOS 原生侧 `FlutterError.code` 一一对应。
   final String code;
@@ -10,7 +10,10 @@ class NativeCaptureException implements Exception {
   /// 可读的错误描述，可直接展示给用户。
   final String message;
 
-  NativeCaptureException(this.code, this.message);
+  /// 辅助数据（如 `locale_unsupported` 时的候选语种列表）。
+  final dynamic details;
+
+  NativeCaptureException(this.code, this.message, [this.details]);
 
   @override
   String toString() => 'NativeCaptureException($code): $message';
@@ -34,6 +37,32 @@ class RecordedVideo {
   }
 }
 
+/// 识别语种与引擎类型信息（只由原生解析后回传，Dart 不自行猜测语种）。
+class RecognitionLocale {
+  /// BCP-47 标识符，如 `zh-CN`、`en-US`。
+  final String locale;
+
+  /// `true` 走设备端识别；`false` 回退系统默认（在线）。
+  final bool onDevice;
+
+  /// 展示名，如「中文（设备端）」「English（在线）」。
+  final String displayName;
+
+  const RecognitionLocale({
+    required this.locale,
+    required this.onDevice,
+    required this.displayName,
+  });
+
+  factory RecognitionLocale.fromMap(Map<dynamic, dynamic> map) {
+    return RecognitionLocale(
+      locale: (map['locale'] as String? ?? '').trim(),
+      onDevice: map['onDevice'] == true,
+      displayName: (map['displayName'] as String? ?? '').trim(),
+    );
+  }
+}
+
 /// 通道事件基类。
 sealed class CaptureEvent {
   const CaptureEvent();
@@ -45,6 +74,13 @@ class RecognitionEvent extends CaptureEvent {
   final bool isFinal;
 
   const RecognitionEvent({required this.text, required this.isFinal});
+}
+
+/// 识别语种 / 引擎类型信息变更（启动成功、切换时回推）。
+class RecognitionInfoEvent extends CaptureEvent {
+  final RecognitionLocale locale;
+
+  const RecognitionInfoEvent({required this.locale});
 }
 
 /// 录像状态变化。
@@ -61,12 +97,17 @@ class RecordingStateEvent extends CaptureEvent {
   });
 }
 
-/// 原生侧错误事件（code + message）。
+/// 原生侧错误事件（code + message，可选辅助数据）。
 class CaptureErrorEvent extends CaptureEvent {
   final String code;
   final String message;
+  final dynamic details;
 
-  const CaptureErrorEvent({required this.code, required this.message});
+  const CaptureErrorEvent({
+    required this.code,
+    required this.message,
+    this.details,
+  });
 }
 
 /// 封装 iOS 原生通道：
@@ -101,13 +142,23 @@ class NativeCaptureService {
   /// 取消录像并删除未完成的文件。
   Future<void> cancelRecord() => _invokeVoid('cancelRecord');
 
-  /// 开始流式语音识别（zh-CN，partial results，仅设备端）。
-  Future<void> startRecognition() => _invokeVoid('startRecognition');
+  /// 仅解析当前系统语言对应的识别语种，不启动识别任务。
+  Future<RecognitionLocale> getRecognitionLocale() async {
+    final raw = await _invokeMap('getRecognitionLocale');
+    return RecognitionLocale.fromMap(raw);
+  }
+
+  /// 开始流式语音识别（语种跟随系统首选语言，partial results）。
+  /// 每次调用都由原生重新解析语种，返回本次使用的语种与引擎类型。
+  Future<RecognitionLocale> startRecognition() async {
+    final raw = await _invokeMap('startRecognition');
+    return RecognitionLocale.fromMap(raw);
+  }
 
   /// 停止语音识别。
   Future<void> stopRecognition() => _invokeVoid('stopRecognition');
 
-  /// 订阅原生事件流（识别文本 / 录像状态 / 错误）。
+  /// 订阅原生事件流（识别文本 / 语种信息 / 录像状态 / 错误）。
   Stream<CaptureEvent> events() {
     return _eventStream ??= _eventChannel
         .receiveBroadcastStream()
@@ -129,7 +180,7 @@ class NativeCaptureService {
     try {
       return await _methodChannel.invokeMethod(method);
     } on PlatformException catch (e) {
-      throw NativeCaptureException(e.code, e.message ?? '未知错误');
+      throw NativeCaptureException(e.code, e.message ?? '未知错误', e.details);
     } on MissingPluginException {
       throw NativeCaptureException(
         'missing_plugin',
@@ -152,6 +203,10 @@ class NativeCaptureService {
           text: (map['text'] as String? ?? ''),
           isFinal: map['isFinal'] == true,
         );
+      case 'recognition_info':
+        return RecognitionInfoEvent(
+          locale: RecognitionLocale.fromMap(map),
+        );
       case 'recording':
         return RecordingStateEvent(
           status: (map['status'] as String? ?? 'unknown'),
@@ -162,6 +217,7 @@ class NativeCaptureService {
         return CaptureErrorEvent(
           code: (map['code'] as String? ?? 'unknown'),
           message: (map['message'] as String? ?? '未知错误'),
+          details: map['details'],
         );
       default:
         return CaptureErrorEvent(

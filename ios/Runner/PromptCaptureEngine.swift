@@ -6,17 +6,32 @@ import CoreMedia
 import CoreVideo
 import AudioToolbox
 
-/// 原生采集 / 识别侧抛出的错误：code 与 message 都会透传给 Dart。
+/// 原生采集 / 识别侧抛出的错误：code 与 message 都会透传给 Dart，details 携带辅助数据（如候选语种列表）。
 struct CaptureEngineError: Error {
     let code: String
     let message: String
+    let details: Any?
+
+    init(code: String, message: String, details: Any? = nil) {
+        self.code = code
+        self.message = message
+        self.details = details
+    }
+}
+
+/// 语种解析结果。
+private struct ResolvedLocale {
+    let identifier: String
+    let onDevice: Bool
+    let displayName: String
 }
 
 /// 自拍提词原生引擎：
 /// - 前置相机视频 + 麦克风音频共用同一个 `AVCaptureSession`；
 /// - 视频经 `AVAssetWriter` 写 H.264/AAC 的 .mp4；
 /// - 音频一路写 mp4 音轨，另一路经 `AVAudioConverter` 转 16k/Int16 PCM，
-///   喂给 `SFSpeechAudioBufferRecognitionRequest` 做 zh-CN 流式识别（partial results）；
+///   喂给 `SFSpeechAudioBufferRecognitionRequest` 做流式识别（partial results）；
+/// - 识别语种跟随系统首选语言，每次启动识别重新解析，不写死单一语言；
 /// - 全 App 只有本引擎占用 `AVAudioSession`，识别器不另起音频会话。
 final class PromptCaptureEngine: NSObject {
     static let shared = PromptCaptureEngine()
@@ -42,6 +57,7 @@ final class PromptCaptureEngine: NSObject {
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
     private var recognizing = false
+    private var resolvedLocale: ResolvedLocale?
 
     private var converter: AVAudioConverter?
     private var targetFormat: AVAudioFormat?
@@ -170,18 +186,26 @@ final class PromptCaptureEngine: NSObject {
         }
     }
 
-    /// 把预览层挂到 PlatformView 的 UIView 上。
-    func attachPreview(to view: UIView) {
+    /// 把预览层挂到 PlatformView 的 UIView 上；镜像在原生预览层连接上处理。
+    func attachPreview(to view: UIView, mirror: Bool) {
         do {
             try sessionQueue.sync {
                 try configureSession()
             }
         } catch {
-            emitError(code: "capture_session_failed", message: "预览启动失败：\(error.localizedDescription)")
+            emitError(code: "preview_setup_failed", message: "预览启动失败：\(error.localizedDescription)")
             return
         }
-        guard let layer = previewLayer else { return }
+        guard let layer = previewLayer else {
+            emitError(code: "preview_setup_failed", message: "预览图层未创建")
+            return
+        }
         layer.frame = view.bounds
+        // 前置自拍镜像在原生预览层连接上处理，避免 Dart 侧 Transform 套 PlatformView 导致图层异常。
+        if let connection = layer.connection {
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.videoMirrored = mirror
+        }
         if layer.superlayer == nil {
             view.layer.addSublayer(layer)
         }
@@ -331,9 +355,20 @@ final class PromptCaptureEngine: NSObject {
         outputURL = nil
     }
 
-    // MARK: - 语音识别（Apple SFSpeech，zh-CN，partial results）
+    // MARK: - 语音识别（Apple SFSpeech，语种跟随系统首选语言，partial results）
 
-    func startRecognition() throws {
+    /// 仅解析当前可用语种信息，不启动识别任务。返回 locale / onDevice / displayName。
+    func localeInfo() throws -> [String: Any] {
+        let resolved = try resolveRecognizerLocale()
+        return [
+            "locale": resolved.identifier,
+            "onDevice": resolved.onDevice,
+            "displayName": resolved.displayName,
+        ]
+    }
+
+    @discardableResult
+    func startRecognition() throws -> [String: Any] {
         do {
             try sessionQueue.sync {
                 try configureSession()
@@ -345,16 +380,23 @@ final class PromptCaptureEngine: NSObject {
             throw CaptureEngineError(code: "capture_session_failed", message: "识别前采集会话未就绪：\(error.localizedDescription)")
         }
 
-        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN")),
+        // 每次启动都重新解析系统语言，不缓存进程内第一次的结果。
+        let resolved = try resolveRecognizerLocale()
+
+        guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: resolved.identifier)),
               recognizer.isAvailable else {
-            throw CaptureEngineError(code: "recognizer_unavailable", message: "当前设备不支持中文语音识别")
+            throw CaptureEngineError(
+                code: "recognizer_unavailable",
+                message: "识别器不可用：\(resolved.identifier)",
+                details: ["locale": resolved.identifier],
+            )
         }
 
         recognitionTask?.cancel()
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
-        // 只用设备端识别，不接云端 ASR。
-        request.requiresOnDeviceRecognition = true
+        // 端侧支持就走端侧；不支持则回退系统默认（联网），不因端侧缺失禁用识别。
+        request.requiresOnDeviceRecognition = resolved.onDevice
         recognizer.delegate = self
 
         let task = recognizer.recognitionTask(with: request) { [weak self] result, error in
@@ -372,18 +414,36 @@ final class PromptCaptureEngine: NSObject {
             }
             if let error = error as NSError? {
                 self.recognizing = false
-                self.emit([
+                var payload: [String: Any] = [
                     "type": "error",
                     "code": "recognition_failed",
                     "message": "语音识别出错：\(error.localizedDescription)",
-                ])
+                ]
+                if let locale = self.resolvedLocale?.identifier {
+                    payload["locale"] = locale
+                }
+                self.emit(payload)
             }
         }
 
         self.recognizer = recognizer
         self.recognitionRequest = request
         self.recognitionTask = task
+        self.resolvedLocale = resolved
         self.recognizing = true
+
+        emit([
+            "type": "recognition_info",
+            "locale": resolved.identifier,
+            "onDevice": resolved.onDevice,
+            "displayName": resolved.displayName,
+        ])
+
+        return [
+            "locale": resolved.identifier,
+            "onDevice": resolved.onDevice,
+            "displayName": resolved.displayName,
+        ]
     }
 
     func stopRecognition() {
@@ -391,6 +451,105 @@ final class PromptCaptureEngine: NSObject {
         recognitionTask = nil
         recognitionRequest = nil
         recognizing = false
+    }
+
+    // MARK: - 语种解析
+
+    /// 按 `Locale.preferredLanguages` 逐级与 `SFSpeechRecognizer.supportedLocales()` 匹配。
+    /// 匹配顺序：全等（忽略大小写与下划线/连字符）→ 去掉 region → script↔region 映射；
+    /// 首选落空再取 preferredLanguages 的下一个。全部落空抛 `locale_unsupported`，
+    /// details 携带尝试过的候选列表。
+    private func resolveRecognizerLocale() throws -> ResolvedLocale {
+        let supported = SFSpeechRecognizer.supportedLocales()
+        let supportedIds = supported.map { $0.identifier }
+        let normalizedSupported = Set(supportedIds.map { Self.normalizeId($0) })
+        // supported 侧同样去掉 region：preferred `en` 可命中 supported `en-US`。
+        let supportedBase = Set(
+            supportedIds.compactMap { Self.stripRegion($0) }.map { Self.normalizeId($0) }
+        )
+        var tried: [String] = []
+
+        for preferred in Locale.preferredLanguages {
+            let forms = Self.candidateForms(preferred)
+
+            // 1) 全等（忽略大小写与下划线/连字符）→ 2) 去掉 region 后互比。
+            for form in forms {
+                tried.append(form)
+                if let hit = Self.match(form, in: supportedIds, normalized: normalizedSupported) {
+                    return try makeResolved(identifier: hit)
+                }
+                let baseKey = Self.normalizeId(form)
+                if supportedBase.contains(baseKey),
+                   let hit = supportedIds.first(where: { Self.stripRegion($0).map(Self.normalizeId) == baseKey }) {
+                    return try makeResolved(identifier: hit)
+                }
+            }
+
+            // 3) script ↔ region 常规映射。
+            for form in forms {
+                let key = Self.normalizeId(form)
+                if let mapped = Self.scriptRegionMap[key] {
+                    tried.append(mapped)
+                    if let hit = Self.match(mapped, in: supportedIds, normalized: normalizedSupported) {
+                        return try makeResolved(identifier: hit)
+                    }
+                }
+            }
+        }
+
+        throw CaptureEngineError(
+            code: "locale_unsupported",
+            message: "当前系统语言暂不支持语音识别，已尝试：\(tried.joined(separator: "、"))",
+            details: ["candidates": tried],
+        )
+    }
+
+    private func makeResolved(identifier: String) throws -> ResolvedLocale {
+        let locale = Locale(identifier: identifier)
+        guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable else {
+            throw CaptureEngineError(
+                code: "recognizer_unavailable",
+                message: "识别器不可用：\(identifier)",
+                details: ["locale": identifier],
+            )
+        }
+        let onDevice = recognizer.supportsOnDeviceRecognition
+        let rawName = Locale.current.localizedString(forIdentifier: identifier) ?? identifier
+        let displayName = "\(rawName)（\(onDevice ? "设备端" : "在线")）"
+        return ResolvedLocale(identifier: identifier, onDevice: onDevice, displayName: displayName)
+    }
+
+    private static func normalizeId(_ id: String) -> String {
+        id.lowercased().replacingOccurrences(of: "_", with: "-")
+    }
+
+    /// 去掉末尾 region 子标签：`zh-Hans-CN` → `zh-Hans`；`en-US` → `en`。
+    private static func stripRegion(_ id: String) -> String? {
+        let parts = id.split(separator: "-").map(String.init)
+        guard parts.count > 1 else { return nil }
+        return parts.dropLast().joined(separator: "-")
+    }
+
+    /// script ↔ region 常规映射表（键为规范化小写）。
+    private static let scriptRegionMap: [String: String] = [
+        "zh-hans": "zh-CN",
+        "zh-hant": "zh-TW",
+    ]
+
+    private static func candidateForms(_ preferred: String) -> [String] {
+        var forms: [String] = [preferred]
+        if let base = stripRegion(preferred) {
+            forms.append(base)
+        }
+        return forms
+    }
+
+    private static func match(_ target: String,
+                             in supported: [String],
+                             normalized: Set<String>) -> String? {
+        let key = normalizeId(target)
+        guard normalized.contains(key) else { return nil }
+        return supported.first { normalizeId($0) == key }
     }
 
     // MARK: - 事件回推
@@ -575,6 +734,8 @@ final class PromptCaptureBridge: NSObject {
     private var eventSink: FlutterEventSink?
 
     func configure(registrar: FlutterApplicationRegistrar) {
+        // 隐式引擎初始化只注册一次，重复调用直接返回，避免通道 / 工厂被二次绑定。
+        guard methodChannel == nil else { return }
         let messenger = registrar.messenger()
 
         methodChannel = FlutterMethodChannel(name: "selfie_prompt/capture", binaryMessenger: messenger)
@@ -585,7 +746,7 @@ final class PromptCaptureBridge: NSObject {
         eventChannel = FlutterEventChannel(name: "selfie_prompt/capture_events", binaryMessenger: messenger)
         eventChannel?.setStreamHandler(self)
 
-        registrar.register(PromptPreviewFactory(engine: engine), withId: "selfie_prompt/preview")
+        registrar.registerViewFactory(PromptPreviewFactory(engine: engine), withId: "selfie_prompt/preview")
 
         engine.onEvent = { [weak self] event in
             self?.eventSink?(event)
@@ -626,13 +787,29 @@ final class PromptCaptureBridge: NSObject {
             engine.cancelRecord()
             result(["cancelled": true])
 
+        case "getDocumentsDir":
+            let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            result(docs.path)
+
+        case "getRecognitionLocale":
+            do {
+                let info = try engine.localeInfo()
+                result(info)
+            } catch let error as CaptureEngineError {
+                NSLog("[PromptCapture] getRecognitionLocale failed %@: %@", error.code, error.message)
+                result(FlutterError(code: error.code, message: error.message, details: error.details))
+            } catch {
+                NSLog("[PromptCapture] getRecognitionLocale failed unknown: %@", error.localizedDescription)
+                result(FlutterError(code: "unknown", message: error.localizedDescription, details: nil))
+            }
+
         case "startRecognition":
             do {
-                try engine.startRecognition()
-                result(["started": true])
+                let info = try engine.startRecognition()
+                result(info)
             } catch let error as CaptureEngineError {
                 NSLog("[PromptCapture] startRecognition failed %@: %@", error.code, error.message)
-                result(FlutterError(code: error.code, message: error.message, details: nil))
+                result(FlutterError(code: error.code, message: error.message, details: error.details))
             } catch {
                 NSLog("[PromptCapture] startRecognition failed unknown: %@", error.localizedDescription)
                 result(FlutterError(code: "unknown", message: error.localizedDescription, details: nil))
@@ -671,15 +848,20 @@ final class PromptPreviewFactory: NSObject, FlutterPlatformViewFactory {
     func create(withFrame frame: CGRect,
                 viewIdentifier viewId: Int64,
                 arguments args: Any?) -> any FlutterPlatformView {
-        return PromptPreviewPlatformView(frame: frame, engine: engine)
+        let mirror = (args as? [String: Any])?["mirror"] as? Bool ?? true
+        return PromptPreviewPlatformView(frame: frame, engine: engine, mirror: mirror)
+    }
+
+    func createArgsCodec() -> FlutterMessageCodec & NSObjectProtocol {
+        return FlutterStandardMessageCodec.sharedInstance()
     }
 }
 
 private final class PromptPreviewPlatformView: NSObject, FlutterPlatformView {
     private let previewView: PromptPreviewUIView
 
-    init(frame: CGRect, engine: PromptCaptureEngine) {
-        previewView = PromptPreviewUIView(frame: frame, engine: engine)
+    init(frame: CGRect, engine: PromptCaptureEngine, mirror: Bool) {
+        previewView = PromptPreviewUIView(frame: frame, engine: engine, mirror: mirror)
     }
 
     func view() -> UIView {
@@ -690,11 +872,11 @@ private final class PromptPreviewPlatformView: NSObject, FlutterPlatformView {
 private final class PromptPreviewUIView: UIView {
     private let engine: PromptCaptureEngine
 
-    init(frame: CGRect, engine: PromptCaptureEngine) {
+    init(frame: CGRect, engine: PromptCaptureEngine, mirror: Bool) {
         self.engine = engine
         super.init(frame: frame)
         backgroundColor = .black
-        engine.attachPreview(to: self)
+        engine.attachPreview(to: self, mirror: mirror)
     }
 
     required init?(coder: NSCoder) {

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app/app_theme.dart';
 import '../data/prompt_library.dart';
+import '../diag/diag_log.dart';
 import 'editor_page.dart';
 import 'prompt_runner_page.dart';
 import 'settings_page.dart';
@@ -20,6 +21,7 @@ class _LibraryPageState extends State<LibraryPage> {
   @override
   void initState() {
     super.initState();
+    DiagLog.instance.log('library_open', {'count': widget.library.items.length});
     widget.library.addListener(_refresh);
   }
 
@@ -56,12 +58,14 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   void _start(PromptItem item) {
+    DiagLog.instance.log('prompt_tap', {'itemId': item.id});
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) =>
             PromptRunnerPage(library: widget.library, item: item),
       ),
     );
+    DiagLog.instance.log('runner_page_pushed', {'itemId': item.id});
   }
 
   Future<void> _openSettings() async {
