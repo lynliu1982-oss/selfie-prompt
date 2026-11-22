@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app/app_theme.dart';
+import '../capture/inspection_card.dart';
 import '../capture/native_capture.dart';
+import '../capture/recognition_inspector.dart';
 import '../capture/record_format.dart';
 import '../coordinator/selfie_prompt_controller.dart';
 import '../data/prompt_library.dart';
@@ -29,6 +31,7 @@ class PromptRunnerPage extends StatefulWidget {
 
 class _PromptRunnerPageState extends State<PromptRunnerPage> {
   late final SelfiePromptController _controller;
+  final RecognitionInspector _inspector = RecognitionInspector();
   final _listKey = GlobalKey();
   String? _shownErrorKey;
   String? _previewError;
@@ -45,6 +48,11 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     DiagLog.instance.log('runner_page_open', {'itemId': widget.item.id});
     _controller = SelfiePromptController(promptText: widget.item.text);
     _controller.addListener(_onControllerChanged);
+    // 验证卡片只订阅识别事件流，识别仍由麦克风 / 录像按钮触发，卡片不自起识别。
+    _inspector.onChanged = () {
+      if (mounted) setState(() {});
+    };
+    _inspector.start();
     try {
       _controller.setup();
     } catch (e, stack) {
@@ -72,6 +80,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   void dispose() {
     _uiRefreshTimer?.cancel();
     _controller.removeListener(_onControllerChanged);
+    _inspector.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -273,6 +282,15 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                 ),
               ),
             ),
+          ),
+
+          // 识别实时内容（验证用）卡片：顶部栏下方、提词文字上方；高度上限屏高三分之一，内部滚动，录制时常驻。
+          Positioned(
+            left: 16,
+            right: 16,
+            top: 104,
+            height: size.height / 3,
+            child: InspectionCard(inspector: _inspector),
           ),
 
           // 录制状态横幅：启动中提示文案；已在录显示红点 + 大号读秒。

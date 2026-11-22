@@ -66,9 +66,18 @@ final class PromptCaptureEngine: NSObject {
     private var recognitionStartAt: Date?
     private var recognitionBufferCount = 0
     private var recognitionTapCount = 0
+    private var recognitionResultCount = 0
+    private var recognitionLastErrorDomain: String?
+    private var recognitionLastErrorCode: Int?
+    private var recognitionLastErrorDesc: String?
     private var recognitionFormatLogged = false
     private var firstPartialEmitted = false
     private var recognizing = false
+    /// 收尾流程：endAudio 后先等 final / 错误，超时兜底，再 cancel 清理。
+    private var recognitionStopAt: Date?
+    private var recognitionCleanedUp = false
+    private var recognitionStopWatchdog: Timer?
+    private var audioOutputAttachedAt: Date?
     private var resolvedLocale: ResolvedLocale?
 
     private var converter: AVAudioConverter?
@@ -166,6 +175,15 @@ final class PromptCaptureEngine: NSObject {
         }
         session.addOutput(audioOutput)
         audioOutput.setSampleBufferDelegate(self, queue: outputQueue)
+
+        if audioOutputAttachedAt == nil {
+            audioOutputAttachedAt = Date()
+            emitDiag("audio_output_attach", [
+                "at": String(format: "%.3f", Date().timeIntervalSince1970),
+                "sourceSampleRate": audioInput.device?.sampleRate ?? 0,
+                "sourceChannels": audioInput.device?.inputChannels ?? 0,
+            ])
+        }
 
         self.session = session
         self.videoInput = videoInput
@@ -564,8 +582,16 @@ final class PromptCaptureEngine: NSObject {
         recognitionStartAt = Date()
         recognitionBufferCount = 0
         recognitionTapCount = 0
+        recognitionResultCount = 0
+        recognitionLastErrorDomain = nil
+        recognitionLastErrorCode = nil
+        recognitionLastErrorDesc = nil
         recognitionFormatLogged = false
         firstPartialEmitted = false
+        recognitionCleanedUp = false
+        recognitionStopAt = nil
+        recognitionStopWatchdog?.invalidate()
+        recognitionStopWatchdog = nil
 
         // 顺序：先授权 → 再激活音频会话 → 最后建识别任务。
         let auth = SFSpeechRecognizer.authorizationStatus()
@@ -616,7 +642,7 @@ final class PromptCaptureEngine: NSObject {
         guard recognizer.supportsOnDeviceRecognition else {
             throw CaptureEngineError(
                 code: "locale_ondevice_unsupported",
-                message: "当前语种无可用端侧离线模型，请到 设置→通用→键盘/语言 下载中文离线语音包",
+                message: "当前设备不支持该语种端侧听写，请到 设置 → 通用 → 键盘 → 听写 确认中文听写已开启",
                 details: ["locale": resolved.identifier],
             )
         }
@@ -631,6 +657,7 @@ final class PromptCaptureEngine: NSObject {
             guard let self = self else { return }
             if let result = result {
                 let text = result.bestTranscription.formattedString
+                self.recognitionResultCount += 1
                 if !self.firstPartialEmitted && !result.isFinal && !text.isEmpty {
                     self.firstPartialEmitted = true
                     let elapsed = self.recognitionStartAt.map { Date().timeIntervalSince($0) } ?? 0
@@ -649,12 +676,26 @@ final class PromptCaptureEngine: NSObject {
                 if result.isFinal {
                     self.recognizing = false
                     self.recognitionRenewalTimer?.invalidate()
-                    self.emitDiag("recognition_end", ["reason": "final", "buffers": self.recognitionBufferCount, "taps": self.recognitionTapCount])
+                    if let stopAt = self.recognitionStopAt {
+                        let waited = Date().timeIntervalSince(stopAt)
+                        self.emitDiag("recognition_final_received", [
+                            "waited": String(format: "%.3f", waited),
+                            "results": self.recognitionResultCount,
+                            "buffers": self.recognitionBufferCount,
+                            "taps": self.recognitionTapCount,
+                        ])
+                    } else {
+                        self.emitDiag("recognition_end", ["reason": "final", "buffers": self.recognitionBufferCount, "taps": self.recognitionTapCount])
+                    }
+                    self.finishRecognitionIfStopping()
                 }
             }
             if let error = error as NSError? {
                 self.recognizing = false
                 self.recognitionRenewalTimer?.invalidate()
+                self.recognitionLastErrorDomain = error.domain
+                self.recognitionLastErrorCode = error.code
+                self.recognitionLastErrorDesc = error.localizedDescription
                 self.emitDiag("recognition_failed", [
                     "code": "recognition_failed",
                     "message": error.localizedDescription,
@@ -663,6 +704,7 @@ final class PromptCaptureEngine: NSObject {
                     "errorCode": error.code,
                     "buffers": self.recognitionBufferCount,
                     "taps": self.recognitionTapCount,
+                    "results": self.recognitionResultCount,
                 ])
                 var payload: [String: Any] = [
                     "type": "error",
@@ -673,6 +715,7 @@ final class PromptCaptureEngine: NSObject {
                     payload["locale"] = locale
                 }
                 self.emit(payload)
+                self.finishRecognitionIfStopping()
             }
         }
 
@@ -714,12 +757,41 @@ final class PromptCaptureEngine: NSObject {
         if recognizing {
             emitDiag("recognition_end", ["reason": "stop", "buffers": recognitionBufferCount, "taps": recognitionTapCount])
         }
-        // 先 endAudio 让任务出 final，再 cancel 兜底；旧请求与任务结束后置 nil，不复用。
+        // 收尾顺序：先 endAudio 让任务吐 final → 等 final / 错误回调 → 再 cancel 拆任务；
+        // 2 秒兜底超时，避免 cancel 抢在 final 之前把最终结果丢弃。
+        recognitionStopAt = Date()
         recognitionRequest?.endAudio()
+        recognitionStopWatchdog?.invalidate()
+        recognitionStopWatchdog = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: false) { [weak self] _ in
+            self?.cleanupRecognition()
+        }
+    }
+
+    /// 仅在已请求停止时，由 final / 错误回调触发清理；非停止态的 final 保留任务到下次重建。
+    private func finishRecognitionIfStopping() {
+        guard recognitionStopAt != nil else { return }
+        cleanupRecognition()
+    }
+
+    /// 取消并置空识别任务 / 请求，拆除识别链路；打拆除时间点与本轮计数、最后错误码。
+    private func cleanupRecognition() {
+        guard !recognitionCleanedUp else { return }
+        recognitionCleanedUp = true
+        recognitionStopWatchdog?.invalidate()
+        recognitionStopWatchdog = nil
         recognitionTask?.cancel()
         recognitionTask = nil
         recognitionRequest = nil
         recognizing = false
+        emitDiag("audio_output_detach", [
+            "at": String(format: "%.3f", Date().timeIntervalSince1970),
+            "taps": recognitionTapCount,
+            "buffers": recognitionBufferCount,
+            "results": recognitionResultCount,
+            "errorDomain": recognitionLastErrorDomain ?? "",
+            "errorCode": recognitionLastErrorCode ?? -1,
+            "errorMessage": recognitionLastErrorDesc ?? "",
+        ])
     }
 
     // MARK: - 语种解析

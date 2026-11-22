@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../app/app_theme.dart';
-import '../capture/recognition_inspector.dart';
 import '../data/prompt_library.dart';
 import '../diag/diag_log.dart';
 import 'editor_page.dart';
@@ -19,19 +18,11 @@ class LibraryPage extends StatefulWidget {
 }
 
 class _LibraryPageState extends State<LibraryPage> {
-  final _inspector = RecognitionInspector();
-
   @override
   void initState() {
     super.initState();
     DiagLog.instance.log('library_open', {'count': widget.library.items.length});
     widget.library.addListener(_refresh);
-    _inspector.onChanged = _refresh;
-    _inspector.start();
-    // 进首页自动开端侧识别，不用点任何按钮。
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _inspector.beginRecognition();
-    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) DiagLog.instance.log('library_build_ok');
     });
@@ -40,7 +31,6 @@ class _LibraryPageState extends State<LibraryPage> {
   @override
   void dispose() {
     widget.library.removeListener(_refresh);
-    _inspector.dispose();
     super.dispose();
   }
 
@@ -187,13 +177,6 @@ class _LibraryPageState extends State<LibraryPage> {
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-              child: InspectionCard(
-                inspector: _inspector,
-                onReset: _inspector.reset,
-              ),
-            ),
             Expanded(
               child: items.isEmpty
                   ? _EmptyState(
@@ -297,80 +280,6 @@ class _PromptCard extends StatelessWidget {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 首页顶端「识别实时内容（验证用）」卡片：只观察识别结果，不影响原有流程。
-class InspectionCard extends StatelessWidget {
-  final RecognitionInspector inspector;
-  final VoidCallback onReset;
-
-  const InspectionCard({super.key, required this.inspector, required this.onReset});
-
-  @override
-  Widget build(BuildContext context) {
-    final reversed = inspector.partialTexts.reversed.toList();
-    final errorText = inspector.lastErrorCode ?? '无';
-    return GestureDetector(
-      onTap: onReset,
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Text(
-                  '识别实时内容（验证用）',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white),
-                ),
-                const Spacer(),
-                Text(
-                  inspector.statusLabel,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: inspector.status == InspectionStatus.listening
-                        ? AppColors.accent
-                        : AppColors.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            SizedBox(
-              height: 96,
-              child: reversed.isEmpty
-                  ? const Center(
-                      child: Text(
-                        '暂未识别到内容',
-                        style: TextStyle(fontSize: 16, color: AppColors.textTertiary),
-                      ),
-                    )
-                  : ListView.builder(
-                      reverse: true,
-                      itemCount: reversed.length,
-                      itemBuilder: (context, index) => Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 2),
-                        child: Text(
-                          reversed[index],
-                          style: const TextStyle(fontSize: 19, color: Colors.white),
-                        ),
-                      ),
-                    ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '${inspector.statusLabel} · 音频块 ${inspector.taps} · 结果 ${inspector.partialCount} 次 · 错误码：$errorText',
-              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-            ),
-          ],
         ),
       ),
     );

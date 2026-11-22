@@ -125,7 +125,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
         return '语音识别暂不可用，可点「手动下一句」逐句推进。';
       case SpeechStatus.listening:
         if (silentTooLong) {
-          return '20 秒未识别到内容，请检查麦克风或端侧离线语音包';
+          return '20 秒未识别到内容，请检查麦克风，或到 设置 → 通用 → 键盘 → 听写 确认中文听写已开启';
         }
         return isSilent ? '没听到声音，靠近点麦克风或手动点下一句' : '对着镜头朗读，文字会跟着你走';
       case SpeechStatus.authorized:

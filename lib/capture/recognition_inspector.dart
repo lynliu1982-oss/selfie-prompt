@@ -4,10 +4,10 @@ import 'package:flutter/foundation.dart';
 
 import 'native_capture.dart';
 
-/// 识别状态（仅用于首页临时观察卡片，不参与识别与滚动逻辑）。
+/// 识别状态（仅用于提词页验证卡片，不参与识别与滚动逻辑）。
 enum InspectionStatus { idle, listening, stopped }
 
-/// 首页「识别实时结果（临时）」观察器：只读 capture 事件流，不发起任何识别 / 录制动作。
+/// 提词页「识别实时内容（验证用）」观察器：只读 capture 事件流，不发起任何识别 / 录制动作。
 class RecognitionInspector {
   RecognitionInspector({NativeCaptureService? capture, this.eventsOverride})
       : _capture = capture ?? NativeCaptureService();
@@ -65,6 +65,25 @@ class RecognitionInspector {
         return '已停止';
     }
   }
+
+  /// 结束后三分支结论标题；仍在识别或尚未发生事件时返回 null，不提前下结论。
+  String? get outcomeTitle {
+    if (status != InspectionStatus.stopped) return null;
+    final noEvent = taps == 0 && partialCount == 0 && lastErrorCode == null;
+    if (noEvent) return null;
+    if (taps == 0) {
+      return '没有接收到麦克风音频，请检查麦克风权限或是否被其他 App 占用';
+    }
+    if (partialCount == 0) {
+      return '已收到音频但没有识别出内容，可能是端侧中文听写模型未下载，'
+          '请到 设置 → 通用 → 键盘 → 听写 打开并下载中文';
+    }
+    return '识别超时，请重试';
+  }
+
+  /// 结论依据小字：音频块数 / 结果次数 / 最近错误码。
+  String get outcomeDetail =>
+      '音频块 $taps · 结果 $partialCount 次 · 错误码：${lastErrorCode ?? '无'}';
 
   void _onEvent(CaptureEvent event) {
     switch (event) {
