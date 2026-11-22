@@ -9,10 +9,13 @@ enum InspectionStatus { idle, listening, stopped }
 
 /// 首页「识别实时结果（临时）」观察器：只读 capture 事件流，不发起任何识别 / 录制动作。
 class RecognitionInspector {
-  RecognitionInspector({NativeCaptureService? capture})
+  RecognitionInspector({NativeCaptureService? capture, this.eventsOverride})
       : _capture = capture ?? NativeCaptureService();
 
   final NativeCaptureService _capture;
+
+  /// 测试可注入事件流；生产为空，走 capture 通道事件流。
+  final Stream<CaptureEvent>? eventsOverride;
   StreamSubscription<CaptureEvent>? _sub;
 
   /// 状态变化回调（首页据此刷新）。
@@ -28,7 +31,39 @@ class RecognitionInspector {
   /// 订阅事件流；重复订阅先取消旧的。
   void start() {
     _sub?.cancel();
-    _sub = _capture.events().listen(_onEvent);
+    final stream = eventsOverride ?? _capture.events();
+    _sub = stream.listen(_onEvent);
+  }
+
+  /// 进首页即自动开端侧识别；失败按现有错误码记到状态行，不静默。
+  Future<void> beginRecognition() async {
+    try {
+      await _capture.startRecognition();
+      status = InspectionStatus.listening;
+    } catch (e) {
+      markError(e is NativeCaptureException ? e.code : 'channel_error');
+      return;
+    }
+    onChanged?.call();
+  }
+
+  /// 记录一次调用失败的错误码（method 抛出与事件 error 共用）。
+  void markError(String code) {
+    status = InspectionStatus.stopped;
+    lastErrorCode = code;
+    onChanged?.call();
+  }
+
+  /// 状态行文案。
+  String get statusLabel {
+    switch (status) {
+      case InspectionStatus.idle:
+        return '未开始';
+      case InspectionStatus.listening:
+        return '识别中';
+      case InspectionStatus.stopped:
+        return '已停止';
+    }
   }
 
   void _onEvent(CaptureEvent event) {
