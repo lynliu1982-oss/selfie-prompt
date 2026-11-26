@@ -17,11 +17,11 @@ class DiagLog {
   static const int _maxBytes = 64 * 1024;
 
   File? _file;
-  bool _resolved = false;
+  Future<void>? _fileResolution;
 
-  Future<void> _ensureFile() async {
-    if (_resolved) return;
-    _resolved = true;
+  Future<void> _ensureFile() => _fileResolution ??= _resolveFile();
+
+  Future<void> _resolveFile() async {
     try {
       final dir = await _channel.invokeMethod<String>('getDocumentsDir');
       if (dir != null && dir.isNotEmpty) {

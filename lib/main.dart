@@ -12,7 +12,7 @@ String _topLines(StackTrace? stack, [int n = 5]) {
   return stack.toString().split('\n').take(n).join(' | ');
 }
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
 
   // 全局未捕获异常落 diag，Release 下不再整页静默白屏；原始错误仍走默认上报。
@@ -33,14 +33,13 @@ Future<void> main() async {
     return true;
   };
 
-  final library = await PromptLibrary.load();
-  runApp(SelfiePromptApp(library: library));
+  runApp(const SelfiePromptApp());
 }
 
 class SelfiePromptApp extends StatelessWidget {
-  final PromptLibrary library;
+  final PromptLibrary? library;
 
-  const SelfiePromptApp({super.key, required this.library});
+  const SelfiePromptApp({super.key, this.library});
 
   @override
   Widget build(BuildContext context) {
@@ -48,7 +47,72 @@ class SelfiePromptApp extends StatelessWidget {
       title: '自拍提词',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
-      home: LibraryPage(library: library),
+      home: switch (library) {
+        final library? => LibraryPage(library: library),
+        null => const _LibraryStartup(),
+      },
+    );
+  }
+}
+
+class _LibraryStartup extends StatefulWidget {
+  const _LibraryStartup();
+
+  @override
+  State<_LibraryStartup> createState() => _LibraryStartupState();
+}
+
+class _LibraryStartupState extends State<_LibraryStartup> {
+  late Future<PromptLibrary> _library = _load();
+
+  Future<PromptLibrary> _load() async {
+    try {
+      return await PromptLibrary.load().timeout(const Duration(seconds: 8));
+    } catch (error, stack) {
+      DiagLog.instance.log('library_load_failed', {
+        'error': error.runtimeType.toString(),
+        'stack': _topLines(stack),
+      });
+      rethrow;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<PromptLibrary>(
+      future: _library,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Scaffold(
+            body: Center(
+              child: CircularProgressIndicator(semanticsLabel: '正在加载提示词'),
+            ),
+          );
+        }
+        final library = snapshot.data;
+        if (library != null) return LibraryPage(library: library);
+
+        return Scaffold(
+          body: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('暂时无法读取本地提示词'),
+                const SizedBox(height: 12),
+                FilledButton(
+                  onPressed: () {
+                    final library = _load();
+                    setState(() {
+                      _library = library;
+                    });
+                  },
+                  child: const Text('重试'),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

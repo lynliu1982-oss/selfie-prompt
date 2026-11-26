@@ -97,7 +97,10 @@ class _SettingsPageState extends State<SettingsPage> {
           const ListTile(
             leading: Icon(Icons.info_outline),
             title: Text('版本', style: TextStyle(fontSize: 15)),
-            trailing: Text('1.0.0', style: TextStyle(color: AppColors.textSecondary)),
+            trailing: Text(
+              String.fromEnvironment('APP_BUILD_LABEL', defaultValue: '开发版本'),
+              style: TextStyle(color: AppColors.textSecondary),
+            ),
           ),
         ],
       ),

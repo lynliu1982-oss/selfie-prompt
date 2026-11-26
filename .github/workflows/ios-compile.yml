@@ -23,5 +23,35 @@ jobs:
         run: xcodebuild -version
       - name: Install Flutter dependencies
         run: flutter pub get
+      - name: Set build label
+        run: |
+          label="v$(TZ=Asia/Shanghai date +%Y%m%d-%H%M)"
+          echo "APP_BUILD_LABEL=$label" >> "$GITHUB_ENV"
+          echo "Build label: $label"
       - name: Compile iOS release build
-        run: flutter build ios --release --no-codesign
+        run: flutter build ios --release --no-codesign --dart-define="APP_BUILD_LABEL=$APP_BUILD_LABEL"
+      - name: Verify startup on an iPhone simulator
+        run: |
+          simulator=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          print(next(device["udid"] for runtime in sorted(devices, reverse=True)
+                     for device in devices[runtime] if device["name"].startswith("iPhone")))
+          ')
+          xcrun simctl boot "$simulator"
+          flutter build ios --simulator --debug --dart-define="APP_BUILD_LABEL=$APP_BUILD_LABEL"
+          xcrun simctl bootstatus "$simulator" -b
+          bundle_id=com.lennywang1331.selfieprompt
+          xcrun simctl install "$simulator" build/ios/iphonesimulator/Runner.app
+          xcrun simctl launch "$simulator" "$bundle_id"
+          data_dir=$(xcrun simctl get_app_container "$simulator" "$bundle_id" data)
+          for attempt in {1..30}; do
+            if grep -q 'event=library_build_ok' "$data_dir/Documents/diag.log" 2>/dev/null; then
+              echo "The prompt library rendered on the iPhone simulator."
+              exit 0
+            fi
+            sleep 1
+          done
+          cat "$data_dir/Documents/diag.log" 2>/dev/null || true
+          echo "::error::The prompt library did not render."
+          exit 1
