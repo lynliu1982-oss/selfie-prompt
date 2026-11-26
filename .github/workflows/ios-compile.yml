@@ -190,3 +190,5 @@ jobs:
           PY
         env:
           COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+
+# Refresh the private installer for the signed build.
