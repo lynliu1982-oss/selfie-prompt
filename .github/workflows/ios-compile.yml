@@ -192,3 +192,5 @@ jobs:
           COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
 
 # Refresh the private installer for the signed build.
+
+# Use the signed icon build for the private installer.
