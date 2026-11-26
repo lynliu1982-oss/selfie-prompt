@@ -11,6 +11,7 @@ permissions:
 
 jobs:
   compile:
+    if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'Generate iPhone install link')
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -118,3 +119,72 @@ jobs:
           cat "$data_dir/Documents/diag.log" 2>/dev/null || true
           echo "::error::The prompt library did not render."
           exit 1
+
+  adhoc-install-link:
+    if: github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Generate iPhone install link')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Prepare private Ad Hoc installation link
+        run: |
+          set -euo pipefail
+          run_id=$(printf '%s' "$COMMIT_MESSAGE" | awk 'NR == 1 { print $NF }')
+          [[ "$run_id" =~ ^[0-9]+$ ]]
+          gh run download "$run_id" -R "$GITHUB_REPOSITORY" -n selfie-prompt-adhoc
+          shopt -s nullglob
+          packages=(SelfiePrompt-*.ipa)
+          [[ ${#packages[@]} -eq 1 ]]
+          ipa="${packages[0]}"
+          version="${ipa#SelfiePrompt-}"
+          version="${version%.ipa}"
+          tag="adhoc-$version"
+          api="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY"
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.draft and .tag_name == \"$tag\")" | head -n 1)
+          if [[ -z "$release" ]]; then
+            release=$(gh api --method POST "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$tag" -f name="Ad Hoc $version" -F draft=true)
+          fi
+          upload=$(jq -r '.upload_url | split("{")[0]' <<< "$release")
+          upload_asset() {
+            curl --silent --show-error --fail-with-body               -H "Authorization: Bearer $GH_TOKEN"               -H "Content-Type: $2" --data-binary "@$1" "$upload?name=$1" | jq -er .id
+          }
+          temporary_url() {
+            curl --silent --show-error --fail -o /dev/null -w '%{redirect_url}'               -H "Authorization: Bearer $GH_TOKEN"               -H 'Accept: application/octet-stream' "$api/releases/assets/$1"
+          }
+          ipa_id=$(jq -r --arg name "$ipa" '.assets[]? | select(.name == $name) | .id' <<< "$release")
+          if [[ -z "$ipa_id" ]]; then
+            ipa_id=$(upload_asset "$ipa" application/octet-stream)
+          fi
+          ipa_url=$(temporary_url "$ipa_id")
+          [[ "$ipa_url" == https://* ]]
+          manifest="manifest-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.plist"
+          python3 - "$manifest" "$ipa_url" <<'PY'
+          import plistlib
+          import sys
+          manifest, ipa_url = sys.argv[1:]
+          with open(manifest, 'wb') as output:
+              plistlib.dump({'items': [{
+                  'assets': [{'kind': 'software-package', 'url': ipa_url}],
+                  'metadata': {'bundle-identifier': 'com.lennywang1331.selfieprompt',
+                               'bundle-version': '1.0.0', 'kind': 'software',
+                               'title': 'Selfie Prompt'},
+              }]}, output)
+          PY
+          manifest_id=$(upload_asset "$manifest" application/xml)
+          manifest_url=$(temporary_url "$manifest_id")
+          [[ "$manifest_url" == https://* ]]
+          curl --silent --show-error --fail "$manifest_url" -o served-manifest.plist
+          cmp "$manifest" served-manifest.plist
+          python3 - "$version" "$manifest_url" <<'PY'
+          import sys
+          from urllib.parse import quote
+          version, manifest_url = sys.argv[1:]
+          print(f'INSTALL_VERSION={version}')
+          print('INSTALL_URL=itms-services://?action=download-manifest&url=' + quote(manifest_url, safe=''))
+          PY
+        env:
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
