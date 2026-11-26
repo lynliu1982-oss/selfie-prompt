@@ -821,7 +821,21 @@ Widget _toggleBadge(String label, bool selected, VoidCallback onTap) {
     button: true,
     child: GestureDetector(
       onTap: onTap,
-      child: _ControlBadge(value: selected ? '开' : '关', selected: selected),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        width: 46,
+        height: 28,
+        padding: const EdgeInsets.all(4),
+        alignment: selected ? Alignment.centerRight : Alignment.centerLeft,
+        decoration: BoxDecoration(
+          color: selected ? AppColors.accent : const Color(0xAA505050),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: const DecoratedBox(
+          decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+          child: SizedBox.square(dimension: 20),
+        ),
+      ),
     ),
   );
 }

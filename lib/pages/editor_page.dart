@@ -167,11 +167,17 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
         widget.item?.id ?? DateTime.now().microsecondsSinceEpoch.toString();
     Navigator.of(
       context,
-    ).pop(PromptItem(id: id, title: _effectiveTitle, text: _body.text.trim()));
+    ).pop(PromptItem(id: id, title: _effectiveTitle, text: _body.text.trim(), tags: widget.item?.tags ?? const []));
   }
 
   @override
   Widget build(BuildContext context) {
+    final body = _body.text;
+    final cjk = RegExp(r'[\u3400-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]');
+    final characters = cjk.allMatches(body).length;
+    final words = RegExp(r'\w+', unicode: true).allMatches(body.replaceAll(cjk, ' ')).length;
+    final seconds = (characters / 4 + words / 2.5).ceil();
+    final duration = seconds < 60 ? '$seconds 秒' : '${seconds ~/ 60} 分 ${seconds % 60} 秒';
     final count = RegExp(r'[。！？!?\n；;]').allMatches(_body.text).length;
 
     return Scaffold(
@@ -234,21 +240,13 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
               Row(
                 children: [
                   Text(
-                    '共 ${_body.text.trim().isEmpty ? 0 : (count == 0 ? 1 : count)} 句 · ${_body.text.trim().length} 字',
+                    '预估时长 $duration\n共 ${_body.text.trim().isEmpty ? 0 : (count == 0 ? 1 : count)} 句 · ${_body.text.trim().length} 字',
                     style: const TextStyle(
                       fontSize: 12,
                       color: AppColors.textSecondary,
                     ),
                   ),
                   const Spacer(),
-                  IconButton(
-                    tooltip: _starting || _listening ? '停止语音输入' : '语音输入',
-                    onPressed: _finishTimeout == null ? _toggleDictation : null,
-                    icon: Icon(
-                      _listening ? Icons.stop_circle_outlined : Icons.mic_none,
-                      color: _starting || _listening ? AppColors.accent : null,
-                    ),
-                  ),
                   if (_body.text.isNotEmpty && !_starting && !_listening)
                     TextButton(
                       onPressed: () => _body.clear(),
@@ -260,6 +258,19 @@ class _EditorPageState extends State<EditorPage> with WidgetsBindingObserver {
                         ),
                       ),
                     ),
+                  IconButton.filled(
+                    style: IconButton.styleFrom(
+                      fixedSize: const Size(58, 58),
+                      backgroundColor: AppColors.accent,
+                      foregroundColor: Colors.white,
+                    ),
+                    iconSize: 31,
+                    tooltip: _starting || _listening ? '停止语音输入' : '语音输入',
+                    onPressed: _finishTimeout == null ? _toggleDictation : null,
+                    icon: Icon(
+                      _listening ? Icons.stop_circle_outlined : Icons.mic_none,
+                    ),
+                  ),
                 ],
               ),
             ],

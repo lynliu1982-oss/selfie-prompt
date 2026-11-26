@@ -9,12 +9,14 @@ class PromptItem {
   final String title;
   final String text;
   final DateTime updatedAt;
+  final List<String> tags;
 
   PromptItem({
     required this.id,
     required this.title,
     required this.text,
     DateTime? updatedAt,
+    this.tags = const [],
   }) : updatedAt = updatedAt ?? DateTime.now();
 
   /// 句数（与展示分句规则一致）。
@@ -28,16 +30,18 @@ class PromptItem {
     return flat.length > 40 ? '${flat.substring(0, 40)}…' : flat;
   }
 
-  PromptItem copyWith({String? title, String? text, DateTime? updatedAt}) =>
+  PromptItem copyWith({String? title, String? text, DateTime? updatedAt, List<String>? tags}) =>
       PromptItem(
         id: id,
         title: title ?? this.title,
         text: text ?? this.text,
         updatedAt: updatedAt ?? this.updatedAt,
+        tags: tags ?? this.tags,
       );
 
   Map<String, dynamic> toJson() => {
         'id': id,
+        'tags': tags,
         'title': title,
         'text': text,
         'updatedAt': updatedAt.toIso8601String(),
@@ -45,6 +49,7 @@ class PromptItem {
 
   factory PromptItem.fromJson(Map<String, dynamic> json) => PromptItem(
         id: json['id'] as String,
+        tags: (json['tags'] as List? ?? []).whereType<String>().toList(),
         title: json['title'] as String? ?? '未命名',
         text: json['text'] as String? ?? '',
         updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? ''),
@@ -100,6 +105,21 @@ class PromptLibrary extends ChangeNotifier {
   PromptLibrary._(this._prefs, this._items, this._settings);
 
   List<PromptItem> get items => List.unmodifiable(_items);
+  bool get showReview => !(_prefs.getBool('review_dismissed') ?? false);
+  List<String> get tags => _prefs.getStringList('prompt_tags') ?? [];
+
+  Future<void> dismissReview() async {
+    await _prefs.setBool('review_dismissed', true);
+    notifyListeners();
+  }
+
+  Future<void> addTag(String tag) async {
+    final current = tags;
+    if (current.contains(tag)) return;
+    await _prefs.setStringList('prompt_tags', [...current, tag]);
+    notifyListeners();
+  }
+
   AppSettings get settings => _settings;
 
   /// 加载本地数据；首次启动注入示例提示词。

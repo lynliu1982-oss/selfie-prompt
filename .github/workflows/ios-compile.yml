@@ -30,7 +30,9 @@ jobs:
           echo "APP_BUILD_LABEL=$label" >> "$GITHUB_ENV"
           echo "Build label: $label"
       - name: Compile iOS release build
-        run: flutter build ios --release --no-codesign --dart-define="APP_BUILD_LABEL=$APP_BUILD_LABEL"
+        env:
+          APP_STORE_APP_ID: ${{ vars.APP_STORE_APP_ID }}
+        run: flutter build ios --release --no-codesign --dart-define="APP_BUILD_LABEL=$APP_BUILD_LABEL" --dart-define="APP_STORE_APP_ID=$APP_STORE_APP_ID"
       - name: Sign Ad Hoc test package
         env:
           CERT_P12: ${{ secrets.ADHOC_CERT_P12 }}

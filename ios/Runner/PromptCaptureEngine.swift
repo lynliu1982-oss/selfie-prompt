@@ -1459,6 +1459,15 @@ final class PromptCaptureBridge: NSObject {
 
     private func handle(call: FlutterMethodCall, result: @escaping FlutterResult) {
         switch call.method {
+        case "openAppStoreReview":
+            guard let id = call.arguments as? String,
+                  id.range(of: "^[0-9]+$", options: .regularExpression) != nil,
+                  let url = URL(string: "https://apps.apple.com/app/id\(id)?action=write-review") else {
+                result(false)
+                return
+            }
+            UIApplication.shared.open(url, options: [:]) { opened in result(opened) }
+
         case "requestAuth":
             engine.requestPermissions { grants in
                 result(grants)
