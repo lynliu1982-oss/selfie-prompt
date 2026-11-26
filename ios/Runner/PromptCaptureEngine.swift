@@ -43,6 +43,124 @@ final class PromptCaptureEngine: NSObject {
     private var finishFastSpeech: (() -> Void)?
     private var fastSpeechTask: Task<Void, Never>?
     private var fastSpeechGeneration = 0
+    private var dictationSession: AVCaptureSession?
+    private var assetTask: Task<Locale, Error>?
+    private var assetPreference: String?
+    private var assetRequestID = UUID()
+    private var reservedByApp: Locale?
+
+    @MainActor
+    var speechLanguage: String {
+        UserDefaults.standard.string(forKey: "prompt.speechLanguage") ?? ""
+    }
+
+    @MainActor
+    func setSpeechLanguage(_ language: String) {
+        UserDefaults.standard.set(language, forKey: "prompt.speechLanguage")
+        prepareSpeechAssets()
+    }
+
+    @MainActor
+    func prepareSpeechAssets() {
+        if #available(iOS 26.0, *), SpeechTranscriber.isAvailable {
+            Task {
+                do {
+                    _ = try await installedSpeechLocale()
+                } catch {
+                    emitDiag("fast_asr_model_prepare_failed", ["error": error.localizedDescription])
+                }
+            }
+        }
+    }
+
+    @available(iOS 26.0, *)
+    @MainActor
+    private func installedSpeechLocale() async throws -> Locale {
+        let selected = speechLanguage
+        let preferred = selected.isEmpty
+            ? Locale.preferredLanguages.first ?? Locale.current.identifier
+            : selected
+        if let assetTask, assetPreference == preferred {
+            return try await assetTask.value
+        }
+
+        let previous = assetTask
+        let requestID = UUID()
+        let task = Task { @MainActor in
+            if let previous { _ = try? await previous.value }
+            guard SpeechTranscriber.isAvailable else {
+                throw CaptureEngineError(code: "fast_asr_unavailable", message: "这台设备不支持苹果端侧语音转写")
+            }
+            guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: preferred)) else {
+                throw CaptureEngineError(code: "fast_asr_locale_unsupported", message: "苹果语音转写不支持当前语言：\(preferred)")
+            }
+            if let reservedByApp, reservedByApp != locale {
+                _ = await AssetInventory.release(reservedLocale: reservedByApp)
+                self.reservedByApp = nil
+            }
+            let transcriber = SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
+            if await AssetInventory.status(forModules: [transcriber]) != .installed {
+                let wasReserved = await AssetInventory.reservedLocales.contains(locale)
+                let installation = try await AssetInventory.assetInstallationRequest(supporting: [transcriber])
+                if !wasReserved, await AssetInventory.reservedLocales.contains(locale) {
+                    reservedByApp = locale
+                }
+                try await installation?.downloadAndInstall()
+            }
+            return locale
+        }
+        assetTask = task
+        assetPreference = preferred
+        assetRequestID = requestID
+        defer {
+            if assetRequestID == requestID { assetTask = nil }
+        }
+        return try await task.value
+    }
+
+    @MainActor
+    func startDictation(completion: @escaping (Result<[String: Any], CaptureEngineError>) -> Void) {
+        guard #available(iOS 26.0, *) else {
+            completion(.failure(CaptureEngineError(code: "dictation_requires_ios26", message: "语音输入需要 iOS 26 或更新版本")))
+            return
+        }
+        let generation = fastSpeechGeneration
+        Task { @MainActor in
+            let granted = await AVCaptureDevice.requestAccess(for: .audio)
+            guard generation == fastSpeechGeneration else {
+                completion(.failure(CaptureEngineError(code: "dictation_cancelled", message: "已取消语音输入")))
+                return
+            }
+            guard granted else {
+                completion(.failure(CaptureEngineError(code: "microphone_denied", message: "请在系统设置中允许使用麦克风")))
+                return
+            }
+            startFastRecognition(dictation: true, completion: completion)
+        }
+    }
+
+    private func startDictationCapture() throws {
+        if let session, session.isRunning { session.stopRunning() }
+        try activateAudioSession()
+        guard let microphone = AVCaptureDevice.default(for: .audio) else {
+            throw CaptureEngineError(code: "microphone_unavailable", message: "麦克风不可用")
+        }
+        let input = try AVCaptureDeviceInput(device: microphone)
+        let output = AVCaptureAudioDataOutput()
+        let capture = AVCaptureSession()
+        capture.automaticallyConfiguresApplicationAudioSession = false
+        guard capture.canAddInput(input), capture.canAddOutput(output) else {
+            throw CaptureEngineError(code: "microphone_unavailable", message: "无法建立麦克风采集")
+        }
+        capture.addInput(input)
+        capture.addOutput(output)
+        output.setSampleBufferDelegate(self, queue: outputQueue)
+        capture.startRunning()
+        guard capture.isRunning else {
+            throw CaptureEngineError(code: "microphone_unavailable", message: "无法启动麦克风采集")
+        }
+        dictationSession = capture
+    }
     /// 语种匹配 / 识别器创建放到该串行后台队列，避免阻塞主线程。
     private let localeQueue = DispatchQueue(label: "prompt.capture.locale", qos: .userInitiated)
     private var cachedSupportedLocales: Set<Locale>?
@@ -616,6 +734,7 @@ final class PromptCaptureEngine: NSObject {
 
     @available(iOS 26.0, *)
     private func startFastRecognition(
+        dictation: Bool = false,
         completion: @escaping (Result<[String: Any], CaptureEngineError>) -> Void
     ) {
         stopRecognition()
@@ -624,18 +743,8 @@ final class PromptCaptureEngine: NSObject {
             var ready = false
             var analyzer: SpeechAnalyzer?
             do {
-                guard SpeechTranscriber.isAvailable else {
-                    throw CaptureEngineError(code: "fast_asr_unavailable", message: "这台设备不支持苹果快速语音识别")
-                }
-                let preferred = Locale.preferredLanguages.first ?? Locale.current.identifier
-                guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: preferred)) else {
-                    throw CaptureEngineError(code: "fast_asr_locale_unsupported", message: "苹果快速语音识别不支持当前语种：\(preferred)")
-                }
+                let locale = try await self.installedSpeechLocale()
                 let transcriber = SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
-                if let installation = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
-                    self.emitDiag("fast_asr_model_downloading", ["locale": locale.identifier])
-                    try await installation.downloadAndInstall()
-                }
                 try Task.checkCancellation()
                 guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
                     throw CaptureEngineError(code: "fast_asr_format_unavailable", message: "苹果快速语音识别音频格式不可用")
@@ -651,9 +760,13 @@ final class PromptCaptureEngine: NSObject {
                 try await withCheckedThrowingContinuation { (started: CheckedContinuation<Void, Error>) in
                     self.sessionQueue.async {
                         do {
-                            try self.configureSession()
-                            try self.activateAudioSession()
-                            if let session = self.session, !session.isRunning { session.startRunning() }
+                            if dictation {
+                                try self.startDictationCapture()
+                            } else {
+                                try self.configureSession()
+                                try self.activateAudioSession()
+                                if let session = self.session, !session.isRunning { session.startRunning() }
+                            }
                             started.resume()
                         } catch {
                             started.resume(throwing: error)
@@ -716,7 +829,7 @@ final class PromptCaptureEngine: NSObject {
                         self.emitDiag("recognition_first_partial", ["engine": "SpeechTranscriber"])
                     }
                     self.emit(["type": "recognition", "text": committed + text, "isFinal": false])
-                    if result.isFinal { committed += text + " " }
+                    if result.isFinal { committed += text }
                 }
                 if generation == self.fastSpeechGeneration {
                     self.stopRecognition()
@@ -730,6 +843,7 @@ final class PromptCaptureEngine: NSObject {
                     details: ["domain": ns.domain, "code": ns.code]
                 )
                 if !ready {
+                    if generation == self.fastSpeechGeneration { self.stopRecognition() }
                     completion(.failure(failure))
                 } else if generation == self.fastSpeechGeneration {
                     self.stopRecognition()
@@ -930,9 +1044,25 @@ final class PromptCaptureEngine: NSObject {
         ]
     }
 
+    @MainActor
+    func finishDictation() {
+        outputQueue.sync { fastSpeechInput = nil }
+        sessionQueue.async {
+            self.dictationSession?.stopRunning()
+            self.dictationSession = nil
+        }
+        let finish = finishFastSpeech
+        finishFastSpeech = nil
+        finish?()
+    }
+
     func stopRecognition() {
         if #available(iOS 26.0, *) {
             fastSpeechGeneration += 1
+            sessionQueue.async {
+                self.dictationSession?.stopRunning()
+                self.dictationSession = nil
+            }
             outputQueue.sync { fastSpeechInput = nil }
             if let finish = finishFastSpeech {
                 finish()
@@ -1141,7 +1271,7 @@ extension PromptCaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate,
             if let input = fastSpeechInput, let pcm = makePCMBuffer(from: sampleBuffer) {
                 input(pcm)
             }
-            pushLevel(from: sampleBuffer)
+            if recording { pushLevel(from: sampleBuffer) }
             handleAudioSample(sampleBuffer)
         }
     }
@@ -1386,6 +1516,37 @@ final class PromptCaptureBridge: NSObject {
                 }
             }
 
+        case "speechLanguages":
+            Task { @MainActor in
+                var languages: [[String: String]] = []
+                if #available(iOS 26.0, *), SpeechTranscriber.isAvailable {
+                    let supported = await SpeechTranscriber.supportedLocales
+                    languages = supported.map { locale in
+                        let name = Locale.current.localizedString(forIdentifier: locale.identifier) ?? locale.identifier
+                        return ["id": locale.identifier, "name": name]
+                    }.sorted { ($0["name"] ?? "") < ($1["name"] ?? "") }
+                }
+                result(["selected": engine.speechLanguage, "languages": languages])
+            }
+
+        case "setSpeechLanguage":
+            let language = (call.arguments as? String) ?? ""
+            Task { @MainActor in
+                engine.setSpeechLanguage(language)
+                result(nil)
+            }
+
+        case "startDictation":
+            Task { @MainActor in
+                engine.startDictation { outcome in
+                    switch outcome {
+                    case .success: result(nil)
+                    case .failure(let error):
+                        result(FlutterError(code: error.code, message: error.message, details: error.details))
+                    }
+                }
+            }
+
         case "startRecognition":
             engine.startRecognitionAsync { outcome in
                 switch outcome {
@@ -1395,6 +1556,12 @@ final class PromptCaptureBridge: NSObject {
                     NSLog("[PromptCapture] startRecognition failed %@: %@", error.code, error.message)
                     result(FlutterError(code: error.code, message: error.message, details: error.details))
                 }
+            }
+
+        case "finishDictation":
+            Task { @MainActor in
+                engine.finishDictation()
+                result(nil)
             }
 
         case "stopRecognition":

@@ -269,41 +269,55 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                   children: [
                     ListenableBuilder(
                       listenable: _controller,
-                      builder: (context, _) =>
-                          _LevelMeter(level: _controller.micLevel),
+                      builder: (context, _) => _LevelMeter(
+                        level: _controller.isRecording
+                            ? _controller.micLevel
+                            : 0,
+                      ),
                     ),
-                    PopupMenuButton<double>(
-                      tooltip: '提示词字号',
-                      initialValue: _settings.fontSize,
-                      onSelected: (size) =>
-                          _updateSettings(_settings.copyWith(fontSize: size)),
-                      itemBuilder: (context) => [
-                        for (final size in const [
-                          14.0,
-                          16.0,
-                          18.0,
-                          20.0,
-                          22.0,
-                          24.0,
-                          26.0,
-                        ])
-                          PopupMenuItem(
-                            value: size,
-                            child: Text('${size.toInt()}'),
-                          ),
-                      ],
-                      child: const _ControlLabel(label: '提示词字号'),
+                    _ControlLabel(
+                      label: '字号',
+                      control: PopupMenuButton<double>(
+                        tooltip: '调整字号',
+                        initialValue: _settings.fontSize,
+                        onSelected: (size) =>
+                            _updateSettings(_settings.copyWith(fontSize: size)),
+                        itemBuilder: (context) => [
+                          for (final size in const [
+                            14.0,
+                            16.0,
+                            18.0,
+                            20.0,
+                            22.0,
+                            24.0,
+                            26.0,
+                          ])
+                            PopupMenuItem(
+                              value: size,
+                              child: Text('${size.toInt()}'),
+                            ),
+                        ],
+                        child: _ControlBadge(
+                          value: '${_settings.fontSize.round()}',
+                        ),
+                      ),
                     ),
                     _ControlLabel(
                       label: '镜像',
-                      selected: _settings.mirror,
-                      onTap: _toggleMirror,
+                      control: _toggleBadge(
+                        '镜像',
+                        _settings.mirror,
+                        _toggleMirror,
+                      ),
                     ),
                     _ControlLabel(
                       label: '自动滚动',
-                      selected: _settings.autoScroll,
-                      onTap: () => _updateSettings(
-                        _settings.copyWith(autoScroll: !_settings.autoScroll),
+                      control: _toggleBadge(
+                        '自动滚动',
+                        _settings.autoScroll,
+                        () => _updateSettings(
+                          _settings.copyWith(autoScroll: !_settings.autoScroll),
+                        ),
                       ),
                     ),
                   ],
@@ -775,27 +789,60 @@ class _LevelMeter extends StatelessWidget {
 
 class _ControlLabel extends StatelessWidget {
   final String label;
-  final bool selected;
-  final VoidCallback? onTap;
+  final Widget control;
 
-  const _ControlLabel({required this.label, this.selected = false, this.onTap});
+  const _ControlLabel({required this.label, required this.control});
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(top: 6),
-      child: Material(
-        color: selected ? AppColors.accent : const Color(0x73000000),
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Text(label, style: const TextStyle(color: Colors.white)),
-          ),
+      padding: const EdgeInsets.only(top: 8),
+      child: SizedBox(
+        width: 60,
+        child: Column(
+          children: [
+            control,
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: const TextStyle(color: Colors.white, fontSize: 11),
+            ),
+          ],
         ),
       ),
+    );
+  }
+}
+
+Widget _toggleBadge(String label, bool selected, VoidCallback onTap) {
+  return Semantics(
+    label: label,
+    toggled: selected,
+    button: true,
+    child: GestureDetector(
+      onTap: onTap,
+      child: _ControlBadge(value: selected ? '开' : '关', selected: selected),
+    ),
+  );
+}
+
+class _ControlBadge extends StatelessWidget {
+  final String value;
+  final bool selected;
+
+  const _ControlBadge({required this.value, this.selected = false});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 44,
+      height: 32,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: selected ? AppColors.accent : const Color(0xAA000000),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(value, style: const TextStyle(color: Colors.white)),
     );
   }
 }

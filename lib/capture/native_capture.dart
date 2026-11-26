@@ -177,8 +177,9 @@ class NativeCaptureService {
   /// 单次通道调用超时（秒）。
   static const Duration callTimeout = Duration(seconds: 5);
 
-  static final Stream<CaptureEvent> _eventStream =
-      _eventChannel.receiveBroadcastStream().map(_decodeEvent);
+  static final Stream<CaptureEvent> _eventStream = _eventChannel
+      .receiveBroadcastStream()
+      .map(_decodeEvent);
 
   /// 申请相机 / 麦克风 / 语音识别权限，返回各项是否授予。
   Future<Map<String, bool>> requestAuth() async {
@@ -214,6 +215,16 @@ class NativeCaptureService {
     return RecognitionLocale.fromMap(raw);
   }
 
+  Future<void> startDictation() => _invokeVoid('startDictation');
+
+  Future<void> finishDictation() => _invokeVoid('finishDictation');
+
+  Future<Map<dynamic, dynamic>> getSpeechLanguages() =>
+      _invokeMap('speechLanguages');
+
+  Future<void> setSpeechLanguage(String id) =>
+      _invokeVoid('setSpeechLanguage', id);
+
   /// 停止语音识别。
   Future<void> stopRecognition() => _invokeVoid('stopRecognition');
 
@@ -231,7 +242,7 @@ class NativeCaptureService {
   }
 
   Future<dynamic> _invokeRaw(String method, [Object? arguments]) async {
-    final timeout = method == 'startRecognition'
+    final timeout = method == 'startRecognition' || method == 'startDictation'
         ? const Duration(minutes: 3)
         : callTimeout;
     try {

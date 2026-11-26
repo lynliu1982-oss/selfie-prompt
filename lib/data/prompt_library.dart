@@ -63,7 +63,7 @@ class AppSettings {
   final bool autoScroll;
 
   const AppSettings({
-    this.fontSize = 18,
+    this.fontSize = 24,
     this.mirror = true,
     this.autoScroll = true,
   });
@@ -82,7 +82,7 @@ class AppSettings {
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
-        fontSize: (json['fontSize'] as num?)?.toDouble() ?? 18,
+        fontSize: (json['fontSize'] as num?)?.toDouble() ?? 24,
         mirror: json['mirror'] as bool? ?? true,
         autoScroll: json['autoScroll'] as bool? ?? true,
       );

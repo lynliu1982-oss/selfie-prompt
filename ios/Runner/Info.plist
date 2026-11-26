@@ -7,7 +7,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>用于前置摄像头自拍取景展示提示词</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>用于拾取朗读语音以识别朗读进度</string>
+	<string>用于将口述内容转为提示词，并识别录像时的朗读进度</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>用于将朗读语音转为文字并对齐提示词进度</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

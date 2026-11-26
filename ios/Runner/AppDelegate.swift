@@ -12,6 +12,9 @@ import UIKit
       let window = UIApplication.shared.windows.first
       SelftestRunner.shared.start(immediate: true, overlayIn: window)
     }
+    Task { @MainActor in
+      PromptCaptureEngine.shared.prepareSpeechAssets()
+    }
     return result
   }
 

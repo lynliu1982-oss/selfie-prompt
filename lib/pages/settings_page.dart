@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app/app_theme.dart';
+import '../capture/native_capture.dart';
 import '../data/prompt_library.dart';
 
 /// 设置页：显示参数、权限说明、数据维护。
@@ -15,6 +16,72 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   PromptLibrary get _library => widget.library;
+  final _capture = NativeCaptureService();
+  String _speechLanguage = '跟随系统';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSpeechLanguage();
+  }
+
+  Future<void> _loadSpeechLanguage() async {
+    try {
+      final data = await _capture.getSpeechLanguages();
+      final names = _languageNames(data);
+      if (mounted) {
+        setState(() => _speechLanguage = names[data['selected']] ?? '跟随系统');
+      }
+    } on NativeCaptureException {
+      // The original settings remain usable when native speech is unavailable.
+    }
+  }
+
+  Map<String, String> _languageNames(Map<dynamic, dynamic> data) => {
+    '': '跟随系统',
+    for (final entry
+        in (data['languages'] as List? ?? const []).whereType<Map>())
+      entry['id'] as String: entry['name'] as String,
+  };
+
+  Future<void> _chooseSpeechLanguage() async {
+    try {
+      final data = await _capture.getSpeechLanguages();
+      if (!mounted) return;
+      final names = _languageNames(data);
+      if (names.length == 1) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('这台设备不支持选择端侧语音转写模型')));
+        return;
+      }
+      final selected = await showDialog<String>(
+        context: context,
+        builder: (context) => SimpleDialog(
+          title: const Text('语音识别语言'),
+          children: [
+            for (final entry in names.entries)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, entry.key),
+                child: Row(
+                  children: [
+                    Expanded(child: Text(entry.value)),
+                    if (entry.key == data['selected']) const Icon(Icons.check),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      );
+      if (selected == null || !mounted) return;
+      await _capture.setSpeechLanguage(selected);
+      if (mounted) setState(() => _speechLanguage = names[selected]!);
+    } on NativeCaptureException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    }
+  }
 
   Future<void> _update(AppSettings next) async {
     await _library.updateSettings(next);
@@ -32,7 +99,7 @@ class _SettingsPageState extends State<SettingsPage> {
         children: [
           const _SectionHeader('显示'),
           _SliderTile(
-            title: '提示词字号',
+            title: '字号',
             subtitle: '提词浮层里文字的大小',
             value: s.fontSize,
             min: 14,
@@ -42,19 +109,31 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           SwitchListTile(
             title: const Text('前置镜头镜像', style: TextStyle(fontSize: 15)),
-            subtitle: const Text('预览左右翻转，和照镜子一致',
-                style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+            subtitle: const Text(
+              '预览左右翻转，和照镜子一致',
+              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+            ),
             activeTrackColor: AppColors.accent,
             value: s.mirror,
             onChanged: (v) => _update(s.copyWith(mirror: v)),
           ),
           SwitchListTile(
             title: const Text('自动滚动', style: TextStyle(fontSize: 15)),
-            subtitle: const Text('朗读时文字跟随当前句上下滚动',
-                style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+            subtitle: const Text(
+              '朗读时文字跟随当前句上下滚动',
+              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+            ),
             activeTrackColor: AppColors.accent,
             value: s.autoScroll,
             onChanged: (v) => _update(s.copyWith(autoScroll: v)),
+          ),
+
+          const _SectionHeader('语音识别'),
+          ListTile(
+            title: const Text('识别语言', style: TextStyle(fontSize: 15)),
+            subtitle: Text(_speechLanguage),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: _chooseSpeechLanguage,
           ),
 
           const _SectionHeader('提示词库'),
