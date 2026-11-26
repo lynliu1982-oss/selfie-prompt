@@ -40,13 +40,16 @@ jobs:
           keychain="$signing_dir/signing.keychain-db"
           trap 'security delete-keychain "$keychain" >/dev/null 2>&1 || true; rm -rf "$signing_dir"' EXIT
           security create-keychain -p "$CERT_PASSWORD" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
           security unlock-keychain -p "$CERT_PASSWORD" "$keychain"
+          security list-keychains -d user -s "$keychain"
+          security default-keychain -d user -s "$keychain"
           printf '%s' "$CERT_P12" | base64 -D > "$signing_dir/cert.p12"
           security import "$signing_dir/cert.p12" -P "$CERT_PASSWORD" -k "$keychain" -T /usr/bin/codesign
           curl -fsSL https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer -o "$signing_dir/wwdr.cer"
           security import "$signing_dir/wwdr.cer" -k "$keychain"
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$CERT_PASSWORD" "$keychain"
-          identity=$(security find-identity -v -p codesigning "$keychain" | awk '/Apple Distribution/ {print $2; exit}')
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$CERT_PASSWORD" "$keychain"
+          identity=$(security find-identity -v -p codesigning | awk '/Apple Distribution/ {print $2; exit}')
           test -n "$identity"
 
           mkdir "$signing_dir/Payload"
@@ -73,10 +76,10 @@ jobs:
           if [[ -d "$app/Frameworks" ]]; then
             find "$app/Frameworks" -depth \( -name '*.framework' -o -name '*.dylib' \) -print0 |
               while IFS= read -r -d '' component; do
-                codesign --force --timestamp=none --keychain "$keychain" --sign "$identity" "$component"
+                codesign --force --timestamp=none --sign "$identity" "$component"
               done
           fi
-          codesign --force --timestamp=none --keychain "$keychain" --sign "$identity" \
+          codesign --force --timestamp=none --sign "$identity" \
             --entitlements "$signing_dir/entitlements.plist" "$app"
           codesign --verify --deep --strict "$app"
           mkdir -p "$GITHUB_WORKSPACE/dist"
