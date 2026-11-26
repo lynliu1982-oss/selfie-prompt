@@ -30,6 +30,66 @@ jobs:
           echo "Build label: $label"
       - name: Compile iOS release build
         run: flutter build ios --release --no-codesign --dart-define="APP_BUILD_LABEL=$APP_BUILD_LABEL"
+      - name: Sign Ad Hoc test package
+        env:
+          CERT_P12: ${{ secrets.ADHOC_CERT_P12 }}
+          CERT_PASSWORD: ${{ secrets.ADHOC_CERT_PASSWORD }}
+          PROFILE: ${{ secrets.ADHOC_PROFILE }}
+        run: |
+          signing_dir=$(mktemp -d)
+          keychain="$signing_dir/signing.keychain-db"
+          trap 'security delete-keychain "$keychain" >/dev/null 2>&1 || true; rm -rf "$signing_dir"' EXIT
+          security create-keychain -p "$CERT_PASSWORD" "$keychain"
+          security unlock-keychain -p "$CERT_PASSWORD" "$keychain"
+          printf '%s' "$CERT_P12" | base64 -D > "$signing_dir/cert.p12"
+          security import "$signing_dir/cert.p12" -P "$CERT_PASSWORD" -k "$keychain" -T /usr/bin/codesign
+          curl -fsSL https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer -o "$signing_dir/wwdr.cer"
+          security import "$signing_dir/wwdr.cer" -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$CERT_PASSWORD" "$keychain"
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk '/Apple Distribution/ {print $2; exit}')
+          test -n "$identity"
+
+          mkdir "$signing_dir/Payload"
+          app="$signing_dir/Payload/Runner.app"
+          ditto build/ios/iphoneos/Runner.app "$app"
+          printf '%s' "$PROFILE" | base64 -D > "$app/embedded.mobileprovision"
+          security cms -D -i "$app/embedded.mobileprovision" > "$signing_dir/profile.plist"
+          bundle_id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
+          test "$bundle_id" = com.lennywang1331.selfieprompt
+          /usr/libexec/PlistBuddy -c 'Print ProvisionedDevices:0' "$signing_dir/profile.plist" >/dev/null
+          plutil -extract Entitlements xml1 -o "$signing_dir/entitlements.plist" "$signing_dir/profile.plist"
+          python3 - "$signing_dir/entitlements.plist" "$bundle_id" <<'PY'
+          import plistlib, sys
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          entitlements = plistlib.loads(path.read_bytes())
+          if "keychain-access-groups" in entitlements:
+              entitlements["keychain-access-groups"] = [
+                  group.replace("*", sys.argv[2]) for group in entitlements["keychain-access-groups"]
+              ]
+          path.write_bytes(plistlib.dumps(entitlements))
+          PY
+          if [[ -d "$app/Frameworks" ]]; then
+            find "$app/Frameworks" -depth \( -name '*.framework' -o -name '*.dylib' \) -print0 |
+              while IFS= read -r -d '' component; do
+                codesign --force --timestamp=none --keychain "$keychain" --sign "$identity" "$component"
+              done
+          fi
+          codesign --force --timestamp=none --keychain "$keychain" --sign "$identity" \
+            --entitlements "$signing_dir/entitlements.plist" "$app"
+          codesign --verify --deep --strict "$app"
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cd "$signing_dir"
+          ditto -c -k --keepParent Payload "$GITHUB_WORKSPACE/dist/SelfiePrompt-$APP_BUILD_LABEL.ipa"
+      - name: Store signed IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: selfie-prompt-adhoc
+          path: dist/*.ipa
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
       - name: Verify startup on an iPhone simulator
         run: |
           simulator=$(xcrun simctl list devices available -j | python3 -c '
