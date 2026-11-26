@@ -1,0 +1,27 @@
+name: iOS compile
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - codex/ios-cloud-build
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.8'
+          channel: stable
+      - name: Show Xcode version
+        run: xcodebuild -version
+      - name: Install Flutter dependencies
+        run: flutter pub get
+      - name: Compile iOS release build
+        run: flutter build ios --release --no-codesign
