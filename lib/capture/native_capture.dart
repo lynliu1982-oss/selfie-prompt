@@ -129,11 +129,7 @@ class RecordingStateEvent extends CaptureEvent {
   final String? path;
   final double? duration;
 
-  const RecordingStateEvent({
-    required this.status,
-    this.path,
-    this.duration,
-  });
+  const RecordingStateEvent({required this.status, this.path, this.duration});
 }
 
 /// 原生侧诊断事件：透传 recognition_* 埋点，Dart 落 diag.log。
@@ -171,15 +167,18 @@ class CaptureErrorEvent extends CaptureEvent {
 /// 所有失败都以 [NativeCaptureException] 抛出（含 code/message），
 /// 不允许静默降级。通道调用统一加超时，超时与未注册 / 其他异常都转成可见错误。
 class NativeCaptureService {
-  static const MethodChannel _methodChannel =
-      MethodChannel('selfie_prompt/capture');
-  static const EventChannel _eventChannel =
-      EventChannel('selfie_prompt/capture_events');
+  static const MethodChannel _methodChannel = MethodChannel(
+    'selfie_prompt/capture',
+  );
+  static const EventChannel _eventChannel = EventChannel(
+    'selfie_prompt/capture_events',
+  );
 
   /// 单次通道调用超时（秒）。
   static const Duration callTimeout = Duration(seconds: 5);
 
-  Stream<CaptureEvent>? _eventStream;
+  static final Stream<CaptureEvent> _eventStream =
+      _eventChannel.receiveBroadcastStream().map(_decodeEvent);
 
   /// 申请相机 / 麦克风 / 语音识别权限，返回各项是否授予。
   Future<Map<String, bool>> requestAuth() async {
@@ -199,6 +198,9 @@ class NativeCaptureService {
   /// 取消录像并删除未完成的文件。
   Future<void> cancelRecord() => _invokeVoid('cancelRecord');
 
+  Future<void> setPreviewMirror(bool mirror) =>
+      _invokeVoid('setPreviewMirror', {'mirror': mirror});
+
   /// 仅解析当前系统语言对应的识别语种，不启动识别任务。
   Future<RecognitionLocale> getRecognitionLocale() async {
     final raw = await _invokeMap('getRecognitionLocale');
@@ -216,15 +218,10 @@ class NativeCaptureService {
   Future<void> stopRecognition() => _invokeVoid('stopRecognition');
 
   /// 订阅原生事件流（识别文本 / 语种信息 / 录像状态 / 错误）。
-  Stream<CaptureEvent> events() {
-    return _eventStream ??= _eventChannel
-        .receiveBroadcastStream()
-        .map(_decodeEvent)
-        .asBroadcastStream();
-  }
+  Stream<CaptureEvent> events() => _eventStream;
 
-  Future<void> _invokeVoid(String method) async {
-    await _invokeRaw(method);
+  Future<void> _invokeVoid(String method, [Object? arguments]) async {
+    await _invokeRaw(method, arguments);
   }
 
   Future<Map<dynamic, dynamic>> _invokeMap(String method) async {
@@ -233,22 +230,22 @@ class NativeCaptureService {
     return <dynamic, dynamic>{};
   }
 
-  Future<dynamic> _invokeRaw(String method) async {
+  Future<dynamic> _invokeRaw(String method, [Object? arguments]) async {
+    final timeout = method == 'startRecognition'
+        ? const Duration(minutes: 3)
+        : callTimeout;
     try {
       return await _methodChannel
-          .invokeMethod(method)
-          .timeout(callTimeout, onTimeout: throwTimeout);
+          .invokeMethod(method, arguments)
+          .timeout(timeout, onTimeout: throwTimeout);
     } on PlatformException catch (e) {
       throw NativeCaptureException(e.code, e.message ?? '未知错误', e.details);
     } on MissingPluginException {
-      throw NativeCaptureException(
-        'missing_plugin',
-        '原生通道未注册：$method',
-      );
+      throw NativeCaptureException('missing_plugin', '原生通道未注册：$method');
     } on TimeoutException {
       throw NativeCaptureException(
         'channel_timeout',
-        '原生调用超时（${callTimeout.inSeconds} 秒）：$method',
+        '原生调用超时（${timeout.inSeconds} 秒）：$method',
         {'method': method},
       );
     } catch (e) {
@@ -262,12 +259,9 @@ class NativeCaptureService {
 
   static Never throwTimeout() => throw TimeoutException('channel timeout');
 
-  CaptureEvent _decodeEvent(dynamic raw) {
+  static CaptureEvent _decodeEvent(dynamic raw) {
     if (raw is! Map) {
-      return const CaptureErrorEvent(
-        code: 'bad_event',
-        message: '通道事件格式不正确',
-      );
+      return const CaptureErrorEvent(code: 'bad_event', message: '通道事件格式不正确');
     }
     final map = Map<dynamic, dynamic>.from(raw);
     switch (map['type']) {
@@ -279,9 +273,7 @@ class NativeCaptureService {
           buffers: (map['buffers'] as num?)?.toInt() ?? 0,
         );
       case 'recognition_info':
-        return RecognitionInfoEvent(
-          locale: RecognitionLocale.fromMap(map),
-        );
+        return RecognitionInfoEvent(locale: RecognitionLocale.fromMap(map));
       case 'recording':
         return RecordingStateEvent(
           status: (map['status'] as String? ?? 'unknown'),

@@ -34,6 +34,7 @@ class AlignmentEngine {
 
   /// 当前分句内已读偏移。
   int _segOffset = 0;
+  int _speechOffset = 0;
 
   /// 向后匹配的窗口大小（归一化字符数）。
   final int windowSize;
@@ -75,6 +76,18 @@ class AlignmentEngine {
         : _segOffset + windowSize;
     final segment = seg.sublist(_segOffset, end);
 
+    // 连续命中的短 partial 立即推进，无需等到句内覆盖率达标。
+    var prefix = 0;
+    while (prefix < speech.length &&
+        prefix < seg.length &&
+        speech[prefix] == seg[prefix]) {
+      prefix++;
+    }
+    if (prefix == speech.length && prefix < seg.length) {
+      if (prefix > _segOffset) _segOffset = prefix;
+      return _result();
+    }
+
     final dp = _lcsTable(speech, segment);
     final pairs = _backtrack(dp, speech, segment);
 
@@ -96,8 +109,99 @@ class AlignmentEngine {
     return _result();
   }
 
+  /// Apple 的实时结果包含本次识别会话之前返回的文字。
+  AlignmentResult updateCumulative(String recognized) {
+    final speech = TextNormalizer.normalize(recognized);
+    while (_speechOffset < speech.length && _segIndex < _segments.length) {
+      final segment = _segments[_segIndex];
+      if (_segOffset == segment.length) {
+        _segIndex++;
+        _segOffset = 0;
+        continue;
+      }
+
+      if (speech[_speechOffset] != segment[_segOffset]) {
+        // 两字连续命中允许越过一两个误识别或漏读的字。
+        var found = false;
+        for (var gap = 1; gap <= 2 && !found; gap++) {
+          for (var skipSpeech = 0; skipSpeech <= gap; skipSpeech++) {
+            final si = _speechOffset + skipSpeech;
+            final ti = _segOffset + gap - skipSpeech;
+            if (si + 1 < speech.length &&
+                ti + 1 < segment.length &&
+                speech[si] == segment[ti] &&
+                speech[si + 1] == segment[ti + 1]) {
+              _speechOffset = si;
+              _segOffset = ti;
+              found = true;
+              break;
+            }
+          }
+        }
+        if (!found) {
+          if (!_resumeCumulative(speech, segment)) break;
+          continue;
+        }
+      }
+      _speechOffset++;
+      _segOffset++;
+    }
+    return _result();
+  }
+
+  bool _resumeCumulative(List<String> speech, List<String> segment) {
+    const anchorLength = 3;
+    final lastSpeechStart = speech.length - anchorLength;
+    final lastTargetStart = segment.length - anchorLength;
+    final targetLimit = (_segOffset + windowSize).clamp(0, segment.length);
+    for (var target = _segOffset;
+        target <= lastTargetStart && target < targetLimit;
+        target++) {
+      for (var spoken = _speechOffset; spoken <= lastSpeechStart; spoken++) {
+        if (speech[spoken] == segment[target] &&
+            speech[spoken + 1] == segment[target + 1] &&
+            speech[spoken + 2] == segment[target + 2]) {
+          _speechOffset = spoken + anchorLength;
+          _segOffset = target + anchorLength;
+          return true;
+        }
+      }
+    }
+
+    // 句尾误读用三字确认。跳过还没读完的句子时用四字确认。
+    final matchLength =
+        segment.length - _segOffset <= anchorLength ? anchorLength : 4;
+    var checkedSentences = 0;
+    for (var nextSentence = _segIndex + 1;
+        nextSentence < _segments.length && checkedSentences < 2;
+        nextSentence++) {
+      final next = _segments[nextSentence];
+      if (next.isEmpty) continue;
+      checkedSentences++;
+      if (next.length < matchLength) continue;
+      for (var spoken = _speechOffset;
+          spoken <= speech.length - matchLength;
+          spoken++) {
+        var matched = 0;
+        while (matched < matchLength && speech[spoken + matched] == next[matched]) {
+          matched++;
+        }
+        if (matched == matchLength) {
+          _speechOffset = spoken + matched;
+          _segIndex = nextSentence;
+          _segOffset = matched;
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  void beginSpeechSession() => _speechOffset = 0;
+
   /// 重置进度（用户点「重来」）。
   void reset() {
+    beginSpeechSession();
     _segIndex = 0;
     _segOffset = 0;
   }

@@ -70,20 +70,23 @@ void main() {
     return library;
   }
 
-  testWidgets('chip 解析中先显示「识别：解析中…」，成功后显示语种', (tester) async {
+  testWidgets('提词页显示三个独立控制，隐藏识别语种和句数', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final library = await PromptLibrary.load();
     await tester.pumpWidget(
       MaterialApp(home: PromptRunnerPage(library: library, item: library.items.first)),
     );
-    expect(find.text('识别：解析中…'), findsOneWidget);
+    expect(find.text('提示词字号'), findsOneWidget);
+    expect(find.text('镜像'), findsOneWidget);
+    expect(find.text('自动滚动'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^\d+/\d+$')), findsNothing);
 
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump();
-    expect(find.text('识别：中文（设备端）'), findsOneWidget);
+    expect(find.textContaining('识别：'), findsNothing);
   });
 
-  testWidgets('chip 失败态显示错误码，永不为空', (tester) async {
+  testWidgets('语种解析失败时右侧控制仍可见', (tester) async {
     localeError = PlatformException(
       code: 'locale_unsupported',
       message: '不支持该语种',
@@ -91,7 +94,8 @@ void main() {
     );
     await pumpRunner(tester);
     await tester.pump();
-    expect(find.text('识别：不可用（locale_unsupported）'), findsOneWidget);
+    expect(find.text('自动滚动'), findsOneWidget);
+    expect(find.textContaining('识别：'), findsNothing);
   });
 
   testWidgets('320pt 窄屏超长语种文案不出现 RenderFlex 溢出', (tester) async {

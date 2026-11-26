@@ -177,22 +177,19 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     }
   }
 
-  Future<void> _openQuickSettings() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: AppColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (context) => _QuickSettingsSheet(
-        settings: _settings,
-        onChange: (next) async {
-          await widget.library.updateSettings(next);
-          if (mounted) setState(() {});
-        },
-      ),
-    );
+  Future<void> _updateSettings(AppSettings settings) async {
+    await widget.library.updateSettings(settings);
     if (mounted) setState(() {});
+  }
+
+  Future<void> _toggleMirror() async {
+    final mirror = !_settings.mirror;
+    try {
+      await _controller.capture.setPreviewMirror(mirror);
+      await _updateSettings(_settings.copyWith(mirror: mirror));
+    } on NativeCaptureException catch (error) {
+      if (mounted) _showError(error);
+    }
   }
 
   Widget _buildPreview() {
@@ -245,49 +242,73 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
             ),
           ),
 
-          // 顶部栏：返回 / 句进度 / 语种 chip / 设置。SafeArea 避让刘海与状态栏。
           Positioned(
             top: 0,
-            left: 0,
-            right: 0,
+            left: 16,
             child: SafeArea(
               bottom: false,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                child: Row(
-                  children: [
-                    _IconCircleButton(
-                      icon: Icons.arrow_back_ios_new,
-                      onTap: () => Navigator.of(context).maybePop(),
-                    ),
-                    const SizedBox(width: 10),
-                    _ProgressCapsule(controller: _controller),
-                    const SizedBox(width: 10),
-                    Flexible(
-                      child: _LocaleChip(
-                        label: _controller.localeLabel,
-                        errorCode: _controller.localeErrorCode,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    _IconCircleButton(
-                      icon: Icons.tune,
-                      onTap: _openQuickSettings,
-                    ),
-                  ],
+                padding: const EdgeInsets.only(top: 12),
+                child: _IconCircleButton(
+                  icon: Icons.arrow_back_ios_new,
+                  onTap: () => Navigator.of(context).maybePop(),
                 ),
               ),
             ),
           ),
 
-          // 右上角分段电平条：只在量表子树监听 controller，避免整页随 10Hz 电平重建。
           Positioned(
-            top: 56,
+            top: 0,
             right: 16,
-            child: ListenableBuilder(
-              listenable: _controller,
-              builder: (context, _) =>
-                  _LevelMeter(level: _controller.micLevel),
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    ListenableBuilder(
+                      listenable: _controller,
+                      builder: (context, _) =>
+                          _LevelMeter(level: _controller.micLevel),
+                    ),
+                    PopupMenuButton<double>(
+                      tooltip: '提示词字号',
+                      initialValue: _settings.fontSize,
+                      onSelected: (size) =>
+                          _updateSettings(_settings.copyWith(fontSize: size)),
+                      itemBuilder: (context) => [
+                        for (final size in const [
+                          14.0,
+                          16.0,
+                          18.0,
+                          20.0,
+                          22.0,
+                          24.0,
+                          26.0,
+                        ])
+                          PopupMenuItem(
+                            value: size,
+                            child: Text('${size.toInt()}'),
+                          ),
+                      ],
+                      child: const _ControlLabel(label: '提示词字号'),
+                    ),
+                    _ControlLabel(
+                      label: '镜像',
+                      selected: _settings.mirror,
+                      onTap: _toggleMirror,
+                    ),
+                    _ControlLabel(
+                      label: '自动滚动',
+                      selected: _settings.autoScroll,
+                      onTap: () => _updateSettings(
+                        _settings.copyWith(autoScroll: !_settings.autoScroll),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
 
@@ -342,31 +363,6 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
               ),
             ),
 
-          // 右上角 REC 角标：录制时出现，停止消失。
-          if (_controller.isRecording)
-            Positioned(
-              top: 96,
-              right: 16,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE53935).withValues(alpha: 0.9),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Text(
-                  'REC',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-            ),
-
           // 底部磨砂浮层。
           Positioned(
             left: 0,
@@ -387,74 +383,6 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   }
 }
 
-class _ProgressCapsule extends StatelessWidget {
-  final SelfiePromptController controller;
-
-  const _ProgressCapsule({required this.controller});
-
-  @override
-  Widget build(BuildContext context) {
-    final model = controller.model;
-    final current = (model.currentSegmentIndex + 1)
-        .clamp(1, model.totalSegments)
-        .toString()
-        .padLeft(2, '0');
-    final total = model.totalSegments.toString().padLeft(2, '0');
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.4),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        '$current/$total',
-        style: const TextStyle(color: Colors.white, fontSize: 14),
-      ),
-    );
-  }
-}
-
-/// 识别语种展示：三态——解析中 / 成功（原生回传 displayName）/ 失败（错误码）。
-/// 文案只渲染原生回传结果；宽度受限 + 单行省略，窄屏不溢出。
-class _LocaleChip extends StatelessWidget {
-  final String? label;
-  final String? errorCode;
-
-  const _LocaleChip({required this.label, this.errorCode});
-
-  String get _text {
-    if (label != null && label!.isNotEmpty) return '识别：$label';
-    if (errorCode != null) return '识别：不可用（$errorCode）';
-    return '识别：解析中…';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final maxWidth = MediaQuery.of(context).size.width * 0.55;
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.45),
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Text(
-            _text,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white, fontSize: 12),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 平台预览失败兜底占位：黑底 + 图标 + 失败原因，不允许白屏。
 class _PreviewPlaceholder extends StatelessWidget {
   final String message;
 
@@ -538,8 +466,7 @@ class _PromptSheet extends StatelessWidget {
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       child: Container(
-        // 底部提示词框底/边框不透明度 15%，文字保持原样不透明，保证可读。
-        color: Colors.black.withValues(alpha: 0.15),
+        color: Colors.black.withValues(alpha: 0.25),
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -654,7 +581,10 @@ class _ActionRow extends StatelessWidget {
                 label: '重来',
                 icon: Icons.refresh,
                 backgroundColor: AppColors.surface,
-                onTap: controller.reset,
+                onTap: () {
+                  ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                  controller.retakeRecording();
+                },
               ),
               if (showPrimary) ...[
                 const SizedBox(width: 12),
@@ -843,104 +773,27 @@ class _LevelMeter extends StatelessWidget {
   }
 }
 
-/// 提词过程中的快捷设置面板。
-class _QuickSettingsSheet extends StatefulWidget {
-  final AppSettings settings;
-  final ValueChanged<AppSettings> onChange;
+class _ControlLabel extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback? onTap;
 
-  const _QuickSettingsSheet({required this.settings, required this.onChange});
-
-  @override
-  State<_QuickSettingsSheet> createState() => _QuickSettingsSheetState();
-}
-
-class _QuickSettingsSheetState extends State<_QuickSettingsSheet> {
-  late AppSettings _draft = widget.settings;
-
-  void _update(AppSettings next) {
-    setState(() => _draft = next);
-    widget.onChange(next);
-  }
+  const _ControlLabel({required this.label, this.selected = false, this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              '显示设置',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 20),
-            Row(
-              children: [
-                const Text('提示词字号', style: TextStyle(fontSize: 14)),
-                Expanded(
-                  child: Slider(
-                    value: _draft.fontSize,
-                    min: 14,
-                    max: 26,
-                    divisions: 6,
-                    activeColor: AppColors.accent,
-                    label: _draft.fontSize.round().toString(),
-                    onChanged: (v) => _update(_draft.copyWith(fontSize: v)),
-                  ),
-                ),
-                SizedBox(
-                  width: 32,
-                  child: Text(
-                    _draft.fontSize.round().toString(),
-                    textAlign: TextAlign.right,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('前置镜头镜像', style: TextStyle(fontSize: 14)),
-              subtitle: const Text(
-                '自拍预览左右翻转，和镜子一致',
-                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-              ),
-              value: _draft.mirror,
-              activeTrackColor: AppColors.accent,
-              onChanged: (v) => _update(_draft.copyWith(mirror: v)),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('自动滚动', style: TextStyle(fontSize: 14)),
-              subtitle: const Text(
-                '朗读时文字自动跟随当前句',
-                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-              ),
-              value: _draft.autoScroll,
-              activeTrackColor: AppColors.accent,
-              onChanged: (v) => _update(_draft.copyWith(autoScroll: v)),
-            ),
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.accent,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(24),
-                  ),
-                ),
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('完成'),
-              ),
-            ),
-          ],
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Material(
+        color: selected ? AppColors.accent : const Color(0x73000000),
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Text(label, style: const TextStyle(color: Colors.white)),
+          ),
         ),
       ),
     );

@@ -173,7 +173,12 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     notifyListeners();
   }
 
+  bool _startingSpeech = false;
+
   Future<void> _startListening() async {
+    if (_startingSpeech || speech.isListening) return;
+    _startingSpeech = true;
+    if (!speech.isListening) model.beginSpeechSession();
     _wantListening = true;
     try {
       await speech.startListening(
@@ -194,6 +199,8 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
       }
       notifyListeners();
       rethrow;
+    } finally {
+      _startingSpeech = false;
     }
     notifyListeners();
   }
@@ -278,7 +285,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
       silentTooLong = false;
       _cancelSilentTimer();
     }
-    model.updateFromSpeech(words);
+    model.updateFromSpeech(words, cumulative: true);
     if (model.progress >= 0.999 && !_completed) _finish();
     notifyListeners();
   }
@@ -435,13 +442,38 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
   }
 
   /// 重来：清空进度、回到顶部并恢复监听。
+  Future<void> retakeRecording() async {
+    if (isStarting) return;
+    if (isRecording) {
+      try {
+        await cancelRecording();
+      } on NativeCaptureException {
+        return;
+      }
+    }
+    if (_disposed) return;
+    isRecording = false;
+    isStarting = false;
+    _recordTimer?.cancel();
+    _recordStartWatchdog?.cancel();
+    _recordStartAt = null;
+    recordedPath = null;
+    recordedDuration = null;
+    recordedSizeBytes = null;
+    albumSaved = false;
+    albumAssetId = null;
+    albumErrorCode = null;
+    albumErrorMessage = null;
+    await reset();
+  }
+
+  /// 清空朗读进度并回到顶部。
   Future<void> reset() async {
     _completed = false;
+    lastError = null;
     model.reset();
     scroll.jumpToTop();
-    micLevel = 0;
-    notifyListeners();
-    if (!isFallback) {
+    if (recordingActive && !speech.isListening && !isFallback) {
       try {
         await _startListening();
       } on NativeCaptureException catch (e) {

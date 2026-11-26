@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'package:flutter/rendering.dart';
 
 /// 提示词自动滚动控制器。
 ///
@@ -16,7 +17,9 @@ class PromptScrollController {
   bool _userDragging = false;
   DateTime? _resumeAt;
 
-  PromptScrollController({this.pauseDuration = const Duration(milliseconds: 2500)});
+  PromptScrollController({
+    this.pauseDuration = const Duration(milliseconds: 2500),
+  });
 
   /// 当前是否应暂停自动滚动。
   bool get autoScrollPaused {
@@ -37,26 +40,22 @@ class PromptScrollController {
     _resumeAt = DateTime.now().add(pauseDuration);
   }
 
-  /// 按当前索引对齐滚动位置。
-  ///
-  /// [index] 当前朗读索引（归一化字符），[lineHeight] 单行高度，
-  /// [viewportHeight] 视口高度；目标位置 = 索引 * 行高 - 视口 1/3。
-  void alignTo(
-    int index, {
-    required double lineHeight,
-    required double viewportHeight,
-  }) {
+  /// 按当前句的实际布局位置滚动。
+  void alignTo(RenderObject row) {
     if (autoScrollPaused) return;
     if (!scrollController.hasClients) return;
 
     final position = scrollController.position;
-    final target = index * lineHeight - viewportHeight / 3.0;
+    final viewport = RenderAbstractViewport.maybeOf(row);
+    if (viewport == null) return;
+    final rowTop = viewport.getOffsetToReveal(row, 0).offset;
+    final target = rowTop - position.viewportDimension / 3;
     final clamped = target.clamp(0.0, position.maxScrollExtent);
 
     if ((position.pixels - clamped).abs() < 1.0) return;
     scrollController.animateTo(
       clamped,
-      duration: const Duration(milliseconds: 300),
+      duration: const Duration(milliseconds: 500),
       curve: Curves.easeOut,
     );
   }

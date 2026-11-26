@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../alignment/text_normalizer.dart';
 import 'prompt_text_model.dart';
 
 /// 强调紫（UI 规格 #7C5CFF）。
@@ -7,11 +8,12 @@ const Color kAccentPurple = Color(0xFF7C5CFF);
 
 /// 提示词句列表：按句切割渲染三态。
 ///
-/// 三态（按句粒度，句内已读字符灰化由对齐引擎前缀保证）：
+/// 句子保留当前行标记，句内按已读字符前缀灰化。
 /// - 已读：白色 40% 透明度，不可回退（除重来）
 /// - 当前行：白色 + 左侧 3px 紫色竖条，整行高亮
 /// - 未读：白色 100%
 class PromptSentenceList extends StatelessWidget {
+  final GlobalKey? currentSentenceKey;
   final PromptTextModel model;
   final double fontSize;
   final Color unreadColor;
@@ -21,6 +23,7 @@ class PromptSentenceList extends StatelessWidget {
   const PromptSentenceList({
     super.key,
     required this.model,
+    this.currentSentenceKey,
     this.fontSize = 18,
     this.unreadColor = Colors.white,
     this.readColor = const Color(0x66FFFFFF), // rgba(255,255,255,0.4)
@@ -36,15 +39,20 @@ class PromptSentenceList extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         for (var i = 0; i < model.segments.length; i++)
-          _SentenceRow(
-            segment: model.segments[i],
-            state: model.stateOf(model.segments[i]),
-            fontSize: fontSize,
-            lineHeight: lineHeight,
-            unreadColor: unreadColor,
-            readColor: readColor,
-            currentColor: currentColor,
-          ),
+          if (model.segments[i].text.trim().isEmpty)
+            const SizedBox(height: 5)
+          else
+            _SentenceRow(
+              key: i == model.currentSegmentIndex ? currentSentenceKey : null,
+              segment: model.segments[i],
+              state: model.stateOf(model.segments[i]),
+              readCount: model.readPrefix - model.segments[i].normStart,
+              fontSize: fontSize,
+              lineHeight: lineHeight,
+              unreadColor: unreadColor,
+              readColor: readColor,
+              currentColor: currentColor,
+            ),
       ],
     );
   }
@@ -53,6 +61,7 @@ class PromptSentenceList extends StatelessWidget {
 class _SentenceRow extends StatelessWidget {
   final PromptSegment segment;
   final PromptCharState state;
+  final int readCount;
   final double fontSize;
   final double lineHeight;
   final Color unreadColor;
@@ -60,8 +69,10 @@ class _SentenceRow extends StatelessWidget {
   final Color currentColor;
 
   const _SentenceRow({
+    super.key,
     required this.segment,
     required this.state,
+    required this.readCount,
     required this.fontSize,
     required this.lineHeight,
     required this.unreadColor,
@@ -85,7 +96,7 @@ class _SentenceRow extends StatelessWidget {
     final isCurrent = state == PromptCharState.current;
     return Container(
       constraints: BoxConstraints(minHeight: lineHeight),
-      margin: const EdgeInsets.symmetric(vertical: 6),
+      margin: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
@@ -96,8 +107,8 @@ class _SentenceRow extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              segment.text,
+            child: Text.rich(
+              _textSpan(),
               textAlign: TextAlign.left,
               style: TextStyle(
                 color: _color,
@@ -109,6 +120,30 @@ class _SentenceRow extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+
+  TextSpan _textSpan() {
+    final text = segment.text.trimRight();
+    if (state != PromptCharState.current || readCount <= 0) {
+      return TextSpan(text: text);
+    }
+    var count = 0;
+    var boundary = 0;
+    for (final rune in text.runes) {
+      final character = String.fromCharCode(rune);
+      count += TextNormalizer.normalize(character).length;
+      if (count > readCount) break;
+      boundary += character.length;
+    }
+    return TextSpan(
+      children: [
+        TextSpan(
+          text: text.substring(0, boundary),
+          style: TextStyle(color: readColor),
+        ),
+        TextSpan(text: text.substring(boundary)),
+      ],
     );
   }
 }

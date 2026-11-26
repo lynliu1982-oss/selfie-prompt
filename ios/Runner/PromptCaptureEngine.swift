@@ -39,6 +39,10 @@ final class PromptCaptureEngine: NSObject {
 
     private let sessionQueue = DispatchQueue(label: "prompt.capture.session", qos: .userInitiated)
     private let outputQueue = DispatchQueue(label: "prompt.capture.output", qos: .userInitiated)
+    private var fastSpeechInput: ((AVAudioPCMBuffer) -> Void)?
+    private var finishFastSpeech: (() -> Void)?
+    private var fastSpeechTask: Task<Void, Never>?
+    private var fastSpeechGeneration = 0
     /// 语种匹配 / 识别器创建放到该串行后台队列，避免阻塞主线程。
     private let localeQueue = DispatchQueue(label: "prompt.capture.locale", qos: .userInitiated)
     private var cachedSupportedLocales: Set<Locale>?
@@ -73,8 +77,7 @@ final class PromptCaptureEngine: NSObject {
     private var recognitionFormatLogged = false
     private var firstPartialEmitted = false
     private var recognizing = false
-    // 电平表：同一路 tap buffer 算 RMS，轻微平滑后节流约 100ms 回推 audio_level，不另起采集。
-    private var levelSmooth: Double = 0
+    // 电平表从录像采集的 PCM 样本计算，每 50ms 更新一次。
     private var lastLevelEmitAt: Date = Date(timeIntervalSince1970: 0)
     /// 收尾流程：endAudio 后先等 final / 错误，超时兜底，再 cancel 清理。
     private var recognitionStopAt: Date?
@@ -535,15 +538,17 @@ final class PromptCaptureEngine: NSObject {
     }
 
     /// 取消录像并删除未落盘完成的文件。
-    func cancelRecord() {
+    func cancelRecord(completion: @escaping () -> Void) {
         sessionQueue.async {
             self.recording = false
+            self.writer?.cancelWriting()
             if let url = self.outputURL {
                 try? FileManager.default.removeItem(at: url)
             }
             self.cleanupWriter()
             DispatchQueue.main.async {
                 self.emit(["type": "recording", "status": "cancelled"])
+                completion()
             }
         }
     }
@@ -591,6 +596,10 @@ final class PromptCaptureEngine: NSObject {
 
     /// 后台队列启动识别（含会话配置、语种匹配、识别器创建），结果回主线程；只回调一次。
     func startRecognitionAsync(completion: @escaping (Result<[String: Any], CaptureEngineError>) -> Void) {
+        if #available(iOS 26.0, *) {
+            startFastRecognition(completion: completion)
+            return
+        }
         localeQueue.async {
             do {
                 let info = try self.startRecognition()
@@ -600,6 +609,131 @@ final class PromptCaptureEngine: NSObject {
             } catch {
                 DispatchQueue.main.async {
                     completion(.failure(CaptureEngineError(code: "unknown", message: error.localizedDescription)))
+                }
+            }
+        }
+    }
+
+    @available(iOS 26.0, *)
+    private func startFastRecognition(
+        completion: @escaping (Result<[String: Any], CaptureEngineError>) -> Void
+    ) {
+        stopRecognition()
+        let generation = fastSpeechGeneration
+        fastSpeechTask = Task { @MainActor in
+            var ready = false
+            var analyzer: SpeechAnalyzer?
+            do {
+                guard SpeechTranscriber.isAvailable else {
+                    throw CaptureEngineError(code: "fast_asr_unavailable", message: "这台设备不支持苹果快速语音识别")
+                }
+                let preferred = Locale.preferredLanguages.first ?? Locale.current.identifier
+                guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: preferred)) else {
+                    throw CaptureEngineError(code: "fast_asr_locale_unsupported", message: "苹果快速语音识别不支持当前语种：\(preferred)")
+                }
+                let transcriber = SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
+                if let installation = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+                    self.emitDiag("fast_asr_model_downloading", ["locale": locale.identifier])
+                    try await installation.downloadAndInstall()
+                }
+                try Task.checkCancellation()
+                guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
+                    throw CaptureEngineError(code: "fast_asr_format_unavailable", message: "苹果快速语音识别音频格式不可用")
+                }
+
+                let activeAnalyzer = SpeechAnalyzer(modules: [transcriber])
+                analyzer = activeAnalyzer
+                try await activeAnalyzer.prepareToAnalyze(in: format)
+                try Task.checkCancellation()
+                let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()
+                try await activeAnalyzer.start(inputSequence: stream)
+                try Task.checkCancellation()
+                try await withCheckedThrowingContinuation { (started: CheckedContinuation<Void, Error>) in
+                    self.sessionQueue.async {
+                        do {
+                            try self.configureSession()
+                            try self.activateAudioSession()
+                            if let session = self.session, !session.isRunning { session.startRunning() }
+                            started.resume()
+                        } catch {
+                            started.resume(throwing: error)
+                        }
+                    }
+                }
+                try Task.checkCancellation()
+
+                var converter: AVAudioConverter?
+                self.outputQueue.sync {
+                    self.fastSpeechInput = { pcm in
+                        if pcm.format == format {
+                            input.yield(AnalyzerInput(buffer: pcm))
+                            return
+                        }
+                        if converter?.inputFormat != pcm.format {
+                            converter = AVAudioConverter(from: pcm.format, to: format)
+                        }
+                        let capacity = AVAudioFrameCount(ceil(Double(pcm.frameLength) * format.sampleRate / pcm.format.sampleRate)) + 16
+                        guard let converted = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity),
+                              let converter else { return }
+                        var supplied = false
+                        var failure: NSError?
+                        let status = converter.convert(to: converted, error: &failure) { _, state in
+                            state.pointee = supplied ? .noDataNow : .haveData
+                            if supplied { return nil }
+                            supplied = true
+                            return pcm
+                        }
+                        if status != .error && converted.frameLength > 0 {
+                            input.yield(AnalyzerInput(buffer: converted))
+                        }
+                    }
+                }
+                self.finishFastSpeech = {
+                    input.finish()
+                    Task {
+                        do {
+                            try await activeAnalyzer.finalizeAndFinishThroughEndOfInput()
+                        } catch {
+                            await activeAnalyzer.cancelAndFinishNow()
+                        }
+                    }
+                }
+                ready = true
+                let info: [String: Any] = [
+                    "locale": locale.identifier, "onDevice": true,
+                    "displayName": locale.localizedString(forIdentifier: locale.identifier) ?? locale.identifier,
+                ]
+                self.emitDiag("recognition_ready", ["locale": locale.identifier, "engine": "SpeechTranscriber", "preset": "progressiveTranscription"])
+                completion(.success(info))
+
+                var committed = ""
+                var reportedFirst = false
+                for try await result in transcriber.results {
+                    guard generation == self.fastSpeechGeneration else { continue }
+                    let text = String(result.text.characters)
+                    if !reportedFirst && !text.isEmpty {
+                        reportedFirst = true
+                        self.emitDiag("recognition_first_partial", ["engine": "SpeechTranscriber"])
+                    }
+                    self.emit(["type": "recognition", "text": committed + text, "isFinal": false])
+                    if result.isFinal { committed += text + " " }
+                }
+                if generation == self.fastSpeechGeneration {
+                    self.stopRecognition()
+                    self.emit(["type": "recognition", "text": "", "isFinal": true])
+                }
+            } catch {
+                if let analyzer { await analyzer.cancelAndFinishNow() }
+                let ns = error as NSError
+                let failure = error as? CaptureEngineError ?? CaptureEngineError(
+                    code: "fast_asr_failed", message: ns.localizedDescription,
+                    details: ["domain": ns.domain, "code": ns.code]
+                )
+                if !ready {
+                    completion(.failure(failure))
+                } else if generation == self.fastSpeechGeneration {
+                    self.stopRecognition()
+                    self.emitError(code: failure.code, message: failure.message)
                 }
             }
         }
@@ -725,6 +859,13 @@ final class PromptCaptureEngine: NSObject {
                 self.recognitionLastErrorDomain = error.domain
                 self.recognitionLastErrorCode = error.code
                 self.recognitionLastErrorDesc = error.localizedDescription
+                if error.domain == "kAFAssistantErrorDomain" && error.code == 1110 ||
+                    error.localizedDescription == "No speech detected" {
+                    self.emitDiag("recognition_end", ["reason": "silence"])
+                    self.emit(["type": "recognition", "text": "", "isFinal": true])
+                    self.finishRecognitionIfStopping()
+                    return
+                }
                 self.emitDiag("recognition_failed", [
                     "code": "recognition_failed",
                     "message": error.localizedDescription,
@@ -790,6 +931,18 @@ final class PromptCaptureEngine: NSObject {
     }
 
     func stopRecognition() {
+        if #available(iOS 26.0, *) {
+            fastSpeechGeneration += 1
+            outputQueue.sync { fastSpeechInput = nil }
+            if let finish = finishFastSpeech {
+                finish()
+            } else {
+                fastSpeechTask?.cancel()
+            }
+            finishFastSpeech = nil
+            fastSpeechTask = nil
+            return
+        }
         recognitionRenewalTimer?.invalidate()
         recognitionRenewalTimer = nil
         if recognizing {
@@ -822,8 +975,6 @@ final class PromptCaptureEngine: NSObject {
         recognitionTask = nil
         recognitionRequest = nil
         recognizing = false
-        levelSmooth = 0
-        emit(["type": "audio_level", "level": 0])
 
         recognitionEngine.inputNode.removeTap(onBus: 0)
         if recognitionEngineStarted {
@@ -987,6 +1138,10 @@ extension PromptCaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate,
         if output as? AVCaptureVideoDataOutput != nil {
             handleVideoSample(sampleBuffer)
         } else {
+            if let input = fastSpeechInput, let pcm = makePCMBuffer(from: sampleBuffer) {
+                input(pcm)
+            }
+            pushLevel(from: sampleBuffer)
             handleAudioSample(sampleBuffer)
         }
     }
@@ -1085,45 +1240,52 @@ extension PromptCaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate,
         guard pcmBuffer.frameLength > 0 else { return }
         request.append(pcmBuffer)
         recognitionBufferCount += 1
-        pushLevel(from: pcmBuffer)
     }
 
-    /// 从同一路 tap buffer 算 RMS 电平（0~1），轻微平滑后节流约 100ms 回推 audio_level；
-    /// 不新建引擎、不走第二路采集。非 Float32 格式或无数据时静默跳过电平，不影响识别 append。
-    private func pushLevel(from pcmBuffer: AVAudioPCMBuffer) {
-        guard pcmBuffer.format.commonFormat == .pcmFormatFloat32,
-              let channelData = pcmBuffer.floatChannelData else { return }
-        let frameCount = Int(pcmBuffer.frameLength)
-        let channelCount = Int(pcmBuffer.format.channelCount)
-        guard frameCount > 0, channelCount > 0 else { return }
+    private func pushLevel(from sampleBuffer: CMSampleBuffer) {
+        let now = Date()
+        guard now.timeIntervalSince(lastLevelEmitAt) >= 0.05 else { return }
+        lastLevelEmitAt = now
 
-        var sumSquares: Double = 0
-        var sampleCount = 0
-        for ch in 0..<channelCount {
-            let samples = channelData[ch]
-            for i in 0..<frameCount {
-                let s = Double(samples[i])
-                sumSquares += s * s
-                sampleCount += 1
+        guard let pcm = makePCMBuffer(from: sampleBuffer) else { return }
+        let frames = Int(pcm.frameLength)
+        let channels = Int(pcm.format.channelCount)
+        let stride = pcm.stride
+        var peak = 0.0
+        for channel in 0..<channels {
+            for frame in 0..<frames {
+                let index = frame * stride
+                let sample: Double
+                if let data = pcm.int16ChannelData {
+                    sample = Double(data[channel][index]) / 32768
+                } else if let data = pcm.int32ChannelData {
+                    sample = Double(data[channel][index]) / 2147483648
+                } else if let data = pcm.floatChannelData {
+                    sample = Double(data[channel][index])
+                } else {
+                    return
+                }
+                peak = max(peak, abs(sample))
             }
         }
-        guard sampleCount > 0 else { return }
-        let rms = sqrt(sumSquares / Double(sampleCount))
-        // dBFS 归一化：-50dB 当作静音（0），-12dB 当作大声（1）；正常说话落在中段。
-        let db = 20.0 * log10(max(rms, 1e-7))
-        let raw = min(1.0, max(0.0, (db + 50.0) / 38.0))
-        // 非对称平滑：上冲快（0.8）、回落慢（0.3），既不拖峰值也不让条乱跳。
-        if raw > levelSmooth {
-            levelSmooth = 0.2 * levelSmooth + 0.8 * raw
-        } else {
-            levelSmooth = 0.7 * levelSmooth + 0.3 * raw
-        }
-        levelSmooth = min(1.0, max(0.0, levelSmooth))
+        let db = 20 * log10(max(peak, 1e-7))
+        let level = min(1.0, max(0.0, (db + 42.0) / 30.0))
+        emit(["type": "audio_level", "level": level])
+    }
 
-        let now = Date()
-        guard now.timeIntervalSince(lastLevelEmitAt) >= 0.1 else { return }
-        lastLevelEmitAt = now
-        emit(["type": "audio_level", "level": levelSmooth])
+    private func makePCMBuffer(from sampleBuffer: CMSampleBuffer) -> AVAudioPCMBuffer? {
+        let frames = CMSampleBufferGetNumSamples(sampleBuffer)
+        guard frames > 0,
+              let description = CMSampleBufferGetFormatDescription(sampleBuffer) else { return nil }
+        let format = AVAudioFormat(cmAudioFormatDescription: description)
+        guard let pcm = AVAudioPCMBuffer(
+            pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)
+        ) else { return nil }
+        pcm.frameLength = AVAudioFrameCount(frames)
+        let status = CMSampleBufferCopyPCMDataIntoAudioBufferList(
+            sampleBuffer, at: 0, frameCount: Int32(frames), into: pcm.mutableAudioBufferList
+        )
+        return status == noErr ? pcm : nil
     }
 
     func speechRecognizer(_ speechRecognizer: SFSpeechRecognizer, availabilityDidChange available: Bool) {
@@ -1195,9 +1357,19 @@ final class PromptCaptureBridge: NSObject {
                 }
             }
 
+        case "setPreviewMirror":
+            if let mirror = (call.arguments as? [String: Any])?["mirror"] as? Bool,
+               let connection = engine.previewLayerForPreview?.connection,
+               connection.isVideoMirroringSupported {
+                connection.automaticallyAdjustsVideoMirroring = false
+                connection.isVideoMirrored = mirror
+            }
+            result(nil)
+
         case "cancelRecord":
-            engine.cancelRecord()
-            result(["cancelled": true])
+            engine.cancelRecord {
+                result(["cancelled": true])
+            }
 
         case "getDocumentsDir":
             let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]

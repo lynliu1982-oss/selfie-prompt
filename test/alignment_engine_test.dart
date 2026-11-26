@@ -4,6 +4,50 @@ import 'package:selfie_prompt_demo/alignment/alignment_engine.dart';
 /// 对齐引擎单测（纯本地字符对齐，不依赖 camera / speech_to_text 插件）。
 /// 覆盖：全对、错字、跳词、重复、多段落，外加重置回退与空识别。
 void main() {
+  test('cumulative follow resumes after skipping a full sentence', () {
+    final engine = AlignmentEngine('先简单做个自我介绍。中间这句话可以完全跳过去。接下来讲拍摄的技巧。');
+    expect(engine.updateCumulative('先简单做个自我介绍').readPrefix, 9);
+    expect(engine.updateCumulative('先简单做个自我介绍接下来').readPrefix, 9);
+    expect(engine.updateCumulative('先简单做个自我介绍接下来讲拍').readPrefix, 26);
+  });
+
+  test('cumulative follow recovers from an off-script phrase in a long sentence', () {
+    final engine = AlignmentEngine('大家好今天我们一起聊聊最近拍摄视频的几个小技巧');
+    expect(engine.updateCumulative('大家好').readPrefix, 3);
+    expect(engine.updateCumulative('大家好刚才说错了').readPrefix, 3);
+    expect(engine.updateCumulative('大家好刚才说错了今天我们').readPrefix, 7);
+  });
+
+  test('cumulative follow crosses a misread sentence ending', () {
+    final engine = AlignmentEngine('大家好。欢迎来到我的频道。');
+    expect(engine.updateCumulative('大家坏').readPrefix, 2);
+    expect(engine.updateCumulative('大家坏欢迎来到').readPrefix, 7);
+  });
+
+  test('cumulative results advance in the next sentence without waiting', () {
+    final engine = AlignmentEngine('大家好。欢迎来到我的自拍介绍。');
+    expect(engine.updateCumulative('大家好').readPrefix, 3);
+    expect(engine.updateCumulative('大家好欢').readPrefix, 4);
+    expect(engine.updateCumulative('大家好欢迎来').readPrefix, 6);
+    engine.beginSpeechSession();
+    expect(engine.updateCumulative('到').readPrefix, 7);
+  });
+
+  test('cumulative results recover promptly after a misrecognized word', () {
+    final engine = AlignmentEngine('大家好欢迎来到我的自拍介绍');
+    expect(engine.updateCumulative('大家').readPrefix, 2);
+    expect(engine.updateCumulative('大家号欢迎').readPrefix, 5);
+    expect(engine.updateCumulative('大家号欢迎来').readPrefix, 6);
+  });
+
+  test('short cumulative partials advance one character at a time', () {
+    final engine = AlignmentEngine('大家好欢迎来到我的自拍介绍');
+    expect(engine.update('大').readPrefix, 1);
+    expect(engine.update('大家').readPrefix, 2);
+    expect(engine.update('大家好').readPrefix, 3);
+    expect(engine.update('大家').readPrefix, 3);
+  });
+
   // 1. 全对：识别与目标完全一致，已读前缀应覆盖整段。
   test('perfect match reaches end', () {
     final engine = AlignmentEngine('今天天气真好');

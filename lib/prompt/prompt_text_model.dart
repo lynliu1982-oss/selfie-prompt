@@ -55,8 +55,12 @@ class PromptTextModel extends ChangeNotifier {
       targetCount == 0 ? 0 : readPrefix / targetCount;
 
   /// 用最新识别文本驱动对齐。
-  void updateFromSpeech(String recognized) {
-    final result = _engine.update(recognized);
+  void beginSpeechSession() => _engine.beginSpeechSession();
+
+  void updateFromSpeech(String recognized, {bool cumulative = false}) {
+    final result = cumulative
+        ? _engine.updateCumulative(recognized)
+        : _engine.update(recognized);
     readPrefix = result.readPrefix;
     currentIndex = result.currentIndex;
     notifyListeners();
