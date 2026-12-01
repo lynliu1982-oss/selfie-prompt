@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
 jobs:
   build:
-    uses: lynliu1982-oss/ios-build/.github/workflows/build-ios.yml@main
+    uses: lynliu1982-oss/ios-build-public/.github/workflows/build-ios.yml@main
     with:
       bundle-id: com.lennywang1331.selfieprompt
       team-id: Z7Q6D9UZ85
