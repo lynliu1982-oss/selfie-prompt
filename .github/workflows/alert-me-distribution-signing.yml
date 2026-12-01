@@ -40,7 +40,7 @@ jobs:
           security find-identity -v -p codesigning "$chain" | grep -F "$identity" >/dev/null
 
           mkdir "$work/Payload"
-          cat alert-me-transfer/unsigned/part-* > "$work/AlertMe-app.zip"
+          cat alert-me-transfer/unsigned/part-* | base64 -D > "$work/AlertMe-app.zip"
           ditto -x -k "$work/AlertMe-app.zip" "$work/Payload"
           app="$work/Payload/App.app"
           bundle=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
