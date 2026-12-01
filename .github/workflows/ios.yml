@@ -1,0 +1,11 @@
+name: iOS build
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    uses: lynliu1982-oss/ios-build/.github/workflows/build-ios.yml@main
+    with:
+      bundle-id: com.lennywang1331.selfieprompt
+      team-id: Z7Q6D9UZ85
+      provisioning-profile-name: 'Selfie Prompt Distribution'
+    secrets: inherit
