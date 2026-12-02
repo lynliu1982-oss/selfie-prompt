@@ -14,7 +14,10 @@ final class PromptPipManager: NSObject {
     private var methodChannel: FlutterMethodChannel?
     private var displayLayer: AVSampleBufferDisplayLayer?
     private var pipController: AVPictureInPictureController?
-    private var displayLink: CADisplayLink?
+    private var frameTimer: Timer?
+    /// 音频会话是不是本轮 PiP 激活的：只有我们激活的才可以在 teardown 时反激活，
+    /// 采集（录像 / 录音 / 识别）共用的会话绝不能在这里停掉。
+    private var didActivateAudioSession = false
     private var formatDescription: CMVideoFormatDescription?
     private var frameIndex: Int64 = 0
     private var scrollOffset: CGFloat = 0
@@ -86,9 +89,16 @@ final class PromptPipManager: NSObject {
         if isActive { stopPip() }
 
         // 音频会话保活：切到后台后仍能继续出帧。
+        // 但音频会话是采集（录像 / 录音 / 识别）共用的：正在用麦克风时
+        // （playAndRecord）绝不改类别，否则会打断录音；闲置时才切到
+        // playback 保活，让切到后台后小窗继续滚动。
         let audioSession = AVAudioSession.sharedInstance()
-        try? audioSession.setCategory(.playback, mode: .default, options: [.mixWithOthers])
-        try? audioSession.setActive(true)
+        didActivateAudioSession = false
+        if audioSession.category != .playAndRecord {
+            try? audioSession.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            try? audioSession.setActive(true)
+            didActivateAudioSession = true
+        }
 
         self.fontSize = fontSize
         self.speed = speed
@@ -107,10 +117,11 @@ final class PromptPipManager: NSObject {
         controller.delegate = self
         self.pipController = controller
 
-        let link = CADisplayLink(target: self, selector: #selector(renderFrame))
-        link.preferredFramesPerSecond = 30
-        link.add(to: .main, forMode: .common)
-        self.displayLink = link
+        // CADisplayLink 切到后台就停，小窗里的字会冻住；改用 Timer，
+        // 有 audio 后台模式时切到后台也能继续出帧、继续滚动。
+        let timer = Timer(timeInterval: 1.0 / 30.0, target: self, selector: #selector(renderFrame), userInfo: nil, repeats: true)
+        RunLoop.main.add(timer, forMode: .common)
+        self.frameTimer = timer
 
         // 切走 App 时自动进画中画（兜底：即使点按瞬间没能立即启动，
         // 滑到抖音 / 视频号时小窗也会自动弹出来，不用再按 Home 键）。
@@ -142,13 +153,19 @@ final class PromptPipManager: NSObject {
     }
 
     private func teardown() {
-        displayLink?.invalidate()
-        displayLink = nil
+        frameTimer?.invalidate()
+        frameTimer = nil
         displayLayer?.flush()
         displayLayer = nil
         pipController = nil
         frameIndex = 0
-        try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+        // 只反激活自己激活的那一次。无条件 setActive(false) 会把采集共用的
+        // 音频会话整个停掉，录像 / 录音 / 识别的麦克风就没声了
+        // （点第二次悬浮没声就是这个原因）；类别已被采集改走时也不碰。
+        if didActivateAudioSession, AVAudioSession.sharedInstance().category == .playback {
+            try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+        }
+        didActivateAudioSession = false
     }
 
     private func maxOffset() -> CGFloat {
