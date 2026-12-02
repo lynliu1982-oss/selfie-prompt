@@ -2,7 +2,7 @@ name: Sign Alert Me TestFlight update
 on:
   push:
     branches: [codex/alert-me-release]
-    paths: ['alert-me-release/input/**', '.github/workflows/alert-me-release.yml']
+    paths: ['alert-me-release/input/calendar-46868726115.b64']
 permissions:
   contents: write
 jobs:
@@ -46,13 +46,21 @@ jobs:
           assert not p.get('ProvisionedDevices') and not p.get('ProvisionsAllDevices')
           assert any(hashlib.sha1(c).hexdigest().upper()==sys.argv[2].upper() for c in p['DeveloperCertificates'])
           PY
+          mkdir "$work/compiled"
+          base64 -D -i alert-me-release/input/calendar-46868726115.b64 -o "$work/compiled.zip"
+          ditto -x -k "$work/compiled.zip" "$work/compiled"
+          target="$work/compiled/App.app"
+          [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$target/Info.plist") == com.lennywang1331.elertme ]]
+          [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$target/Info.plist") == 46868726115 ]]
+          grep -Fq '开启日历同步' "$target/public/index.html"
+          grep -Fq 'NO_WRITABLE_CALENDAR' "$target/public/index.html"
+          cp "$app/embedded.mobileprovision" "$target/embedded.mobileprovision"
+          rm -rf "$work/Payload/App.app"
+          mv "$target" "$work/Payload/App.app"
+          for framework in "$app"/Frameworks/*.framework; do
+            codesign --force --sign "$identity" --keychain "$kc" "$framework"
+          done
           [[ -f "$app/public/index.html" ]]
-          python3 - "$app/public/index.html" <<'PY'
-          import pathlib,sys
-          html=pathlib.Path('alert-me-release/input/index.html').read_text()
-          assert '</head>' in html
-          pathlib.Path(sys.argv[1]).write_text(html.replace('</head>', '<script src="./notifications.js"></script>\n</head>'))
-          PY
           /usr/libexec/PlistBuddy -c "Set CFBundleVersion $GITHUB_RUN_ID" "$app/Info.plist"
           /usr/libexec/PlistBuddy -c "Set AlterMeDisplayVersion $(TZ=Asia/Shanghai date '+v%Y%m%d-%H%M')" "$app/Info.plist"
           codesign --force --sign "$identity" --keychain "$kc" --entitlements "$work/entitlements.plist" "$app"
