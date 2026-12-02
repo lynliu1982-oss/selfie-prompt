@@ -270,9 +270,12 @@ extension PromptPipManager: AVPictureInPictureSampleBufferPlaybackDelegate {
         false
     }
 
-    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, skipByInterval skipInterval: CMTime, completion completionHandler: @escaping () -> Void) {
+    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, skipByInterval skipInterval: CMTime) async {
         scrollOffset = max(0, min(maxOffset(), scrollOffset + CGFloat(skipInterval.seconds) * speed))
-        completionHandler()
+    }
+
+    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, didTransitionToRenderSize newRenderSize: CMVideoDimensions) {
+        // 渲染分辨率固定 640x360，不随画中画窗口大小调整。
     }
 }
 
