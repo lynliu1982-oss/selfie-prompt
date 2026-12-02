@@ -67,6 +67,32 @@ class RecordedVideo {
   }
 }
 
+/// 一次纯音频录制落盘结果（.m4a，不进相册）。
+class RecordedAudio {
+  /// 应用 Documents 目录下的 m4a 绝对路径。
+  final String path;
+
+  /// 录音时长（秒）。
+  final double duration;
+
+  /// 文件大小（字节）；原生未回传时为 null。
+  final int? fileSizeBytes;
+
+  const RecordedAudio({
+    required this.path,
+    required this.duration,
+    this.fileSizeBytes,
+  });
+
+  factory RecordedAudio.fromMap(Map<dynamic, dynamic> map) {
+    return RecordedAudio(
+      path: (map['path'] as String? ?? '').trim(),
+      duration: (map['duration'] as num? ?? 0).toDouble(),
+      fileSizeBytes: (map['fileSizeBytes'] as num?)?.toInt(),
+    );
+  }
+}
+
 /// 识别语种与引擎类型信息（只由原生解析后回传，Dart 不自行猜测语种）。
 class RecognitionLocale {
   /// BCP-47 标识符，如 `zh-CN`、`en-US`。
@@ -195,6 +221,22 @@ class NativeCaptureService {
     return RecordedVideo.fromMap(raw);
   }
 
+  /// 开始纯音频录制（只录麦克风，落盘 .m4a）。
+  Future<void> startAudioRecord() => _invokeVoid('startAudioRecord');
+
+  /// 停止纯音频录制，返回保存路径、时长与文件大小。
+  Future<RecordedAudio> stopAudioRecord() async {
+    final raw = await _invokeMap('stopAudioRecord');
+    return RecordedAudio.fromMap(raw);
+  }
+
+  /// 前后镜头切换，返回切换后的镜头（"front" / "back"）。
+  /// [mirror] 为前置时的镜像偏好；后置不做镜像。
+  Future<String> switchCamera({required bool mirror}) async {
+    final raw = await _invokeMap('switchCamera', {'mirror': mirror});
+    return (raw['position'] as String? ?? 'front').trim();
+  }
+
   /// 取消录像并删除未完成的文件。
   Future<void> cancelRecord() => _invokeVoid('cancelRecord');
 
@@ -224,8 +266,9 @@ class NativeCaptureService {
     await _invokeRaw(method, arguments);
   }
 
-  Future<Map<dynamic, dynamic>> _invokeMap(String method) async {
-    final result = await _invokeRaw(method);
+  Future<Map<dynamic, dynamic>> _invokeMap(String method,
+      [Object? arguments]) async {
+    final result = await _invokeRaw(method, arguments);
     if (result is Map) return result;
     return <dynamic, dynamic>{};
   }

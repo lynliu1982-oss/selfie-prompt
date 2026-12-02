@@ -33,6 +33,8 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
   DateTime? _lastSpeechAt;
   Timer? _watchdog;
   Timer? _recordTimer;
+  Timer? _audioTimer;
+  Timer? _audioStartWatchdog;
   Timer? _silentTimer;
   StreamSubscription<CaptureEvent>? _captureSub;
   bool _completed = false;
@@ -59,6 +61,29 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
   String? albumErrorCode;
   String? albumErrorMessage;
   DateTime? _recordStartAt;
+
+  /// 当前是否正在录音（原生已真正开录，纯音频 .m4a）。
+  bool isAudioRecording = false;
+
+  /// 点击录音后、原生确认开录前的启动中态。
+  bool isAudioStarting = false;
+
+  /// 界面是否处于「启动中或已在录音」。
+  bool get audioActive => isAudioStarting || isAudioRecording;
+
+  /// 最近一次落盘音频的路径与时长（秒）。
+  String? recordedAudioPath;
+  double? recordedAudioDuration;
+  int? recordedAudioSizeBytes;
+  DateTime? _audioStartAt;
+
+  /// 录音已进行时长（秒）。
+  Duration get audioRecordElapsed => _audioStartAt == null
+      ? Duration.zero
+      : DateTime.now().difference(_audioStartAt!);
+
+  /// 当前是否为后置镜头。
+  bool isRearCamera = false;
 
   /// 最近一次失败的错误（含 code / message / details），供界面弹提示。
   NativeCaptureException? lastError;
@@ -418,6 +443,111 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     }
   }
 
+  /// 开始录音（只录麦克风，落盘 .m4a；录音时界面切全屏提示词）。
+  /// 按下瞬间先进入启动中态，不等原生回调；5 秒内没起录报可见错误。
+  Future<void> startAudioRecording() async {
+    lastError = null;
+    recordedAudioPath = null;
+    recordedAudioDuration = null;
+    recordedAudioSizeBytes = null;
+    isAudioStarting = true;
+    isAudioRecording = false;
+    notifyListeners();
+
+    _audioStartWatchdog?.cancel();
+    _audioStartWatchdog = Timer(const Duration(seconds: 5), () {
+      if (_disposed || isAudioRecording) return;
+      isAudioStarting = false;
+      lastError = NativeCaptureException(
+        'audio_record_start_timeout',
+        '5 秒内未启动录音，请检查麦克风权限后重试',
+      );
+      DiagLog.instance.log('audio_record_start_failed', {'code': 'audio_record_start_timeout'});
+      notifyListeners();
+    });
+
+    try {
+      await capture.startAudioRecord();
+      if (_disposed) return;
+      _audioStartWatchdog?.cancel();
+      isAudioStarting = false;
+      isAudioRecording = true;
+      _audioStartAt = DateTime.now();
+      _audioTimer?.cancel();
+      _audioTimer = Timer.periodic(const Duration(milliseconds: 100), (_) {
+        notifyListeners();
+      });
+      DiagLog.instance.log('audio_record_start');
+      unawaited(ensureListeningForRecording());
+      notifyListeners();
+    } catch (e) {
+      _audioStartWatchdog?.cancel();
+      isAudioStarting = false;
+      isAudioRecording = false;
+      _audioStartAt = null;
+      final err = _wrapCaptureError(e);
+      lastError = err;
+      DiagLog.instance.log('audio_record_start_failed', {'code': err.code});
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  /// 停止录音，返回落盘结果；失败抛出 [NativeCaptureException]。
+  Future<RecordedAudio?> stopAudioRecording() async {
+    if (!audioActive) return null;
+    _audioStartWatchdog?.cancel();
+    if (!isAudioRecording) {
+      // 启动中就被点停：复位态，不向原生发停止。
+      isAudioStarting = false;
+      notifyListeners();
+      return null;
+    }
+    try {
+      final audio = await capture.stopAudioRecord();
+      isAudioRecording = false;
+      _audioTimer?.cancel();
+      _audioStartAt = null;
+      recordedAudioPath = audio.path;
+      recordedAudioDuration = audio.duration;
+      recordedAudioSizeBytes = audio.fileSizeBytes;
+      DiagLog.instance.log('audio_record_stop', {
+        'fileName': audio.path.split('/').last,
+        'duration': audio.duration.toStringAsFixed(2),
+        'sizeBytes': audio.fileSizeBytes,
+      });
+      notifyListeners();
+      return audio;
+    } catch (e) {
+      final err = _wrapCaptureError(e);
+      lastError = err;
+      DiagLog.instance.log('audio_record_stop_failed', {'code': err.code});
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  /// 前后镜头切换（录制中不可切）。
+  Future<void> switchCamera({required bool mirror}) async {
+    if (recordingActive || audioActive) {
+      lastError = NativeCaptureException('switch_busy', '录制中不能切换镜头，请先停止');
+      notifyListeners();
+      return;
+    }
+    try {
+      final position = await capture.switchCamera(mirror: mirror);
+      isRearCamera = position == 'back';
+      DiagLog.instance.log('camera_switched', {'position': position});
+      notifyListeners();
+    } catch (e) {
+      final err = _wrapCaptureError(e);
+      lastError = err;
+      DiagLog.instance.log('camera_switch_failed', {'code': err.code});
+      notifyListeners();
+      rethrow;
+    }
+  }
+
   /// 取消录像并删除未完成文件。
   Future<void> cancelRecording() async {
     try {
@@ -443,8 +573,8 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
 
   /// 重来：清空进度、回到顶部并恢复监听。
   Future<void> retakeRecording() async {
-    if (isStarting) return;
-    if (isRecording) {
+    if (isStarting || isAudioStarting) return;
+    if (isRecording || isAudioRecording) {
       try {
         await cancelRecording();
       } on NativeCaptureException {
@@ -454,9 +584,14 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     if (_disposed) return;
     isRecording = false;
     isStarting = false;
+    isAudioRecording = false;
+    isAudioStarting = false;
     _recordTimer?.cancel();
     _recordStartWatchdog?.cancel();
     _recordStartAt = null;
+    _audioTimer?.cancel();
+    _audioStartWatchdog?.cancel();
+    _audioStartAt = null;
     recordedPath = null;
     recordedDuration = null;
     recordedSizeBytes = null;
@@ -464,6 +599,9 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     albumAssetId = null;
     albumErrorCode = null;
     albumErrorMessage = null;
+    recordedAudioPath = null;
+    recordedAudioDuration = null;
+    recordedAudioSizeBytes = null;
     await reset();
   }
 
@@ -499,12 +637,30 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
             recordedPath = path;
             recordedDuration = duration;
           }
+        } else if (status == 'audio_stopped') {
+          isAudioRecording = false;
+          isAudioStarting = false;
+          _audioTimer?.cancel();
+          _audioStartWatchdog?.cancel();
+          _audioStartAt = null;
+          if (path != null && path.isNotEmpty) {
+            recordedAudioPath = path;
+            recordedAudioDuration = duration;
+          }
+        } else if (status == 'audio_recording') {
+          isAudioRecording = true;
+          isAudioStarting = false;
         } else if (status == 'cancelled') {
           isRecording = false;
           isStarting = false;
+          isAudioRecording = false;
+          isAudioStarting = false;
           _recordTimer?.cancel();
           _recordStartWatchdog?.cancel();
           _recordStartAt = null;
+          _audioTimer?.cancel();
+          _audioStartWatchdog?.cancel();
+          _audioStartAt = null;
         }
         notifyListeners();
       case RecognitionInfoEvent(:final locale):
@@ -548,6 +704,8 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     _watchdog?.cancel();
     _recordTimer?.cancel();
     _recordStartWatchdog?.cancel();
+    _audioTimer?.cancel();
+    _audioStartWatchdog?.cancel();
     _cancelSilentTimer();
     _captureSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);

@@ -12,6 +12,10 @@
 	<string>用于将朗读语音转为文字并对齐提示词进度</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>用于把录制好的自拍提词视频保存到相册</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>

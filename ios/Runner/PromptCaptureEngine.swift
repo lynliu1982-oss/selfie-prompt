@@ -60,6 +60,8 @@ final class PromptCaptureEngine: NSObject {
     private var audioWriterInput: AVAssetWriterInput?
     private var writerStarted = false
     private var recording = false
+    /// 纯音频录制进行中（与录像互斥）。
+    private var audioRecording = false
     private var recordStartDate: Date?
     private var outputURL: URL?
 
@@ -277,6 +279,47 @@ final class PromptCaptureEngine: NSObject {
         }
     }
 
+    /// 前后镜头切换：只允许未录制时切换；返回切换后的镜头（"front" / "back"）。
+    /// 后置不做镜像；前置按传入的 mirror 恢复镜像。
+    func switchCamera(mirror: Bool) throws -> String {
+        return try sessionQueue.sync {
+            try configureSession()
+            guard let session = session, !recording, !audioRecording else {
+                throw CaptureEngineError(code: "switch_busy", message: "录制中不能切换镜头，请先停止")
+            }
+            guard let currentInput = videoInput else {
+                throw CaptureEngineError(code: "device_unavailable", message: "当前摄像头输入不存在")
+            }
+            let currentPosition = currentInput.device.position
+            let targetPosition: AVCaptureDevice.Position = currentPosition == .front ? .back : .front
+            guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: targetPosition) else {
+                throw CaptureEngineError(code: "device_unavailable", message: targetPosition == .back ? "未检测到后置摄像头" : "未检测到前置摄像头")
+            }
+            let newInput: AVCaptureDeviceInput
+            do {
+                newInput = try AVCaptureDeviceInput(device: device)
+            } catch {
+                throw CaptureEngineError(code: "device_unavailable", message: "摄像头输入创建失败：\(error.localizedDescription)")
+            }
+            session.beginConfiguration()
+            session.removeInput(currentInput)
+            if session.canAddInput(newInput) {
+                session.addInput(newInput)
+            } else {
+                session.addInput(currentInput)
+                session.commitConfiguration()
+                throw CaptureEngineError(code: "capture_session_failed", message: "无法切换到\(targetPosition == .back ? "后置" : "前置")摄像头")
+            }
+            session.commitConfiguration()
+            self.videoInput = newInput
+            if let connection = previewLayer?.connection {
+                connection.automaticallyAdjustsVideoMirroring = false
+                connection.isVideoMirrored = targetPosition == .front ? mirror : false
+            }
+            return targetPosition == .back ? "back" : "front"
+        }
+    }
+
     // MARK: - 录像
 
     private func currentDeviceOrientation() -> UIDeviceOrientation {
@@ -328,15 +371,18 @@ final class PromptCaptureEngine: NSObject {
         }
     }
 
-    private func makeWriter() throws -> URL {
+    private func makeWriter(audioOnly: Bool = false) throws -> URL {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let stamp = DateFormatter()
         stamp.dateFormat = "yyyyMMdd_HHmmss"
-        let url = docs.appendingPathComponent("prompt_capture_\(stamp.string(from: Date())).mp4")
+        let fileName = audioOnly
+            ? "prompt_audio_\(stamp.string(from: Date())).m4a"
+            : "prompt_capture_\(stamp.string(from: Date())).mp4"
+        let url = docs.appendingPathComponent(fileName)
 
         let writer: AVAssetWriter
         do {
-            writer = try AVAssetWriter(url: url, fileType: .mp4)
+            writer = try AVAssetWriter(url: url, fileType: audioOnly ? .m4a : .mp4)
         } catch {
             throw CaptureEngineError(code: "writer_setup_failed", message: "视频写入器创建失败：\(error.localizedDescription)")
         }
@@ -358,12 +404,16 @@ final class PromptCaptureEngine: NSObject {
                 AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
             ],
         ]
-        let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
-        videoInput.expectsMediaDataInRealTime = true
-        guard writer.canAdd(videoInput) else {
-            throw CaptureEngineError(code: "writer_setup_failed", message: "无法添加视频轨")
+        var videoWriterInput: AVAssetWriterInput?
+        if !audioOnly {
+            let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
+            videoInput.expectsMediaDataInRealTime = true
+            guard writer.canAdd(videoInput) else {
+                throw CaptureEngineError(code: "writer_setup_failed", message: "无法添加视频轨")
+            }
+            writer.add(videoInput)
+            videoWriterInput = videoInput
         }
-        writer.add(videoInput)
 
         let audioSettings: [String: Any] = [
             AVFormatIDKey: kAudioFormatMPEG4AAC,
@@ -379,7 +429,7 @@ final class PromptCaptureEngine: NSObject {
         writer.add(audioInput)
 
         self.writer = writer
-        self.videoWriterInput = videoInput
+        self.videoWriterInput = videoWriterInput
         self.audioWriterInput = audioInput
         self.writerStarted = false
         self.outputURL = url
@@ -485,6 +535,74 @@ final class PromptCaptureEngine: NSObject {
         }
     }
 
+    /// 开始纯音频录制（不写视频轨，落盘 .m4a）。与录像互斥，由 Dart 侧保证不并行。
+    func startAudioRecord() throws {
+        try sessionQueue.sync {
+            try configureSession()
+            try activateAudioSession()
+            guard let session = session else {
+                throw CaptureEngineError(code: "capture_session_failed", message: "采集会话未就绪")
+            }
+            guard audioOutput != nil else {
+                throw CaptureEngineError(code: "output_not_added", message: "音频数据输出未挂载到采集会话")
+            }
+            if !session.isRunning {
+                session.startRunning()
+            }
+            _ = try makeWriter(audioOnly: true)
+            audioRecording = true
+            recordStartDate = Date()
+        }
+        NSLog("[PromptCapture] startAudioRecord ok, session running=%@", session?.isRunning ?? false ? "YES" : "NO")
+        emit(["type": "recording", "status": "audio_recording"])
+    }
+
+    /// 停止纯音频录制，回调里带保存路径、时长（秒）与文件大小；音频不进相册。
+    func stopAudioRecord(completion: @escaping (Result<[String: Any], CaptureEngineError>) -> Void) {
+        sessionQueue.async {
+            guard self.audioRecording, let writer = self.writer, let url = self.outputURL else {
+                completion(.failure(CaptureEngineError(code: "not_recording", message: "当前没有正在录制的音频")))
+                return
+            }
+            self.audioRecording = false
+            let duration = self.recordStartDate.map { Date().timeIntervalSince($0) } ?? 0
+
+            self.audioWriterInput?.markAsFinished()
+            writer.finishWriting {
+                if writer.status == .completed {
+                    let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber
+                    let fileSize = size?.int64Value ?? 0
+                    NSLog("[PromptCapture] audio writer completed: %@, size=%lld", url.lastPathComponent, fileSize)
+                    self.cleanupWriter()
+                    let result: [String: Any] = [
+                        "path": url.path,
+                        "duration": duration,
+                        "fileSizeBytes": fileSize,
+                    ]
+                    DispatchQueue.main.async {
+                        self.emit([
+                            "type": "recording",
+                            "status": "audio_stopped",
+                            "path": url.path,
+                            "duration": duration,
+                        ])
+                        completion(.success(result))
+                    }
+                } else {
+                    let underlying = writer.error ?? NSError(domain: "PromptCapture", code: -1, userInfo: nil)
+                    self.cleanupWriter()
+                    try? FileManager.default.removeItem(at: url)
+                    DispatchQueue.main.async {
+                        completion(.failure(CaptureEngineError(
+                            code: "writer_finish_failed",
+                            message: "音频落盘失败：\(underlying.localizedDescription)",
+                        )))
+                    }
+                }
+            }
+        }
+    }
+
     /// 以 addOnly 方式把视频写入系统相册；失败不删除沙盒文件，结果回传给 Dart。
     private func saveToAlbum(url: URL, completion: @escaping ([String: Any]) -> Void) {
         let status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
@@ -541,6 +659,7 @@ final class PromptCaptureEngine: NSObject {
     func cancelRecord(completion: @escaping () -> Void) {
         sessionQueue.async {
             self.recording = false
+            self.audioRecording = false
             self.writer?.cancelWriting()
             if let url = self.outputURL {
                 try? FileManager.default.removeItem(at: url)
@@ -1175,12 +1294,22 @@ extension PromptCaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate,
     }
 
     private func handleAudioSample(_ sampleBuffer: CMSampleBuffer) {
-        // 采集会话音频只写录像音轨；识别走独立 AVAudioEngine 的 tap，不再从这里喂识别。
-        guard recording,
+        // 采集会话音频只写录像 / 录音轨；识别走独立 AVAudioEngine 的 tap，不再从这里喂识别。
+        guard recording || audioRecording,
               let writer = writer,
-              let audioInput = audioWriterInput,
-              writerStarted,
-              writer.status == .writing else { return }
+              let audioInput = audioWriterInput else { return }
+        if !writerStarted {
+            // 纯音频录制时没有视频帧来启动写入器，首个音频帧负责启动。
+            guard audioRecording else { return }
+            let started = writer.startWriting()
+            guard started else {
+                emitError(code: "writer_setup_failed", message: "startWriting 失败：\(writer.error?.localizedDescription ?? "未知错误")")
+                return
+            }
+            writer.startSession(atSourceTime: CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
+            writerStarted = true
+        }
+        guard writer.status == .writing else { return }
         if audioInput.isReadyForMoreMediaData {
             audioInput.append(sampleBuffer)
         }
@@ -1355,6 +1484,39 @@ final class PromptCaptureBridge: NSObject {
                     NSLog("[PromptCapture] stopRecord failed %@: %@", error.code, error.message)
                     result(FlutterError(code: error.code, message: error.message, details: error.details))
                 }
+            }
+
+        case "startAudioRecord":
+            do {
+                try engine.startAudioRecord()
+                result(["started": true])
+            } catch let error as CaptureEngineError {
+                NSLog("[PromptCapture] startAudioRecord failed %@: %@", error.code, error.message)
+                result(FlutterError(code: error.code, message: error.message, details: error.details))
+            } catch {
+                result(FlutterError(code: "unknown", message: error.localizedDescription, details: nil))
+            }
+
+        case "stopAudioRecord":
+            engine.stopAudioRecord { outcome in
+                switch outcome {
+                case .success(let payload):
+                    result(payload)
+                case .failure(let error):
+                    NSLog("[PromptCapture] stopAudioRecord failed %@: %@", error.code, error.message)
+                    result(FlutterError(code: error.code, message: error.message, details: error.details))
+                }
+            }
+
+        case "switchCamera":
+            do {
+                let mirror = (call.arguments as? [String: Any])?["mirror"] as? Bool ?? false
+                let position = try engine.switchCamera(mirror: mirror)
+                result(["position": position])
+            } catch let error as CaptureEngineError {
+                result(FlutterError(code: error.code, message: error.message, details: error.details))
+            } catch {
+                result(FlutterError(code: "unknown", message: error.localizedDescription, details: nil))
             }
 
         case "setPreviewMirror":

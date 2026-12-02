@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../app/app_theme.dart';
 import '../capture/native_capture.dart';
+import '../pip/prompt_pip_service.dart';
 import '../capture/record_format.dart';
 import '../coordinator/selfie_prompt_controller.dart';
 import '../data/prompt_library.dart';
@@ -36,6 +37,9 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   String? _initError;
   bool _firstFrameLogged = false;
   Timer? _uiRefreshTimer;
+  final _pipService = PromptPipService();
+  bool _pipActive = false;
+  StreamSubscription<String>? _pipSub;
 
   AppSettings get _settings => widget.library.settings;
 
@@ -65,13 +69,32 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     // 页面自己起 100ms 定时器直接读录制态 / 时长刷新，事件丢了读秒也在走。
     _uiRefreshTimer = Timer.periodic(const Duration(milliseconds: 100), (_) {
       if (!mounted) return;
-      if (_controller.recordingActive) setState(() {});
+      if (_controller.recordingActive || _controller.audioActive) setState(() {});
     });
+    // 悬浮画中画状态：进页同步一次原生态；原生侧关闭 / 失败时回推刷新。
+    _pipSub = _pipService.stateChanges.listen((state) {
+      if (!mounted) return;
+      if (state == 'started') {
+        setState(() => _pipActive = true);
+      } else if (state == 'stopped') {
+        setState(() => _pipActive = false);
+      } else if (state.startsWith('error:')) {
+        setState(() => _pipActive = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(state.substring('error:'.length))),
+        );
+      }
+    });
+    _pipService.isPipActive().then((active) {
+      if (mounted && active != _pipActive) setState(() => _pipActive = active);
+    }).catchError((_) {});
   }
 
   @override
   void dispose() {
     _uiRefreshTimer?.cancel();
+    _pipSub?.cancel();
+    _pipService.dispose();
     _controller.removeListener(_onControllerChanged);
     _controller.dispose();
     super.dispose();
@@ -147,6 +170,12 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   }
 
   Future<void> _toggleRecord() async {
+    if (_controller.audioActive) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('正在录音，请先停止录音再录像')),
+      );
+      return;
+    }
     DiagLog.instance.log('record_tap', {'recording': _controller.isRecording});
     try {
       if (_controller.isRecording) {
@@ -177,6 +206,76 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     }
   }
 
+  Future<void> _toggleAudioRecord() async {
+    if (_controller.recordingActive) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('正在录像，请先停止录像再录音')),
+      );
+      return;
+    }
+    DiagLog.instance.log('audio_record_tap', {'recording': _controller.isAudioRecording});
+    try {
+      if (_controller.isAudioRecording) {
+        final audio = await _controller.stopAudioRecording();
+        if (audio != null && mounted) {
+          final size = formatFileSize(audio.fileSizeBytes);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('音频已保存，时长 ${audio.duration.toStringAsFixed(1)} 秒，$size'),
+            ),
+          );
+        }
+      } else {
+        await _controller.startAudioRecording();
+      }
+    } catch (e) {
+      final err = e is NativeCaptureException
+          ? e
+          : NativeCaptureException('channel_error', '录音操作异常：${e.runtimeType}');
+      _showError(err);
+    }
+  }
+
+  Future<void> _toggleCamera() async {
+    if (_controller.recordingActive || _controller.audioActive) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('录制中不能切换镜头，请先停止')),
+      );
+      return;
+    }
+    try {
+      await _controller.switchCamera(mirror: _settings.mirror);
+    } on NativeCaptureException catch (e) {
+      _showError(e);
+    }
+  }
+
+  Future<void> _togglePip() async {
+    try {
+      if (_pipActive) {
+        await _pipService.stopPip();
+        if (mounted) setState(() => _pipActive = false);
+      } else {
+        final fontSize = (_settings.fontSize * 1.5).clamp(30.0, 54.0);
+        await _pipService.startPip(
+          text: widget.item.text,
+          fontSize: fontSize,
+          speed: 14,
+        );
+        if (!mounted) return;
+        setState(() => _pipActive = true);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('悬浮提词已开启，按 Home 键切到抖音或视频号，小窗会一直浮在上面；点右上角“悬浮”可关闭'),
+            duration: Duration(seconds: 4),
+          ),
+        );
+      }
+    } on NativeCaptureException catch (e) {
+      _showError(e);
+    }
+  }
+
   Future<void> _updateSettings(AppSettings settings) async {
     await widget.library.updateSettings(settings);
     if (mounted) setState(() {});
@@ -190,6 +289,124 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     } on NativeCaptureException catch (error) {
       if (mounted) _showError(error);
     }
+  }
+
+  /// 录音模式全屏提词：无镜头画面，提示词占满全屏，底部只有停止按钮。
+  Widget _buildAudioMode() {
+    final fontSize = (_settings.fontSize + 6).clamp(14.0, 34.0);
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.55),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 10,
+                          height: 10,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFE53935),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          _controller.isAudioStarting
+                              ? '正在启动录音…'
+                              : '录音中 ${formatRecordElapsed(_controller.audioRecordElapsed)}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Spacer(),
+                  ListenableBuilder(
+                    listenable: _controller,
+                    builder: (context, _) =>
+                        _LevelMeter(level: _controller.micLevel),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: GestureDetector(
+                  onVerticalDragStart: _controller.scroll.handleDragStart,
+                  onVerticalDragEnd: _controller.scroll.handleDragEnd,
+                  child: SingleChildScrollView(
+                    controller: _controller.scroll.scrollController,
+                    child: PromptSentenceList(
+                      model: _controller.model,
+                      fontSize: fontSize,
+                      currentSentenceKey: _currentSentenceKey,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+              child: Column(
+                children: [
+                  Center(
+                    child: GestureDetector(
+                      onTap: _toggleAudioRecord,
+                      child: Container(
+                        width: 72,
+                        height: 72,
+                        decoration: const BoxDecoration(
+                          color: AppColors.danger,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(Icons.stop, color: Colors.white, size: 24),
+                            const SizedBox(height: 4),
+                            Text(
+                              formatRecordElapsed(_controller.audioRecordElapsed),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    '点停止结束录音，音频存为 m4a',
+                    style: TextStyle(color: Colors.white54, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _buildPreview() {
@@ -217,6 +434,8 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
         body: _PreviewPlaceholder(message: '提词页初始化失败：$_initError'),
       );
     }
+    // 录音模式：不显示镜头，全屏只放提示词。
+    if (_controller.audioActive) return _buildAudioMode();
     final size = MediaQuery.of(context).size;
     final sheetHeight = size.height * 0.5;
 
@@ -306,6 +525,16 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                         _settings.copyWith(autoScroll: !_settings.autoScroll),
                       ),
                     ),
+                    _ControlLabel(
+                      label: _controller.isRearCamera ? '后置镜头' : '翻转镜头',
+                      selected: _controller.isRearCamera,
+                      onTap: _toggleCamera,
+                    ),
+                    _ControlLabel(
+                      label: '悬浮',
+                      selected: _pipActive,
+                      onTap: _togglePip,
+                    ),
                   ],
                 ),
               ),
@@ -375,6 +604,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
               fontSize: _settings.fontSize,
               onPrimary: _onPrimary,
               onRecord: _toggleRecord,
+              onAudioRecord: _toggleAudioRecord,
             ),
           ),
         ],
@@ -452,6 +682,7 @@ class _PromptSheet extends StatelessWidget {
   final double fontSize;
   final VoidCallback onPrimary;
   final VoidCallback onRecord;
+  final VoidCallback onAudioRecord;
 
   const _PromptSheet({
     required this.controller,
@@ -459,6 +690,7 @@ class _PromptSheet extends StatelessWidget {
     required this.fontSize,
     required this.onPrimary,
     required this.onRecord,
+    required this.onAudioRecord,
   });
 
   @override
@@ -526,6 +758,7 @@ class _PromptSheet extends StatelessWidget {
               controller: controller,
               onPrimary: onPrimary,
               onRecord: onRecord,
+              onAudioRecord: onAudioRecord,
             ),
             const SizedBox(height: 8),
             _ProgressBar(controller: controller),
@@ -559,11 +792,13 @@ class _ActionRow extends StatelessWidget {
   final SelfiePromptController controller;
   final VoidCallback onPrimary;
   final VoidCallback onRecord;
+  final VoidCallback onAudioRecord;
 
   const _ActionRow({
     required this.controller,
     required this.onPrimary,
     required this.onRecord,
+    required this.onAudioRecord,
   });
 
   @override
@@ -603,7 +838,18 @@ class _ActionRow extends StatelessWidget {
             ),
           ),
         ),
-        SizedBox(width: leftWidth),
+        SizedBox(
+          width: leftWidth,
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: _RoundButton(
+              label: '开始录音',
+              icon: Icons.mic,
+              backgroundColor: AppColors.surface,
+              onTap: onAudioRecord,
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -727,7 +973,7 @@ class _RecordButton extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              active ? (starting ? '启动中' : _timerText) : '录像',
+              active ? (starting ? '启动中' : _timerText) : '开始录像',
               style: const TextStyle(color: Colors.white, fontSize: 11),
             ),
           ],

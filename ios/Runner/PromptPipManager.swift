@@ -1,0 +1,298 @@
+import AVFoundation
+import AVKit
+import CoreMedia
+import Flutter
+import UIKit
+
+/// 悬浮提词画中画：把提示词文本渲染成视频帧，经 AVSampleBufferDisplayLayer
+/// 喂给 AVPictureInPictureController，小窗可浮在抖音 / 视频号等其他 App 之上。
+/// 画中画视频帧是不透明的，背景用深色实色（视觉上近似半透明卡片），文字高亮当前行。
+/// 需要 iOS 15+，并依赖 Info.plist 的 audio 后台模式保活。
+final class PromptPipManager: NSObject {
+    static let shared = PromptPipManager()
+
+    private var methodChannel: FlutterMethodChannel?
+    private var displayLayer: AVSampleBufferDisplayLayer?
+    private var pipController: AVPictureInPictureController?
+    private var displayLink: CADisplayLink?
+    private var formatDescription: CMVideoFormatDescription?
+    private var frameIndex: Int64 = 0
+    private var scrollOffset: CGFloat = 0
+    private var paused = false
+
+    private var lines: [String] = []
+    private var fontSize: CGFloat = 36
+    private var speed: CGFloat = 14
+    private var contentHeight: CGFloat = 0
+
+    private let frameWidth = 640
+    private let frameHeight = 360
+    private let horizontalPadding: CGFloat = 28
+    private let lineSpacing: CGFloat = 12
+
+    private override init() {}
+
+    var isActive: Bool { pipController?.isPictureInPictureActive == true }
+
+    func configure(registrar: FlutterApplicationRegistrar) {
+        let messenger = registrar.messenger()
+        methodChannel = FlutterMethodChannel(name: "selfie_prompt/pip", binaryMessenger: messenger)
+        methodChannel?.setMethodCallHandler { [weak self] call, result in
+            self?.handle(call: call, result: result)
+        }
+    }
+
+    private func handle(call: FlutterMethodCall, result: @escaping FlutterResult) {
+        switch call.method {
+        case "startPip":
+            guard let args = call.arguments as? [String: Any],
+                  let text = args["text"] as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                result(FlutterError(code: "invalid_args", message: "提示词文本为空", details: nil))
+                return
+            }
+            let fontSize = (args["fontSize"] as? NSNumber)?.doubleValue ?? 36
+            let speed = (args["speed"] as? NSNumber)?.doubleValue ?? 14
+            do {
+                try startPip(text: text, fontSize: CGFloat(fontSize), speed: CGFloat(speed))
+                result(["started": true])
+            } catch let error as PipError {
+                result(FlutterError(code: error.code, message: error.message, details: nil))
+            } catch {
+                result(FlutterError(code: "pip_start_failed", message: error.localizedDescription, details: nil))
+            }
+        case "stopPip":
+            stopPip()
+            result(["stopped": true])
+        case "pausePip":
+            paused = true
+            result(nil)
+        case "resumePip":
+            paused = false
+            result(nil)
+        case "isPipActive":
+            result(isActive)
+        default:
+            result(FlutterError(code: "not_implemented", message: "未知通道方法：\(call.method)", details: nil))
+        }
+    }
+
+    private func startPip(text: String, fontSize: CGFloat, speed: CGFloat) throws {
+        guard #available(iOS 15.0, *) else {
+            throw PipError(code: "pip_unsupported", message: "悬浮画中画需要 iOS 15 及以上")
+        }
+        guard AVPictureInPictureController.isPictureInPictureSupported() else {
+            throw PipError(code: "pip_unsupported", message: "当前设备不支持画中画")
+        }
+        if isActive { stopPip() }
+
+        // 音频会话保活：切到后台后仍能继续出帧。
+        let audioSession = AVAudioSession.sharedInstance()
+        try? audioSession.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        try? audioSession.setActive(true)
+
+        self.fontSize = fontSize
+        self.speed = speed
+        self.lines = wrapLines(text: text)
+        let lineHeight = fontSize + lineSpacing
+        self.contentHeight = CGFloat(lines.count) * lineHeight
+        self.scrollOffset = 0
+        self.frameIndex = 0
+        self.paused = false
+
+        let layer = AVSampleBufferDisplayLayer()
+        layer.videoGravity = .resizeAspect
+        self.displayLayer = layer
+        let source = AVPictureInPictureControllerContentSource(sampleBufferDisplayLayer: layer, playbackDelegate: self)
+        let controller = AVPictureInPictureController(contentSource: source)
+        controller.delegate = self
+        self.pipController = controller
+
+        let link = CADisplayLink(target: self, selector: #selector(renderFrame))
+        link.preferredFramesPerSecond = 30
+        link.add(to: .main, forMode: .common)
+        self.displayLink = link
+
+        controller.startPictureInPicture()
+    }
+
+    private func stopPip() {
+        if let controller = pipController, controller.isPictureInPictureActive {
+            controller.stopPictureInPicture()
+        }
+        teardown()
+    }
+
+    private func teardown() {
+        displayLink?.invalidate()
+        displayLink = nil
+        displayLayer?.flush()
+        displayLayer = nil
+        pipController = nil
+        frameIndex = 0
+        try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+    }
+
+    private func maxOffset() -> CGFloat {
+        max(0, contentHeight - CGFloat(frameHeight) + 40)
+    }
+
+    @objc private func renderFrame() {
+        guard let layer = displayLayer, !paused else { return }
+        guard layer.isReadyForMoreMediaData else { return }
+        scrollOffset += speed / 30.0
+        if scrollOffset > maxOffset() { scrollOffset = maxOffset() }
+        guard let sampleBuffer = makeSampleBuffer() else { return }
+        layer.enqueue(sampleBuffer)
+        frameIndex += 1
+    }
+
+    private func makeSampleBuffer() -> CMSampleBuffer? {
+        var pixelBuffer: CVPixelBuffer?
+        let status = CVPixelBufferCreate(nil, frameWidth, frameHeight, kCVPixelFormatType_32BGRA, nil, &pixelBuffer)
+        guard status == kCVReturnSuccess, let buffer = pixelBuffer else { return nil }
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        guard let baseAddress = CVPixelBufferGetBaseAddress(buffer) else { return nil }
+        let bytesPerRow = CVPixelBufferGetBytesPerRow(buffer)
+        guard let context = CGContext(
+            data: baseAddress,
+            width: frameWidth,
+            height: frameHeight,
+            bitsPerComponent: 8,
+            bytesPerRow: bytesPerRow,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        ) else { return nil }
+        drawFrame(in: context)
+        if formatDescription == nil {
+            var desc: CMVideoFormatDescription?
+            CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: buffer, formatDescriptionOut: &desc)
+            formatDescription = desc
+        }
+        guard let formatDescription = formatDescription else { return nil }
+        let pts = CMTime(value: frameIndex, timescale: 30)
+        var timing = CMSampleTimingInfo(
+            duration: CMTime(value: 1, timescale: 30),
+            presentationTimeStamp: pts,
+            decodeTimeStamp: .invalid
+        )
+        var sampleBuffer: CMSampleBuffer?
+        let sbStatus = CMSampleBufferCreateReadyWithImageBuffer(
+            allocator: nil,
+            imageBuffer: buffer,
+            formatDescription: formatDescription,
+            sampleTiming: &timing,
+            sampleBufferOut: &sampleBuffer
+        )
+        guard sbStatus == noErr else { return nil }
+        return sampleBuffer
+    }
+
+    private func drawFrame(in context: CGContext) {
+        // 深色背景（画中画视频帧不透明，用深色实色模拟半透明卡片）。
+        context.setFillColor(UIColor(red: 0.08, green: 0.08, blue: 0.08, alpha: 1).cgColor)
+        context.fill(CGRect(x: 0, y: 0, width: frameWidth, height: frameHeight))
+        // 翻转坐标系，之后按左上原点排版。
+        context.translateBy(x: 0, y: CGFloat(frameHeight))
+        context.scaleBy(x: 1, y: -1)
+
+        let font = UIFont.boldSystemFont(ofSize: fontSize)
+        let lineHeight = fontSize + lineSpacing
+        let centerY = CGFloat(frameHeight) / 2
+        var currentIndex = 0
+        var bestDistance = CGFloat.greatestFiniteMagnitude
+        for index in lines.indices {
+            let lineCenterY = CGFloat(index) * lineHeight + lineHeight / 2 - scrollOffset
+            let distance = abs(lineCenterY - centerY)
+            if distance < bestDistance { bestDistance = distance; currentIndex = index }
+        }
+        for (index, line) in lines.enumerated() {
+            let y = CGFloat(index) * lineHeight - scrollOffset
+            guard y + lineHeight > 0, y < CGFloat(frameHeight) else { continue }
+            let color: UIColor = index == currentIndex
+                ? UIColor(red: 1, green: 0.84, blue: 0, alpha: 1)
+                : UIColor.white
+            let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
+            let rect = CGRect(
+                x: horizontalPadding,
+                y: y,
+                width: CGFloat(frameWidth) - horizontalPadding * 2,
+                height: fontSize + 8
+            )
+            (line as NSString).draw(with: rect, options: [.usesLineFragmentOrigin], attributes: attributes, context: nil)
+        }
+    }
+
+    private func wrapLines(text: String) -> [String] {
+        let font = UIFont.boldSystemFont(ofSize: fontSize)
+        let maxWidth = CGFloat(frameWidth) - horizontalPadding * 2
+        var result: [String] = []
+        for paragraph in text.components(separatedBy: .newlines) {
+            let trimmed = paragraph.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty { continue }
+            var current = ""
+            for ch in trimmed {
+                let candidate = current + String(ch)
+                let width = (candidate as NSString).size(withAttributes: [.font: font]).width
+                if width > maxWidth, !current.isEmpty {
+                    result.append(current)
+                    current = String(ch)
+                } else {
+                    current = candidate
+                }
+            }
+            if !current.isEmpty { result.append(current) }
+        }
+        return result.isEmpty ? ["（无提示词）"] : result
+    }
+}
+
+private struct PipError: Error {
+    let code: String
+    let message: String
+}
+
+extension PromptPipManager: AVPictureInPictureSampleBufferPlaybackDelegate {
+    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, setPlaying playing: Bool) {
+        paused = !playing
+    }
+
+    func pictureInPictureControllerTimeRangeForPlayback(_ pictureInPictureController: AVPictureInPictureController) -> CMTimeRange {
+        CMTimeRange(start: .zero, duration: .positiveInfinity)
+    }
+
+    func pictureInPictureControllerIsPlaybackPaused(_ pictureInPictureController: AVPictureInPictureController) -> Bool {
+        paused
+    }
+
+    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, skipByInterval skipInterval: CMTime, completion completionHandler: @escaping () -> Void) {
+        scrollOffset = max(0, min(maxOffset(), scrollOffset + CGFloat(skipInterval.seconds) * speed))
+        completionHandler()
+    }
+}
+
+extension PromptPipManager: AVPictureInPictureControllerDelegate {
+    func pictureInPictureControllerWillStartPlayback(_ pictureInPictureController: AVPictureInPictureController) {
+        methodChannel?.invokeMethod("onPipStarted", arguments: nil)
+    }
+
+    func pictureInPictureControllerDidStopPlayback(_ pictureInPictureController: AVPictureInPictureController) {
+        teardown()
+        methodChannel?.invokeMethod("onPipStopped", arguments: nil)
+    }
+
+    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
+        teardown()
+        methodChannel?.invokeMethod("onPipError", arguments: ["message": error.localizedDescription])
+    }
+}
+
+/// MethodChannel `selfie_prompt/pip` 绑定。
+final class PromptPipBridge: NSObject {
+    static let shared = PromptPipBridge()
+    private override init() {}
+
+    func configure(registrar: FlutterApplicationRegistrar) {
+        PromptPipManager.shared.configure(registrar: registrar)
+    }
+}
