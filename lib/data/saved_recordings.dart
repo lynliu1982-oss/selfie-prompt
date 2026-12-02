@@ -4,8 +4,8 @@ import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 已保存的录制（视频 mp4 / 音频 m4a）：只记台账，文件本身留在沙盒 Documents。
-/// 视频另有一份在系统相册（保存时写入）；从文件夹删除只删 App 内文件与台账，
-/// 相册里的副本保留（删除相册需要另外申请完整相册权限，不在此做）。
+/// 视频另有一份在系统相册（保存时写入）；从文件夹删除时，相册副本也一起删
+/// （需要完整相册权限，删失败时只删 App 内这一条并提示用户）。
 class SavedItem {
   /// 唯一标识：用文件名（prompt_capture_xxx.mp4 / prompt_audio_xxx.m4a）。
   final String id;
@@ -31,6 +31,10 @@ class SavedItem {
   /// 录制时用的提示词标题（可空）。
   final String? promptTitle;
 
+  /// 录制地点（城市名，如“怡保城”）：保存时自动取，取不到为 null；
+  /// 老的条目没有记过地点，显示“未记录”，点一下可以手动填。
+  final String? location;
+
   const SavedItem({
     required this.id,
     required this.kind,
@@ -40,6 +44,7 @@ class SavedItem {
     required this.sizeBytes,
     required this.createdAtMs,
     this.promptTitle,
+    this.location,
   });
 
   bool get isVideo => kind == 'video';
@@ -53,6 +58,7 @@ class SavedItem {
         'sizeBytes': sizeBytes,
         'createdAtMs': createdAtMs,
         'promptTitle': promptTitle,
+        'location': location,
       };
 
   factory SavedItem.fromJson(Map<String, dynamic> json) {
@@ -65,6 +71,10 @@ class SavedItem {
       sizeBytes: (json['sizeBytes'] as num? ?? 0).toInt(),
       createdAtMs: (json['createdAtMs'] as num? ?? 0).toInt(),
       promptTitle: json['promptTitle'] as String?,
+      // 老台账没有 location 字段，读不到就是 null（显示“未记录”）。
+      location: (json['location'] as String?)?.trim().isEmpty == true
+          ? null
+          : (json['location'] as String?)?.trim(),
     );
   }
 }
@@ -140,7 +150,29 @@ class SavedRecordings {
     await _persist();
   }
 
-  /// 删除一条：删台账 + 删沙盒文件；相册副本（视频）保留。
+  /// 改一条的录制地点（null / 空字符串当作清空）；只改台账，不碰文件。
+  Future<void> updateLocation(String id, String? location) async {
+    if (!_loaded) await load();
+    final index = _items.indexWhere((e) => e.id == id);
+    if (index < 0) return;
+    final item = _items[index];
+    final trimmed = location?.trim();
+    _items[index] = SavedItem(
+      id: item.id,
+      kind: item.kind,
+      path: item.path,
+      assetId: item.assetId,
+      duration: item.duration,
+      sizeBytes: item.sizeBytes,
+      createdAtMs: item.createdAtMs,
+      promptTitle: item.promptTitle,
+      location: (trimmed == null || trimmed.isEmpty) ? null : trimmed,
+    );
+    await _persist();
+  }
+
+  /// 删除一条：删台账 + 删沙盒文件；相册副本由调用方先调原生删
+  /// （deleteFromAlbum），这里不碰相册。
   Future<void> remove(String id) async {
     if (!_loaded) await load();
     final index = _items.indexWhere((e) => e.id == id);

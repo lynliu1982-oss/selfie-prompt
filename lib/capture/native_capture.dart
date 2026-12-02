@@ -259,6 +259,30 @@ class NativeCaptureService {
     return AlbumResult.fromMap(raw);
   }
 
+  /// 从系统相册删除一条视频（按资产标识）。返回是否删掉；
+  /// 权限不足 / 找不到资产时返回 false，不抛错。
+  /// 首次删除会弹相册完整权限框，等用户选择需要留足时间。
+  Future<bool> deleteFromAlbum(String assetId) async {
+    try {
+      final raw = await _invokeMap('deleteFromAlbum', {'assetId': assetId});
+      return raw['deleted'] == true;
+    } on NativeCaptureException {
+      return false;
+    }
+  }
+
+  /// 保存时取当前地名（城市名，如“怡保城”）：定位一次 + 反查。
+  /// 权限拒绝 / 定位关了 / 反查不到时返回 null，不抛错、不打断保存。
+  Future<String?> getCurrentPlaceName() async {
+    try {
+      final raw = await _invokeRaw('getCurrentPlaceName');
+      if (raw is String && raw.trim().isNotEmpty) return raw.trim();
+      return null;
+    } on NativeCaptureException {
+      return null;
+    }
+  }
+
   /// 用系统播放器全屏预览已保存的媒体（视频 mp4 / 音频 m4a）。
   Future<void> previewMedia(String path) =>
       _invokeVoid('previewMedia', {'path': path});
@@ -330,10 +354,13 @@ class NativeCaptureService {
   Future<dynamic> _invokeRaw(String method, [Object? arguments]) async {
     final timeout = method == 'startRecognition'
         ? const Duration(minutes: 3)
-        : method == 'saveVideoToPhotos'
-            // 首次保存会弹系统相册权限框，等用户点允许需要留足时间。
+        : method == 'saveVideoToPhotos' || method == 'deleteFromAlbum'
+            // 首次保存 / 删除会弹系统相册权限框，等用户点允许需要留足时间。
             ? const Duration(seconds: 60)
-            : callTimeout;
+            : method == 'getCurrentPlaceName'
+                // 首次取地名会弹定位权限框，等用户选择需要留足时间。
+                ? const Duration(seconds: 30)
+                : callTimeout;
     try {
       return await _methodChannel
           .invokeMethod(method, arguments)

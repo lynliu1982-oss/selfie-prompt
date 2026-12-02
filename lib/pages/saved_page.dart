@@ -13,6 +13,13 @@ String _formatSavedTime(int createdAtMs) {
   return '${dt.month}月${dt.day}日 ${dt.hour}:$minute';
 }
 
+/// 录制地点行文案：有地点显示地名，没记过显示“未记录，点一下填”。
+String _locationText(SavedItem item) {
+  final location = item.location?.trim();
+  if (location != null && location.isNotEmpty) return '📍 $location';
+  return '📍 未记录，点一下填';
+}
+
 /// 首页“已保存”标签：两个文件夹——已保存的视频 / 已保存的音频。
 class SavedPage extends StatefulWidget {
   const SavedPage({super.key});
@@ -198,7 +205,44 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
     }
   }
 
+  /// 录制地点行：有地点显示地名，没记过显示“未记录，点一下填”，
+  /// 点一下弹出输入框手动填（比如老视频怡保城那条）。
+  Future<void> _editLocation(SavedItem item) async {
+    final controller = TextEditingController(text: item.location ?? '');
+    final value = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text('录制地点', style: TextStyle(fontSize: 17)),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: '比如：怡保城'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(null),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (value == null || !mounted) return;
+    await SavedRecordings.instance.updateLocation(
+      item.id,
+      value.isEmpty ? null : value,
+    );
+    await _refresh();
+  }
+
   Future<void> _confirmDelete(SavedItem item) async {
+    final hasAlbumCopy =
+        _isVideo && item.assetId != null && item.assetId!.isNotEmpty;
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -209,7 +253,9 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
         ),
         content: Text(
           _isVideo
-              ? '只删除 App 内的这一条，相册里的副本仍保留。'
+              ? (hasAlbumCopy
+                  ? '同时删除相册里的副本。'
+                  : '相册里没有这条视频的副本，只删除 App 内的这一条。')
               : '删除后文件无法恢复。',
         ),
         actions: [
@@ -225,8 +271,21 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
       ),
     );
     if (ok != true || !mounted) return;
+    bool albumDeleted = true;
+    if (hasAlbumCopy) {
+      albumDeleted =
+          await NativeCaptureService().deleteFromAlbum(item.assetId!);
+    }
     await SavedRecordings.instance.remove(item.id);
     await _refresh();
+    if (!mounted) return;
+    if (hasAlbumCopy && !albumDeleted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('已删除 App 内的这一条，相册副本未删（需要完整相册权限）'),
+        ),
+      );
+    }
   }
 
   @override
@@ -254,6 +313,8 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                       crossAxisCount: 3,
                       crossAxisSpacing: 6,
                       mainAxisSpacing: 6,
+                      // 格子 = 方形缩略图 + 底下时间、地点两行。
+                      childAspectRatio: 0.76,
                     ),
                     itemCount: _items.length,
                     itemBuilder: (context, index) {
@@ -262,6 +323,7 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                         item: item,
                         onTap: () => _preview(item),
                         onDelete: () => _confirmDelete(item),
+                        onEditLocation: () => _editLocation(item),
                       );
                     },
                   )
@@ -322,6 +384,19 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                                       color: AppColors.textTertiary,
                                     ),
                                   ),
+                                  const SizedBox(height: 2),
+                                  GestureDetector(
+                                    onTap: () => _editLocation(item),
+                                    child: Text(
+                                      _locationText(item),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: AppColors.textTertiary,
+                                      ),
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
@@ -345,16 +420,19 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
 
 /// 已保存视频的一张拼图：缩略图 + 中央播放角标 + 右下时长 + 右上删除 ×，
 /// 点一下用系统播放器看原视频。缩略图只取一次（State 里缓存 Future，
-/// 列表滚动重建时不再重复调原生）。
+/// 列表滚动重建时不再重复调原生）。格子底下还有时间、地点两行，
+/// 地点点一下可以手动填（老视频没有记过地点）。
 class _VideoTile extends StatefulWidget {
   final SavedItem item;
   final VoidCallback onTap;
   final VoidCallback onDelete;
+  final VoidCallback onEditLocation;
 
   const _VideoTile({
     required this.item,
     required this.onTap,
     required this.onDelete,
+    required this.onEditLocation,
   });
 
   @override
@@ -375,88 +453,113 @@ class _VideoTileState extends State<_VideoTile> {
     final duration = formatRecordElapsed(
       Duration(milliseconds: (widget.item.duration * 1000).round()),
     );
-    return Material(
-      color: AppColors.surface,
-      borderRadius: BorderRadius.circular(12),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: widget.onTap,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            FutureBuilder<Uint8List?>(
-              future: _thumbFuture,
-              builder: (context, snapshot) {
-                final bytes = snapshot.data;
-                if (bytes != null) {
-                  return Image.memory(bytes, fit: BoxFit.cover);
-                }
-                return Container(
-                  color: AppColors.surface,
-                  child: const Center(
-                    child: Icon(
-                      Icons.play_circle_outline,
-                      color: AppColors.accent,
-                      size: 28,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Material(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(12),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: widget.onTap,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  FutureBuilder<Uint8List?>(
+                    future: _thumbFuture,
+                    builder: (context, snapshot) {
+                      final bytes = snapshot.data;
+                      if (bytes != null) {
+                        return Image.memory(bytes, fit: BoxFit.cover);
+                      }
+                      return Container(
+                        color: AppColors.surface,
+                        child: const Center(
+                          child: Icon(
+                            Icons.play_circle_outline,
+                            color: AppColors.accent,
+                            size: 28,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  Center(
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.45),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.play_arrow,
+                        color: Colors.white,
+                        size: 18,
+                      ),
                     ),
                   ),
-                );
-              },
-            ),
-            Center(
-              child: Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.45),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.play_arrow,
-                  color: Colors.white,
-                  size: 18,
-                ),
-              ),
-            ),
-            Positioned(
-              right: 6,
-              bottom: 6,
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.65),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  duration,
-                  style: const TextStyle(color: Colors.white, fontSize: 10),
-                ),
-              ),
-            ),
-            Positioned(
-              right: 4,
-              top: 4,
-              child: GestureDetector(
-                onTap: widget.onDelete,
-                child: Container(
-                  width: 22,
-                  height: 22,
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.55),
-                    shape: BoxShape.circle,
+                  Positioned(
+                    right: 6,
+                    bottom: 6,
+                    child: Container(
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.65),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        duration,
+                        style:
+                            const TextStyle(color: Colors.white, fontSize: 10),
+                      ),
+                    ),
                   ),
-                  child: const Icon(
-                    Icons.close,
-                    color: Colors.white,
-                    size: 14,
+                  Positioned(
+                    right: 4,
+                    top: 4,
+                    child: GestureDetector(
+                      onTap: widget.onDelete,
+                      child: Container(
+                        width: 22,
+                        height: 22,
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.55),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.close,
+                          color: Colors.white,
+                          size: 14,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
-      ),
+        const SizedBox(height: 4),
+        Text(
+          _formatSavedTime(widget.item.createdAtMs),
+          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+        ),
+        GestureDetector(
+          onTap: widget.onEditLocation,
+          child: Text(
+            _locationText(widget.item),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 11,
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

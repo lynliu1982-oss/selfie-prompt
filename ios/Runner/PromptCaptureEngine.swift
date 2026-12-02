@@ -7,6 +7,7 @@ import Photos
 import CoreMedia
 import CoreVideo
 import AudioToolbox
+import CoreLocation
 
 /// 原生采集 / 识别侧抛出的错误：code 与 message 都会透传给 Dart，details 携带辅助数据（如候选语种列表）。
 struct CaptureEngineError: Error {
@@ -35,6 +36,69 @@ private struct ResolvedLocale {
 ///   喂给 `SFSpeechAudioBufferRecognitionRequest` 做流式识别（partial results）；
 /// - 识别语种跟随系统首选语言，每次启动识别重新解析，不写死单一语言；
 /// - 全 App 只有本引擎占用 `AVAudioSession`，识别器不另起音频会话。
+/// 一次性取当前地名（城市名，如“怡保城”）：定位一次 + 反查，8 秒超时。
+/// 只在用户点“保存”后调用；定位权限拒绝 / 定位服务关闭 / 反查不到时
+/// 返回 nil，不打断保存。地名优先取 locality（城市），其次 subLocality、
+/// administrativeArea（省 / 州）、country。
+final class PlaceNameFetcher: NSObject, CLLocationManagerDelegate {
+    private let manager = CLLocationManager()
+    private let geocoder = CLGeocoder()
+    private var completion: ((String?) -> Void)?
+    private var finished = false
+    private var timer: DispatchWorkItem?
+
+    func fetch(completion: @escaping (String?) -> Void) {
+        self.completion = completion
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyKilometer
+        // 8 秒拿不到就放弃，不让保存一直等。
+        let work = DispatchWorkItem { [weak self] in self?.finish(nil) }
+        timer = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: work)
+        let status = manager.authorizationStatus
+        if status == .notDetermined {
+            // 弹定位权限框；用户点了允许后在 didChangeAuthorization 里再定位。
+            manager.requestWhenInUseAuthorization()
+        } else if status == .authorizedWhenInUse || status == .authorizedAlways {
+            manager.requestLocation()
+        } else {
+            finish(nil)
+        }
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let status = manager.authorizationStatus
+        if status == .authorizedWhenInUse || status == .authorizedAlways {
+            manager.requestLocation()
+        } else if status == .denied || status == .restricted {
+            finish(nil)
+        }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let location = locations.last else { finish(nil); return }
+        geocoder.reverseGeocodeLocation(location) { [weak self] placemarks, _ in
+            guard let self = self else { return }
+            let place = placemarks?.first
+            let name = place?.locality ?? place?.subLocality ?? place?.administrativeArea ?? place?.country
+            self.finish(name)
+        }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        finish(nil)
+    }
+
+    private func finish(_ name: String?) {
+        guard !finished else { return }
+        finished = true
+        timer?.cancel()
+        timer = nil
+        completion?(name)
+        completion = nil
+    }
+}
+
 final class PromptCaptureEngine: NSObject {
     static let shared = PromptCaptureEngine()
 
@@ -667,6 +731,61 @@ final class PromptCaptureEngine: NSObject {
                 ])
             }
         })
+    }
+
+    /// 从系统相册删除一条视频（按资产标识）：已保存里点 × 时调用，
+    /// 相册副本和 App 内这一条一起删。删除需要完整相册权限（readWrite），
+    /// 只给了“仅添加”时先申请升级；拒绝 / 找不到资产时返回 deleted=false，
+    /// Dart 侧照常删 App 内这一条并提示用户相册副本还在。
+    func deleteFromAlbum(assetId: String, result: @escaping FlutterResult) {
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        switch status {
+        case .notDetermined:
+            PHPhotoLibrary.requestAuthorization(for: .readWrite) { newStatus in
+                DispatchQueue.main.async {
+                    self.continueDeleteFromAlbum(assetId: assetId, status: newStatus, result: result)
+                }
+            }
+        default:
+            continueDeleteFromAlbum(assetId: assetId, status: status, result: result)
+        }
+    }
+
+    private func continueDeleteFromAlbum(assetId: String, status: PHAuthorizationStatus,
+                                         result: @escaping FlutterResult) {
+        guard status == .authorized || status == .limited else {
+            NSLog("[PromptCapture] photo library readWrite denied: %d", status.rawValue)
+            result(["deleted": false, "error": "photo_access_denied"])
+            return
+        }
+        let assets = PHAsset.fetchAssets(withLocalIdentifiers: [assetId], options: nil)
+        guard assets.count > 0 else {
+            result(["deleted": false, "error": "not_found"])
+            return
+        }
+        PHPhotoLibrary.shared().performChanges({
+            PHAssetChangeRequest.deleteAssets(assets)
+        }, completionHandler: { success, error in
+            if success {
+                NSLog("[PromptCapture] deleted from album: %@", assetId)
+                result(["deleted": true])
+            } else {
+                NSLog("[PromptCapture] delete from album failed: %@", error?.localizedDescription ?? "unknown")
+                result(["deleted": false, "error": error?.localizedDescription ?? "unknown"])
+            }
+        })
+    }
+
+    /// 保存时取当前地名（城市名）：定位一次 + 反查，8 秒超时。
+    /// 权限拒绝 / 定位关了 / 反查不到时返回 null，不打断保存。
+    private var placeNameFetcher: PlaceNameFetcher?
+    func fetchPlaceName(result: @escaping FlutterResult) {
+        let fetcher = PlaceNameFetcher()
+        placeNameFetcher = fetcher
+        fetcher.fetch { [weak self] name in
+            self?.placeNameFetcher = nil
+            result(name ?? NSNull())
+        }
     }
 
     /// 用系统播放器全屏预览已保存的媒体（视频 mp4 / 音频 m4a 均可播）。
@@ -1622,6 +1741,17 @@ final class PromptCaptureBridge: NSObject {
                 return
             }
             engine.videoThumbnail(path: path, result: result)
+
+        case "deleteFromAlbum":
+            guard let args = call.arguments as? [String: Any],
+                  let assetId = args["assetId"] as? String, !assetId.isEmpty else {
+                result(FlutterError(code: "invalid_args", message: "缺少相册资产标识", details: nil))
+                return
+            }
+            engine.deleteFromAlbum(assetId: assetId, result: result)
+
+        case "getCurrentPlaceName":
+            engine.fetchPlaceName(result: result)
 
         case "stopAudioRecord":
             engine.stopAudioRecord { outcome in
