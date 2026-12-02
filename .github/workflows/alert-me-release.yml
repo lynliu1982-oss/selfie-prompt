@@ -48,13 +48,15 @@ jobs:
           assert any(hashlib.sha1(c).hexdigest().upper()==sys.argv[2].upper() for c in p['DeveloperCertificates'])
           PY
           mkdir "$work/compiled"
-          base64 -D -i alert-me-release/input/calendar-46868726115.b64 -o "$work/compiled.zip"
+          cat alert-me-release/input/46881564174/part-* | base64 -D > "$work/compiled.zip"
           ditto -x -k "$work/compiled.zip" "$work/compiled"
           target="$work/compiled/App.app"
           [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$target/Info.plist") == com.lennywang1331.elertme ]]
-          [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$target/Info.plist") == 46868726115 ]]
-          grep -Fq '开启日历同步' "$target/public/index.html"
+          [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$target/Info.plist") == 46881564174 ]]
+          grep -Fq 'function englishSchedule' "$target/public/index.html"
           grep -Fq 'NO_WRITABLE_CALENDAR' "$target/public/index.html"
+          grep -Fq 'background:#ffe3a6' "$target/public/index.html"
+          [[ -s "$target/Assets.car" && -s "$target/AppIcon60x60@2x.png" ]]
           cp "$app/embedded.mobileprovision" "$target/embedded.mobileprovision"
           rm -rf "$work/Payload/App.app"
           mv "$target" "$work/Payload/App.app"
@@ -68,7 +70,9 @@ jobs:
           codesign --verify --deep --strict "$app"
           (cd "$work" && ditto -c -k --keepParent Payload AlertMe.ipa)
           mkdir -p alert-me-release/output
-          base64 -i "$work/AlertMe.ipa" -o alert-me-release/output/signed.ipa.b64
+          mkdir -p "alert-me-release/output/$GITHUB_RUN_ID"
+          base64 -i "$work/AlertMe.ipa" | split -b 600000 -a 3 - "alert-me-release/output/$GITHUB_RUN_ID/part-"
+          shasum -a 256 "$work/AlertMe.ipa" | cut -d " " -f 1 > "alert-me-release/output/$GITHUB_RUN_ID/sha256"
           printf '%s\n' "$GITHUB_RUN_ID" > alert-me-release/output/build-number
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
