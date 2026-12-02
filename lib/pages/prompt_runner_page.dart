@@ -92,8 +92,12 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
         setState(() => _pipActive = false);
       } else if (state.startsWith('error:')) {
         setState(() => _pipActive = false);
+        final message = state.substring('error:'.length);
+        // 画中画报错时把原文记进诊断日志（App 的 Documents 目录 diag.log，
+        // “文件”App 里能看到），方便把报错原样发给助手定位。
+        DiagLog.instance.log('pip_error', {'message': message});
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(state.substring('error:'.length))),
+          SnackBar(content: Text(message)),
         );
       }
     });

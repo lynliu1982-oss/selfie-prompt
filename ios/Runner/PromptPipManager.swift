@@ -14,10 +14,17 @@ final class PromptPipManager: NSObject {
     private var methodChannel: FlutterMethodChannel?
     private var displayLayer: AVSampleBufferDisplayLayer?
     private var pipController: AVPictureInPictureController?
-    private var frameTimer: Timer?
+    private var displayLink: CADisplayLink?
     /// 音频会话是不是本轮 PiP 激活的：只有我们激活的才可以在 teardown 时反激活，
     /// 采集（录像 / 录音 / 识别）共用的会话绝不能在这里停掉。
     private var didActivateAudioSession = false
+    /// 启动失败时的诊断快照（写进报错提示，用户截图发来就能定位）：
+    /// 切会话前后的类别、是否走了先停再切的兜底、起小窗那一刻
+    /// isPictureInPicturePossible 是不是 true。
+    private var diagCategoryBefore = ""
+    private var diagCategoryAfter = ""
+    private var diagFallbackUsed = false
+    private var diagPossibleAtStart = false
     private var formatDescription: CMVideoFormatDescription?
     private var frameIndex: Int64 = 0
     private var scrollOffset: CGFloat = 0
@@ -98,15 +105,23 @@ final class PromptPipManager: NSObject {
         // playAndRecord——这时先停掉会话再切、再激活；只在读回失败时
         // 走这路，平时不碰正在用的会话。画中画滚动是固定速度、不跟语音，
         // 悬浮期间识别暂停不影响小窗；关悬浮时 teardown 会把会话还给采集。
+        // 36 的教训：35 只在兜底前读回一次，兜底本身成没成功没人看——
+        // 这次兜底后也读回，成没成都记进诊断。
         let audioSession = AVAudioSession.sharedInstance()
         didActivateAudioSession = false
+        diagCategoryBefore = audioSession.category.rawValue
+        diagCategoryAfter = diagCategoryBefore
+        diagFallbackUsed = false
+        diagPossibleAtStart = false
         try? audioSession.setCategory(.playback, mode: .default, options: [.mixWithOthers])
         try? audioSession.setActive(true)
         if audioSession.category != .playback {
+            diagFallbackUsed = true
             try? audioSession.setActive(false)
             try? audioSession.setCategory(.playback, mode: .default, options: [.mixWithOthers])
             try? audioSession.setActive(true)
         }
+        diagCategoryAfter = audioSession.category.rawValue
         didActivateAudioSession = true
 
         self.fontSize = fontSize
@@ -126,11 +141,13 @@ final class PromptPipManager: NSObject {
         controller.delegate = self
         self.pipController = controller
 
-        // CADisplayLink 切到后台就停，小窗里的字会冻住；改用 Timer，
-        // 有 audio 后台模式时切到后台也能继续出帧、继续滚动。
-        let timer = Timer(timeInterval: 1.0 / 30.0, target: self, selector: #selector(renderFrame), userInfo: nil, repeats: true)
-        RunLoop.main.add(timer, forMode: .common)
-        self.frameTimer = timer
+        // 出帧循环：36 换回 32 的 CADisplayLink。33 改成 Timer 之后画中画
+        // 再也没起来过——和 32 相比，出帧循环是唯一没改回去的改动，
+        // 先回到能用的那版再说；切到后台字会冻住的问题等小窗能起来了再修。
+        let link = CADisplayLink(target: self, selector: #selector(renderFrame))
+        link.preferredFramesPerSecond = 30
+        link.add(to: .main, forMode: .common)
+        self.displayLink = link
 
         // 切走 App 时自动进画中画（兜底：即使点按瞬间没能立即启动，
         // 滑到抖音 / 视频号时小窗也会自动弹出来，不用再按 Home 键）。
@@ -143,6 +160,7 @@ final class PromptPipManager: NSObject {
     /// 立即启动画中画；图层尚未就绪（isPictureInPicturePossible 为 false）
     /// 时延迟重试几次，而不是立刻报错。
     private func attemptStartPictureInPicture(controller: AVPictureInPictureController, remainingRetries: Int) {
+        diagPossibleAtStart = controller.isPictureInPicturePossible
         if controller.isPictureInPicturePossible || remainingRetries <= 0 {
             controller.startPictureInPicture()
             armStartWatchdog(controller: controller)
@@ -155,6 +173,13 @@ final class PromptPipManager: NSObject {
         }
     }
 
+    /// 启动失败时的诊断行：会话切前 / 切后的类别、可启动否、已出帧数、
+    /// 是否走了先停再切的兜底。用户把报错截图发来就能直接定位，
+    /// 不用再靠猜。
+    private func diagLine() -> String {
+        "（会话 \(diagCategoryBefore)→\(diagCategoryAfter)，可启动 \(diagPossibleAtStart ? "是" : "否")，已出帧 \(frameIndex)，兜底 \(diagFallbackUsed ? "是" : "否")）"
+    }
+
     /// 启动看门狗：startPictureInPicture() 在不可启动时是静默无操作，
     /// 系统既不回调成功也不回调失败；5 秒后还没起来就主动报一次错，
     /// 别让用户对着一个没反应的按钮干等。冷启动时系统起小窗可能慢，
@@ -165,8 +190,9 @@ final class PromptPipManager: NSObject {
         let watchdog = DispatchWorkItem { [weak self, weak controller] in
             guard let self = self, let controller = controller, self.pipController === controller else { return }
             if !controller.isPictureInPictureActive {
+                let message = "画中画未能启动，请重试\(self.diagLine())"
                 self.teardown()
-                self.methodChannel?.invokeMethod("onPipError", arguments: ["message": "画中画未能启动，请重试"])
+                self.methodChannel?.invokeMethod("onPipError", arguments: ["message": message])
             }
         }
         startWatchdog = watchdog
@@ -183,8 +209,8 @@ final class PromptPipManager: NSObject {
     private func teardown() {
         startWatchdog?.cancel()
         startWatchdog = nil
-        frameTimer?.invalidate()
-        frameTimer = nil
+        displayLink?.invalidate()
+        displayLink = nil
         displayLayer?.flush()
         displayLayer = nil
         pipController = nil
@@ -360,8 +386,9 @@ extension PromptPipManager: AVPictureInPictureControllerDelegate {
     }
 
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
+        let message = "\(error.localizedDescription)\(self.diagLine())"
         teardown()
-        methodChannel?.invokeMethod("onPipError", arguments: ["message": error.localizedDescription])
+        methodChannel?.invokeMethod("onPipError", arguments: ["message": message])
     }
 }
 
