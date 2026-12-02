@@ -68,8 +68,24 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
   /// 点击录音后、原生确认开录前的启动中态。
   bool isAudioStarting = false;
 
-  /// 界面是否处于「启动中或已在录音」。
-  bool get audioActive => isAudioStarting || isAudioRecording;
+  /// 当前是否在录音页：页面切换态，与是否正在录音无关。
+  /// 录音页与录像页是两个页面：切页不自动开录，点页内录制按钮才开始录。
+  bool audioMode = false;
+
+  /// 进入录音页（只切页，不开录）。
+  void enterAudioMode() {
+    audioMode = true;
+    notifyListeners();
+  }
+
+  /// 回到录像页（只切页；录制中不切，由调用方先拦）。
+  void exitAudioMode() {
+    audioMode = false;
+    notifyListeners();
+  }
+
+  /// 界面是否处于录音页（在录音页、启动中或已在录音都算）。
+  bool get audioActive => audioMode || isAudioStarting || isAudioRecording;
 
   /// 最近一次落盘音频的路径与时长（秒）。
   String? recordedAudioPath;
@@ -520,7 +536,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
 
   /// 停止录音，返回落盘结果；失败抛出 [NativeCaptureException]。
   Future<RecordedAudio?> stopAudioRecording() async {
-    if (!audioActive) return null;
+    if (!isAudioStarting && !isAudioRecording) return null;
     _audioStartWatchdog?.cancel();
     if (!isAudioRecording) {
       // 启动中就被点停：复位态，不向原生发停止。
@@ -570,7 +586,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
 
   /// 前后镜头切换（录制中不可切）。
   Future<void> switchCamera({required bool mirror}) async {
-    if (recordingActive || audioActive) {
+    if (recordingActive || isAudioStarting || isAudioRecording) {
       lastError = NativeCaptureException('switch_busy', '录制中不能切换镜头，请先停止');
       notifyListeners();
       return;

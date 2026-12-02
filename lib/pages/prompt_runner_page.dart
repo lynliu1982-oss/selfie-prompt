@@ -71,7 +71,11 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     // 页面自己起 100ms 定时器直接读录制态 / 时长刷新，事件丢了读秒也在走。
     _uiRefreshTimer = Timer.periodic(const Duration(milliseconds: 100), (_) {
       if (!mounted) return;
-      if (_controller.recordingActive || _controller.audioActive) setState(() {});
+      if (_controller.recordingActive ||
+          _controller.isAudioStarting ||
+          _controller.isAudioRecording) {
+        setState(() {});
+      }
     });
     // 悬浮画中画状态：进页同步一次原生态；原生侧关闭 / 失败时回推刷新。
     _pipSub = _pipService.stateChanges.listen((state) {
@@ -213,7 +217,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   }
 
   Future<void> _toggleRecord() async {
-    if (_controller.audioActive) {
+    if (_controller.isAudioStarting || _controller.isAudioRecording) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('正在录音，请先停止录音再录像')),
       );
@@ -347,8 +351,32 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     }
   }
 
+  /// 切到录音页：只切换页面，不自动开录；到了录音页点录音才开始录。
+  void _enterAudioMode() {
+    if (_controller.recordingActive) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('正在录像，请先停止录像再切到录音')),
+      );
+      return;
+    }
+    _controller.enterAudioMode();
+  }
+
+  /// 切回录像页：只切换页面；正在录音时先拦住。
+  void _exitAudioMode() {
+    if (_controller.isAudioStarting || _controller.isAudioRecording) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('正在录音，请先停止录音再切到录像')),
+      );
+      return;
+    }
+    _controller.exitAudioMode();
+  }
+
   Future<void> _toggleCamera() async {
-    if (_controller.recordingActive || _controller.audioActive) {
+    if (_controller.recordingActive ||
+        _controller.isAudioStarting ||
+        _controller.isAudioRecording) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('录制中不能切换镜头，请先停止')),
       );
@@ -396,7 +424,8 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     }
   }
 
-  /// 录音模式全屏提词：无镜头画面，提示词占满全屏，底部只有停止按钮。
+  /// 录音模式全屏提词：无镜头画面，提示词占满全屏，
+  /// 底部是录音按钮＋切到录像；没在录时录音按钮是“开始录音”。
   Widget _buildAudioMode() {
     final fontSize = (_settings.fontSize + 6).clamp(14.0, 34.0);
     return Scaffold(
@@ -424,8 +453,11 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                         Container(
                           width: 10,
                           height: 10,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFFE53935),
+                          decoration: BoxDecoration(
+                            color: _controller.isAudioRecording ||
+                                    _controller.isAudioStarting
+                                ? const Color(0xFFE53935)
+                                : Colors.white54,
                             shape: BoxShape.circle,
                           ),
                         ),
@@ -433,7 +465,9 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                         Text(
                           _controller.isAudioStarting
                               ? '正在启动录音…'
-                              : '录音中 ${formatRecordElapsed(_controller.audioRecordElapsed)}',
+                              : _controller.isAudioRecording
+                                  ? '录音中 ${formatRecordElapsed(_controller.audioRecordElapsed)}'
+                                  : '录音 · 未开始',
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 16,
@@ -473,38 +507,85 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
               child: Column(
                 children: [
-                  Center(
-                    child: GestureDetector(
-                      onTap: _toggleAudioRecord,
-                      child: Container(
-                        width: 72,
-                        height: 72,
-                        decoration: const BoxDecoration(
-                          color: AppColors.danger,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Icon(Icons.stop, color: Colors.white, size: 24),
-                            const SizedBox(height: 4),
-                            Text(
-                              formatRecordElapsed(_controller.audioRecordElapsed),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 11,
+                  Row(
+                    children: [
+                      GestureDetector(
+                        onTap: _exitAudioMode,
+                        child: Container(
+                          width: 64,
+                          height: 64,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.12),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.videocam,
+                                  color: Colors.white, size: 22),
+                              SizedBox(height: 4),
+                              Text(
+                                '录像',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
-                    ),
+                      Expanded(
+                        child: Center(
+                          child: GestureDetector(
+                            onTap: _toggleAudioRecord,
+                            child: Container(
+                              width: 72,
+                              height: 72,
+                              decoration: const BoxDecoration(
+                                color: AppColors.danger,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    _controller.isAudioRecording ||
+                                            _controller.isAudioStarting
+                                        ? Icons.stop
+                                        : Icons.mic,
+                                    color: Colors.white,
+                                    size: 24,
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    _controller.isAudioRecording
+                                        ? formatRecordElapsed(
+                                            _controller.audioRecordElapsed)
+                                        : _controller.isAudioStarting
+                                            ? '启动中'
+                                            : '开始录音',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 64),
+                    ],
                   ),
                   const SizedBox(height: 10),
                   Text(
                     _controller.isAudioStarting
                         ? '正在启动录音…'
-                        : '录音中，点红色按钮停止',
+                        : _controller.isAudioRecording
+                            ? '录音中，点红色按钮停止'
+                            : '点红色按钮开始录音',
                     style: const TextStyle(color: Colors.white54, fontSize: 12),
                   ),
                 ],
@@ -711,7 +792,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
               fontSize: _settings.fontSize,
               onPrimary: _onPrimary,
               onRecord: _toggleRecord,
-              onAudioRecord: _toggleAudioRecord,
+              onAudioRecord: _enterAudioMode,
             ),
           ),
         ],
@@ -950,7 +1031,7 @@ class _ActionRow extends StatelessWidget {
           child: Align(
             alignment: Alignment.centerRight,
             child: _RoundButton(
-              label: '开始录音',
+              label: '录音',
               icon: Icons.mic,
               backgroundColor: AppColors.surface,
               onTap: onAudioRecord,
