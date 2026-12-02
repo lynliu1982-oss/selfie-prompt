@@ -76,6 +76,12 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
       if (!mounted) return;
       if (state == 'started') {
         setState(() => _pipActive = true);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('悬浮提词已弹出，直接切到抖音或视频号，小窗会浮在上面；再点右上角“悬浮”可关闭'),
+            duration: Duration(seconds: 4),
+          ),
+        );
       } else if (state == 'stopped') {
         setState(() => _pipActive = false);
       } else if (state.startsWith('error:')) {
@@ -221,7 +227,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
           final size = formatFileSize(audio.fileSizeBytes);
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('音频已保存，时长 ${audio.duration.toStringAsFixed(1)} 秒，$size'),
+              content: Text('音频已保存到“文件”App（本 iPhone → Selfie Prompt Demo），时长 ${audio.duration.toStringAsFixed(1)} 秒，$size'),
             ),
           );
         }
@@ -257,18 +263,12 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
         if (mounted) setState(() => _pipActive = false);
       } else {
         final fontSize = (_settings.fontSize * 1.5).clamp(30.0, 54.0);
+        // 只发启动请求；小窗真正弹出来后原生侧会回推 started，那时再亮状态、弹提示。
+        // 点完“悬浮”不用按 Home 键，失败了也会直接报原因，不会先报个假成功。
         await _pipService.startPip(
           text: widget.item.text,
           fontSize: fontSize,
           speed: 14,
-        );
-        if (!mounted) return;
-        setState(() => _pipActive = true);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('悬浮提词已开启，按 Home 键切到抖音或视频号，小窗会一直浮在上面；点右上角“悬浮”可关闭'),
-            duration: Duration(seconds: 4),
-          ),
         );
       }
     } on NativeCaptureException catch (e) {
@@ -397,7 +397,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                   ),
                   const SizedBox(height: 10),
                   const Text(
-                    '点停止结束录音，音频存为 m4a',
+                    '点停止结束录音，音频存为 m4a，可在“文件”App 里找到',
                     style: TextStyle(color: Colors.white54, fontSize: 12),
                   ),
                 ],

@@ -112,7 +112,26 @@ final class PromptPipManager: NSObject {
         link.add(to: .main, forMode: .common)
         self.displayLink = link
 
-        controller.startPictureInPicture()
+        // 切走 App 时自动进画中画（兜底：即使点按瞬间没能立即启动，
+        // 滑到抖音 / 视频号时小窗也会自动弹出来，不用再按 Home 键）。
+        controller.canStartPictureInPictureAutomaticallyFromInline = true
+        // 画中画要求图层里已有内容：先同步渲染一帧再启动。
+        renderFrame()
+        attemptStartPictureInPicture(controller: controller, remainingRetries: 4)
+    }
+
+    /// 立即启动画中画；图层尚未就绪（isPictureInPicturePossible 为 false）
+    /// 时延迟重试几次，而不是立刻报错。
+    private func attemptStartPictureInPicture(controller: AVPictureInPictureController, remainingRetries: Int) {
+        if controller.isPictureInPicturePossible || remainingRetries <= 0 {
+            controller.startPictureInPicture()
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self, weak controller] in
+            guard let self = self, let controller = controller, self.pipController === controller else { return }
+            self.renderFrame()
+            self.attemptStartPictureInPicture(controller: controller, remainingRetries: remainingRetries - 1)
+        }
     }
 
     private func stopPip() {
@@ -280,7 +299,8 @@ extension PromptPipManager: AVPictureInPictureSampleBufferPlaybackDelegate {
 }
 
 extension PromptPipManager: AVPictureInPictureControllerDelegate {
-    func pictureInPictureControllerWillStartPlayback(_ pictureInPictureController: AVPictureInPictureController) {
+    func pictureInPictureControllerDidStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        // 小窗真正弹出来了才报 started；点按后立即报会误导（当时可能还没起起来）。
         methodChannel?.invokeMethod("onPipStarted", arguments: nil)
     }
 
