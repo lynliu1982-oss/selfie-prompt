@@ -8,29 +8,28 @@
 <style>
   :root{color-scheme:light;--paper:#fff8ee;--ink:#423021;--muted:#795e49;--line:#ead9c4;--accent:#895024;--red:#a24033;--card:#fffdfa;--card-radius:22px;--gutter:clamp(.875rem,4vw,1.5rem);--content-width:42.5rem;font-family:"PingFang SC","Microsoft YaHei",sans-serif}
   *{box-sizing:border-box}
-  body{margin:0;min-height:100vh;padding-block-start:env(safe-area-inset-top,0px);background:linear-gradient(180deg,#fff1db 0,var(--paper) 25rem);color:var(--ink)}
+  body{margin:0;min-height:100vh;background:var(--paper);color:var(--ink)}
   button,input,select{font:inherit}
   button{cursor:pointer;color:inherit;touch-action:manipulation}
   button:active{opacity:.78}
   button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
   .shell,.dock-inner{inline-size:100%;max-inline-size:var(--content-width);margin-inline:auto;padding-inline:max(var(--gutter),env(safe-area-inset-left,0px)) max(var(--gutter),env(safe-area-inset-right,0px))}
-  header{padding:24px 0 16px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .page-header{padding-block-start:env(safe-area-inset-top,0px);border-block-end:1px solid #e9d7bb;background:linear-gradient(180deg,#ffeccc,#fff3df)}
+  .page-header .shell{padding-block:18px;display:flex;align-items:center;justify-content:space-between;gap:12px}
   .header-date{font-size:14px;font-weight:650;color:var(--accent);text-align:end;white-space:nowrap}
-  .brand{border:0;padding:0;background:none;display:flex;align-items:center;gap:10px;font-size:18px;font-weight:700;letter-spacing:.09em}
+  .brand{border:0;padding:0;background:none;display:flex;align-items:center;gap:10px;font-size:21px;font-weight:700;white-space:nowrap}
   .brand,.brand:active{opacity:1;cursor:default;-webkit-tap-highlight-color:transparent;user-select:none}
-  .mark{display:grid;place-items:center;width:36px;height:36px;border-radius:13px;background:#f8d58a;color:#684420}
+  .mark{display:grid;place-items:center;width:40px;height:40px;border-radius:13px;background:#f8d58a;color:#684420}
   svg{display:block;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-  main{padding-bottom:145px}
-  .toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px}
-  .filters{display:flex;gap:3px;align-items:center;flex-wrap:wrap;padding:3px;background:#f9ebd9;border:1px solid #edddc9;border-radius:16px}
+  main{padding-block:18px 145px}
+  .toolbar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+  .filters{display:flex;align-items:center;gap:clamp(5px,1.5vw,8px);max-inline-size:100%}
   .filter{border:1px solid transparent;background:transparent;padding:8px 12px;border-radius:12px;font-size:14px;color:var(--muted)}
-  .filter[aria-pressed="true"]{border-color:#eddbc3;background:#fffdf8;color:var(--accent);font-weight:700;box-shadow:0 2px 4px #70432313}
-  .filter{position:relative;white-space:nowrap}
-  .filters{flex-wrap:nowrap;gap:2px;padding:5px 3px}
-  .filter[data-filter]{padding-inline:5px;font-size:12px}
-  .tab-badge{position:absolute;right:-1px;top:-8px;font-size:10px;line-height:12px;color:#d93636;font-weight:700;pointer-events:none}
-  .manual-add{margin-left:auto;white-space:nowrap;background:none;border:0;color:var(--accent);font-size:12px;padding:6px 0}
-  .toolbar{gap:5px;flex-wrap:wrap}
+  .filters .filter{position:relative;min-block-size:40px;padding:0 clamp(6px,2vw,12px);border-color:#e4d5c2;background:#fffdfa;font-size:clamp(12px,3.4vw,14px);white-space:nowrap}
+  .filters .filter[aria-pressed="true"]{border-color:#d9b66a;background:#f9e2ad;color:#573820;font-weight:700}
+  .tab-badge{position:absolute;inset-block-start:-7px;inset-inline-end:2px;padding-inline:2px;border-radius:4px;background:var(--paper);color:#b8322e;font-size:10px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums;pointer-events:none}
+  .manual-add{margin-inline-start:auto;display:inline-flex;align-items:center;gap:3px;min-height:44px;padding:0 3px;border:0;background:none;color:var(--accent);font-size:12px;font-weight:700;white-space:nowrap}
+  .manual-add span{font-size:18px;line-height:1}
   .mic .wave{display:none;align-items:center;gap:3px;height:24px}
   .mic[aria-pressed="true"] svg{display:none}
   .mic[aria-pressed="true"] .wave{display:flex}
@@ -39,7 +38,7 @@
   .wave i:nth-child(3){animation-delay:-.6s}
   @keyframes mic-wave{from{transform:scaleY(.25)}to{transform:scaleY(1)}}
   @media(prefers-reduced-motion:reduce){.wave i{animation:none;transform:scaleY(.6)}}
-  .composer[data-mode="todo"] .send{background:#65ac78;color:white}
+  .composer[data-mode="todo"] .send{background:#77aa7d;color:#fff}
   .waterfall{display:flex;flex-direction:column;gap:14px}
   .reminder-row{scroll-margin-block-end:8rem;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px}
   .card{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:14px;background:var(--card);border:1px solid var(--line);border-radius:var(--card-radius);padding:clamp(.625rem,2.7vw,1rem);min-width:0}
@@ -122,7 +121,6 @@
   .pause{color:var(--accent);background:none;border:0;padding:7px 0;text-decoration:underline;font-size:12px}
   @media(max-width:540px){
     :root{--card-radius:18px}
-    header{padding:19px 0 14px}
     .toolbar{gap:4px;margin-bottom:11px}
     .filter{padding:7px 8px;font-size:13px}
     .waterfall{gap:10px}
@@ -140,20 +138,22 @@
 </style>
 </head>
 <body>
-<div class="shell">
-  <header>
+<header class="page-header">
+  <div class="shell">
     <button class="brand" type="button" id="developer-trigger"><span class="mark"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 20a2 2 0 0 0 4 0"/></svg></span>AlterMe</button>
     <time class="header-date" id="header-date"></time>
-  </header>
+  </div>
+</header>
+<div class="shell">
   <main>
     <div class="toolbar">
-      <div class="filters" aria-label="筛选提醒">
+      <div class="filters" role="group" aria-label="筛选提醒">
         <button class="filter" type="button" data-filter="all" aria-pressed="true">全部<span class="tab-badge" hidden></span></button>
         <button class="filter" type="button" data-filter="pending" aria-pressed="false">待提醒<span class="tab-badge" hidden></span></button>
         <button class="filter" type="button" data-filter="todo" aria-pressed="false">待办事件<span class="tab-badge" hidden></span></button>
         <button class="filter" type="button" data-filter="history" aria-pressed="false">已完成事件<span class="tab-badge" hidden></span></button>
       </div>
-      <button class="manual-add" id="manual-add" type="button">＋ 手动添加</button>
+      <button class="manual-add" id="manual-add" type="button"><span aria-hidden="true">＋</span>手动添加</button>
     </div>
     <div class="waterfall" id="cards"></div>
   </main>
@@ -643,7 +643,7 @@
     cards.replaceChildren();
     const now = Date.now();
     headerDate.dateTime = dateFormat.format(now);
-    headerDate.textContent = headerDateFormat.format(now);
+    headerDate.textContent = headerDateFormat.format(now).replace("星期", " 星期");
     const items = reminders.filter(item => visible(item, now)).sort((a, b) =>
       Number(Boolean(a.done)) - Number(Boolean(b.done)) ||
       Number(Boolean(a.paused)) - Number(Boolean(b.paused)) ||
