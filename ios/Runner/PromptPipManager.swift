@@ -102,7 +102,7 @@ final class PromptPipManager: NSObject {
         let layer = AVSampleBufferDisplayLayer()
         layer.videoGravity = .resizeAspect
         self.displayLayer = layer
-        let source = AVPictureInPictureControllerContentSource(sampleBufferDisplayLayer: layer, playbackDelegate: self)
+        let source = AVPictureInPictureController.ContentSource(sampleBufferDisplayLayer: layer, playbackDelegate: self)
         let controller = AVPictureInPictureController(contentSource: source)
         controller.delegate = self
         self.pipController = controller
@@ -263,6 +263,11 @@ extension PromptPipManager: AVPictureInPictureSampleBufferPlaybackDelegate {
 
     func pictureInPictureControllerIsPlaybackPaused(_ pictureInPictureController: AVPictureInPictureController) -> Bool {
         paused
+    }
+
+    func pictureInPictureControllerShouldProhibitBackgroundAudioPlayback(_ pictureInPictureController: AVPictureInPictureController) -> Bool {
+        // 本 App 的画中画只放无声提词，不播音频，不禁止后台音频。
+        false
     }
 
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, skipByInterval skipInterval: CMTime, completion completionHandler: @escaping () -> Void) {
