@@ -443,6 +443,31 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     }
   }
 
+  /// 把已落盘的视频写入系统相册（用户在停止后点“保存”时才调），
+  /// 回传是否成功与资产标识；失败抛出 [NativeCaptureException]。
+  Future<AlbumResult> saveVideoToAlbum(String path) async {
+    try {
+      final album = await capture.saveVideoToPhotos(path);
+      albumSaved = album.saved;
+      albumAssetId = album.assetId;
+      albumErrorCode = album.errorCode;
+      albumErrorMessage = album.errorMessage;
+      DiagLog.instance.log('video_saved_to_album', {
+        'saved': album.saved,
+        'assetId': album.assetId,
+        'errorCode': album.errorCode,
+      });
+      notifyListeners();
+      return album;
+    } catch (e) {
+      final err = _wrapCaptureError(e);
+      lastError = err;
+      DiagLog.instance.log('video_save_to_album_failed', {'code': err.code});
+      notifyListeners();
+      rethrow;
+    }
+  }
+
   /// 开始录音（只录麦克风，落盘 .m4a；录音时界面切全屏提示词）。
   /// 按下瞬间先进入启动中态，不等原生回调；5 秒内没起录报可见错误。
   Future<void> startAudioRecording() async {
@@ -525,6 +550,22 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
       notifyListeners();
       rethrow;
     }
+  }
+
+  /// 丢弃刚录完的结果（用户在保存确认里点“取消”后调用）：
+  /// 清掉路径 / 时长 / 大小等展示态，文件本身由调用方删除。
+  void clearLastRecordingResult() {
+    recordedPath = null;
+    recordedDuration = null;
+    recordedSizeBytes = null;
+    albumSaved = false;
+    albumAssetId = null;
+    albumErrorCode = null;
+    albumErrorMessage = null;
+    recordedAudioPath = null;
+    recordedAudioDuration = null;
+    recordedAudioSizeBytes = null;
+    notifyListeners();
   }
 
   /// 前后镜头切换（录制中不可切）。

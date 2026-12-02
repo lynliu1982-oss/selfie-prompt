@@ -503,22 +503,22 @@ final class PromptCaptureEngine: NSObject {
                     let fileSize = size?.int64Value ?? 0
                     NSLog("[PromptCapture] writer completed: %@, size=%lld", url.lastPathComponent, fileSize)
                     self.cleanupWriter()
-                    self.saveToAlbum(url: url) { album in
-                        let result: [String: Any] = [
+                    // 停止后不自动存相册：文件只留在沙盒，Dart 弹“保存 / 取消”，
+                    // 用户点保存后才调 saveVideoToPhotos 写相册；点取消则删文件。
+                    let result: [String: Any] = [
+                        "path": url.path,
+                        "duration": duration,
+                        "fileSizeBytes": fileSize,
+                        "album": ["saved": false],
+                    ]
+                    DispatchQueue.main.async {
+                        self.emit([
+                            "type": "recording",
+                            "status": "stopped",
                             "path": url.path,
                             "duration": duration,
-                            "fileSizeBytes": fileSize,
-                            "album": album,
-                        ]
-                        DispatchQueue.main.async {
-                            self.emit([
-                                "type": "recording",
-                                "status": "stopped",
-                                "path": url.path,
-                                "duration": duration,
-                            ])
-                            completion(.success(result))
-                        }
+                        ])
+                        completion(.success(result))
                     }
                 } else {
                     let underlying = writer.error ?? NSError(domain: "PromptCapture", code: -1, userInfo: nil)
@@ -604,7 +604,8 @@ final class PromptCaptureEngine: NSObject {
     }
 
     /// 以 addOnly 方式把视频写入系统相册；失败不删除沙盒文件，结果回传给 Dart。
-    private func saveToAlbum(url: URL, completion: @escaping ([String: Any]) -> Void) {
+    /// 由通道 saveVideoToPhotos 调用（用户在停止后点“保存”时才写相册）。
+    func saveToAlbum(url: URL, completion: @escaping ([String: Any]) -> Void) {
         let status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
         switch status {
         case .notDetermined:
@@ -653,6 +654,34 @@ final class PromptCaptureEngine: NSObject {
                 ])
             }
         })
+    }
+
+    /// 用系统播放器全屏预览已保存的媒体（视频 mp4 / 音频 m4a 均可播）。
+    func previewMedia(path: String, result: @escaping FlutterResult) {
+        guard FileManager.default.fileExists(atPath: path) else {
+            result(FlutterError(code: "file_missing", message: "文件不存在，可能已被删除", details: nil))
+            return
+        }
+        DispatchQueue.main.async {
+            var rootVC: UIViewController?
+            for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+                if let vc = scene.keyWindow?.rootViewController { rootVC = vc; break }
+            }
+            if rootVC == nil {
+                rootVC = UIApplication.shared.windows.first?.rootViewController
+            }
+            guard let presenter = rootVC else {
+                result(FlutterError(code: "no_presenter", message: "找不到播放页面", details: nil))
+                return
+            }
+            let player = AVPlayer(url: URL(fileURLWithPath: path))
+            let vc = AVPlayerViewController()
+            vc.player = player
+            presenter.present(vc, animated: true) {
+                player.play()
+                result(nil)
+            }
+        }
     }
 
     /// 取消录像并删除未落盘完成的文件。
@@ -1496,6 +1525,24 @@ final class PromptCaptureBridge: NSObject {
             } catch {
                 result(FlutterError(code: "unknown", message: error.localizedDescription, details: nil))
             }
+
+        case "saveVideoToPhotos":
+            guard let args = call.arguments as? [String: Any],
+                  let path = args["path"] as? String, !path.isEmpty else {
+                result(FlutterError(code: "invalid_args", message: "缺少视频文件路径", details: nil))
+                return
+            }
+            engine.saveToAlbum(url: URL(fileURLWithPath: path)) { album in
+                result(album)
+            }
+
+        case "previewMedia":
+            guard let args = call.arguments as? [String: Any],
+                  let path = args["path"] as? String, !path.isEmpty else {
+                result(FlutterError(code: "invalid_args", message: "缺少媒体文件路径", details: nil))
+                return
+            }
+            engine.previewMedia(path: path, result: result)
 
         case "stopAudioRecord":
             engine.stopAudioRecord { outcome in

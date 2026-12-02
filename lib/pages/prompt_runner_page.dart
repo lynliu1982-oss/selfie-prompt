@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -10,6 +11,7 @@ import '../pip/prompt_pip_service.dart';
 import '../capture/record_format.dart';
 import '../coordinator/selfie_prompt_controller.dart';
 import '../data/prompt_library.dart';
+import '../data/saved_recordings.dart';
 import '../diag/diag_log.dart';
 import '../prompt/prompt_text_view.dart';
 
@@ -175,10 +177,52 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     }
   }
 
+  /// 停止后确认保存：必须二选一，点框外不关闭；返回 true=保存，false=取消。
+  Future<bool> _confirmSave({
+    required String title,
+    required String content,
+  }) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: Text(title, style: const TextStyle(fontSize: 17)),
+        content: Text(content),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
+  Future<void> _deleteFile(String path) async {
+    try {
+      await File(path).delete();
+    } catch (_) {
+      // 文件已不在了也算删完。
+    }
+  }
+
   Future<void> _toggleRecord() async {
     if (_controller.audioActive) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('正在录音，请先停止录音再录像')),
+      );
+      return;
+    }
+    // 启动中再点不是取消，只是还没起起来：提示等一下，不打断启动。
+    if (_controller.isStarting) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('正在启动录像，请稍候')),
       );
       return;
     }
@@ -188,18 +232,46 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
         final video = await _controller.stopRecording();
         if (video != null && mounted) {
           final size = formatFileSize(video.fileSizeBytes);
-          final albumText = video.albumSaved
-              ? '，已存入相册'
-              : (video.albumErrorCode != null
-                    ? '，相册未保存：${video.albumErrorMessage ?? video.albumErrorCode}'
-                    : '');
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                '视频已保存，时长 ${video.duration.toStringAsFixed(1)} 秒，$size$albumText',
-              ),
-            ),
+          final save = await _confirmSave(
+            title: '保存这次录像吗？',
+            content:
+                '时长 ${video.duration.toStringAsFixed(1)} 秒，$size。\n保存后存入相册，也会出现在首页“已保存”里；取消则不保留。',
           );
+          if (!mounted) return;
+          if (save) {
+            try {
+              final album = await _controller.saveVideoToAlbum(video.path);
+              await SavedRecordings.instance.add(SavedItem(
+                id: video.path.split('/').last,
+                kind: 'video',
+                path: video.path,
+                assetId: album.assetId,
+                duration: video.duration,
+                sizeBytes: video.fileSizeBytes ?? 0,
+                createdAtMs: DateTime.now().millisecondsSinceEpoch,
+                promptTitle: widget.item.title,
+              ));
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    album.saved
+                        ? '视频已保存，可在首页“已保存”里查看，也已存入相册'
+                        : '视频已保存到“已保存”，但相册未保存：${album.errorMessage ?? album.errorCode ?? ''}',
+                  ),
+                ),
+              );
+            } on NativeCaptureException catch (e) {
+              _showError(e);
+            }
+          } else {
+            await _deleteFile(video.path);
+            _controller.clearLastRecordingResult();
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('已取消保存，视频未保留')),
+            );
+          }
         }
       } else {
         await _controller.startRecording();
@@ -219,17 +291,50 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
       );
       return;
     }
+    // 点“开始录音”后正在启动时，再点红色按钮不是取消：提示等一下，
+    // 否则启动会被打断，看起来就像“要点两次才开始录”。
+    if (_controller.isAudioStarting) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('正在启动录音，请稍候')),
+      );
+      return;
+    }
     DiagLog.instance.log('audio_record_tap', {'recording': _controller.isAudioRecording});
     try {
       if (_controller.isAudioRecording) {
         final audio = await _controller.stopAudioRecording();
         if (audio != null && mounted) {
           final size = formatFileSize(audio.fileSizeBytes);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('音频已保存到“文件”App（本 iPhone → Selfie Prompt Demo），时长 ${audio.duration.toStringAsFixed(1)} 秒，$size'),
-            ),
+          final save = await _confirmSave(
+            title: '保存这次录音吗？',
+            content:
+                '时长 ${audio.duration.toStringAsFixed(1)} 秒，$size。\n保存后会出现在首页“已保存”里，也可在“文件”App 里找到；取消则不保留。',
           );
+          if (!mounted) return;
+          if (save) {
+            await SavedRecordings.instance.add(SavedItem(
+              id: audio.path.split('/').last,
+              kind: 'audio',
+              path: audio.path,
+              duration: audio.duration,
+              sizeBytes: audio.fileSizeBytes ?? 0,
+              createdAtMs: DateTime.now().millisecondsSinceEpoch,
+              promptTitle: widget.item.title,
+            ));
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('音频已保存，可在首页“已保存”里查看，也可在“文件”App 里找到'),
+              ),
+            );
+          } else {
+            await _deleteFile(audio.path);
+            _controller.clearLastRecordingResult();
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('已取消保存，音频未保留')),
+            );
+          }
         }
       } else {
         await _controller.startAudioRecording();
@@ -396,9 +501,11 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  const Text(
-                    '点停止结束录音，音频存为 m4a，可在“文件”App 里找到',
-                    style: TextStyle(color: Colors.white54, fontSize: 12),
+                  Text(
+                    _controller.isAudioStarting
+                        ? '正在启动录音…'
+                        : '录音中，点红色按钮停止',
+                    style: const TextStyle(color: Colors.white54, fontSize: 12),
                   ),
                 ],
               ),

@@ -67,6 +67,37 @@ class RecordedVideo {
   }
 }
 
+/// 把已落盘的视频写入系统相册的结果（用户在停止后点“保存”时才调）。
+class AlbumResult {
+  /// 是否已存入相册。
+  final bool saved;
+
+  /// 相册资产标识；未保存 / 失败时为 null。
+  final String? assetId;
+
+  /// 失败的错误码；成功为 null。
+  final String? errorCode;
+
+  /// 失败的原始描述；成功为 null。
+  final String? errorMessage;
+
+  const AlbumResult({
+    this.saved = false,
+    this.assetId,
+    this.errorCode,
+    this.errorMessage,
+  });
+
+  factory AlbumResult.fromMap(Map<dynamic, dynamic> map) {
+    return AlbumResult(
+      saved: map['saved'] == true,
+      assetId: map['assetId'] as String?,
+      errorCode: map['errorCode'] as String?,
+      errorMessage: map['errorMessage'] as String?,
+    );
+  }
+}
+
 /// 一次纯音频录制落盘结果（.m4a，不进相册）。
 class RecordedAudio {
   /// 应用 Documents 目录下的 m4a 绝对路径。
@@ -215,11 +246,22 @@ class NativeCaptureService {
   /// 开始录像（前置视频 + 麦克风音频，写 H.264/AAC mp4）。
   Future<void> startRecord() => _invokeVoid('startRecord');
 
-  /// 停止录像，返回保存路径、时长、文件大小与相册结果。
+  /// 停止录像，返回保存路径、时长与文件大小；相册此时尚未保存
+  /// （用户在停止后的确认框点“保存”才调 [saveVideoToPhotos] 写相册）。
   Future<RecordedVideo> stopRecord() async {
     final raw = await _invokeMap('stopRecord');
     return RecordedVideo.fromMap(raw);
   }
+
+  /// 把已落盘的视频写入系统相册（addOnly），返回是否成功与资产标识。
+  Future<AlbumResult> saveVideoToPhotos(String path) async {
+    final raw = await _invokeMap('saveVideoToPhotos', {'path': path});
+    return AlbumResult.fromMap(raw);
+  }
+
+  /// 用系统播放器全屏预览已保存的媒体（视频 mp4 / 音频 m4a）。
+  Future<void> previewMedia(String path) =>
+      _invokeVoid('previewMedia', {'path': path});
 
   /// 开始纯音频录制（只录麦克风，落盘 .m4a）。
   Future<void> startAudioRecord() => _invokeVoid('startAudioRecord');
@@ -276,7 +318,10 @@ class NativeCaptureService {
   Future<dynamic> _invokeRaw(String method, [Object? arguments]) async {
     final timeout = method == 'startRecognition'
         ? const Duration(minutes: 3)
-        : callTimeout;
+        : method == 'saveVideoToPhotos'
+            // 首次保存会弹系统相册权限框，等用户点允许需要留足时间。
+            ? const Duration(seconds: 60)
+            : callTimeout;
     try {
       return await _methodChannel
           .invokeMethod(method, arguments)

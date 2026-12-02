@@ -5,6 +5,7 @@ import '../data/prompt_library.dart';
 import '../diag/diag_log.dart';
 import 'editor_page.dart';
 import 'prompt_runner_page.dart';
+import 'saved_page.dart';
 import 'settings_page.dart';
 
 /// 首页：提示词库。
@@ -17,10 +18,20 @@ class LibraryPage extends StatefulWidget {
   State<LibraryPage> createState() => _LibraryPageState();
 }
 
-class _LibraryPageState extends State<LibraryPage> {
+class _LibraryPageState extends State<LibraryPage>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabController;
+  int _tabIndex = 0;
+
   @override
   void initState() {
     super.initState();
+    _tabController = TabController(length: 2, vsync: this);
+    _tabController.addListener(() {
+      if (mounted && _tabController.index != _tabIndex) {
+        setState(() => _tabIndex = _tabController.index);
+      }
+    });
     DiagLog.instance.log('library_open', {'count': widget.library.items.length});
     widget.library.addListener(_refresh);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -30,6 +41,7 @@ class _LibraryPageState extends State<LibraryPage> {
 
   @override
   void dispose() {
+    _tabController.dispose();
     widget.library.removeListener(_refresh);
     super.dispose();
   }
@@ -146,13 +158,15 @@ class _LibraryPageState extends State<LibraryPage> {
     final items = widget.library.items;
 
     return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _create,
-        backgroundColor: AppColors.accent,
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.add),
-        label: const Text('新建提示词'),
-      ),
+      floatingActionButton: _tabIndex == 0
+          ? FloatingActionButton.extended(
+              onPressed: _create,
+              backgroundColor: AppColors.accent,
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.add),
+              label: const Text('新建提示词'),
+            )
+          : null,
       body: SafeArea(
         child: Column(
           children: [
@@ -177,24 +191,41 @@ class _LibraryPageState extends State<LibraryPage> {
                 ],
               ),
             ),
+            TabBar(
+              controller: _tabController,
+              indicatorColor: AppColors.accent,
+              labelColor: Colors.white,
+              unselectedLabelColor: AppColors.textSecondary,
+              tabs: const [
+                Tab(text: '提词'),
+                Tab(text: '已保存'),
+              ],
+            ),
             Expanded(
-              child: items.isEmpty
-                  ? _EmptyState(
-                      onRestore: () => widget.library.restoreSample(),
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-                      itemCount: items.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 10),
-                      itemBuilder: (context, index) {
-                        final item = items[index];
-                        return _PromptCard(
-                          item: item,
-                          onTap: () => _start(item),
-                          onMenu: () => _showItemMenu(item),
-                        );
-                      },
-                    ),
+              child: TabBarView(
+                controller: _tabController,
+                children: [
+                  items.isEmpty
+                      ? _EmptyState(
+                          onRestore: () => widget.library.restoreSample(),
+                        )
+                      : ListView.separated(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+                          itemCount: items.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 10),
+                          itemBuilder: (context, index) {
+                            final item = items[index];
+                            return _PromptCard(
+                              item: item,
+                              onTap: () => _start(item),
+                              onMenu: () => _showItemMenu(item),
+                            );
+                          },
+                        ),
+                  const SavedPage(),
+                ],
+              ),
             ),
           ],
         ),
