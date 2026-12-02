@@ -1,0 +1,1305 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fff8ee">
+<title>AlterMe · 我的提醒</title>
+<style>
+  :root{color-scheme:light;--paper:#fff8ee;--ink:#423021;--muted:#795e49;--line:#ead9c4;--accent:#895024;--red:#a24033;--card:#fffdfa;--card-radius:22px;--gutter:clamp(.875rem,4vw,1.5rem);--content-width:42.5rem;font-family:"PingFang SC","Microsoft YaHei",sans-serif}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;padding-block-start:env(safe-area-inset-top,0px);background:linear-gradient(180deg,#fff1db 0,var(--paper) 25rem);color:var(--ink)}
+  button,input,select{font:inherit}
+  button{cursor:pointer;color:inherit;touch-action:manipulation}
+  button:active{opacity:.78}
+  button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+  .shell,.dock-inner{inline-size:100%;max-inline-size:var(--content-width);margin-inline:auto;padding-inline:max(var(--gutter),env(safe-area-inset-left,0px)) max(var(--gutter),env(safe-area-inset-right,0px))}
+  header{padding:24px 0 16px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .header-date{font-size:14px;font-weight:650;color:var(--accent);text-align:end;white-space:nowrap}
+  .brand{border:0;padding:0;background:none;display:flex;align-items:center;gap:10px;font-size:18px;font-weight:700;letter-spacing:.09em}
+  .brand,.brand:active{opacity:1;cursor:default;-webkit-tap-highlight-color:transparent;user-select:none}
+  .mark{display:grid;place-items:center;width:36px;height:36px;border-radius:13px;background:#f8d58a;color:#684420}
+  svg{display:block;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  main{padding-bottom:145px}
+  .toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px}
+  .filters{display:flex;gap:3px;align-items:center;flex-wrap:wrap;padding:3px;background:#f9ebd9;border:1px solid #edddc9;border-radius:16px}
+  .filter{border:1px solid transparent;background:transparent;padding:8px 12px;border-radius:12px;font-size:14px;color:var(--muted)}
+  .filter[aria-pressed="true"]{border-color:#eddbc3;background:#fffdf8;color:var(--accent);font-weight:700;box-shadow:0 2px 4px #70432313}
+  .filter{position:relative;white-space:nowrap}
+  .filters{flex-wrap:nowrap;gap:2px;padding:5px 3px}
+  .filter[data-filter]{padding-inline:5px;font-size:12px}
+  .tab-badge{position:absolute;right:-1px;top:-8px;font-size:10px;line-height:12px;color:#d93636;font-weight:700;pointer-events:none}
+  .manual-add{margin-left:auto;white-space:nowrap;background:none;border:0;color:var(--accent);font-size:12px;padding:6px 0}
+  .toolbar{gap:5px;flex-wrap:wrap}
+  .mic .wave{display:none;align-items:center;gap:3px;height:24px}
+  .mic[aria-pressed="true"] svg{display:none}
+  .mic[aria-pressed="true"] .wave{display:flex}
+  .wave i{width:3px;height:22px;border-radius:3px;background:currentColor;animation:mic-wave .8s ease-in-out infinite alternate}
+  .wave i:nth-child(2n){animation-delay:-.35s}
+  .wave i:nth-child(3){animation-delay:-.6s}
+  @keyframes mic-wave{from{transform:scaleY(.25)}to{transform:scaleY(1)}}
+  @media(prefers-reduced-motion:reduce){.wave i{animation:none;transform:scaleY(.6)}}
+  .composer[data-mode="todo"] .send{background:#65ac78;color:white}
+  .waterfall{display:flex;flex-direction:column;gap:14px}
+  .reminder-row{scroll-margin-block-end:8rem;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px}
+  .card{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:center;gap:14px;background:var(--card);border:1px solid var(--line);border-radius:var(--card-radius);padding:clamp(.625rem,2.7vw,1rem);min-width:0}
+  .swipe-area{position:relative;min-inline-size:0;border-radius:var(--card-radius);overflow:hidden;touch-action:pan-y}
+  .swipe-delete{position:absolute;inset-block:0;inset-inline-start:0;width:max-content;min-inline-size:44px;padding-inline:1rem;border:0;background:var(--red);color:white;font-weight:650;visibility:hidden}
+  .swipe-area[data-open] .swipe-delete,.swipe-area[data-dragging] .swipe-delete{visibility:visible}
+  .swipe-area .card{position:relative;transform:var(--swipe-transform,none);transition:transform .18s ease-out}
+  .swipe-area[data-dragging] .card{transition:none;user-select:none}
+  .swipe-delete:focus-visible{outline-offset:-4px}
+  .card[data-paused="true"],.card[data-done="true"]{background:#f9efe3;border-color:#e9d9c6}
+  .card[data-done="false"]{cursor:pointer}
+  .card-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+  .card h2{min-inline-size:0;font-size:19px;line-height:1.35;margin:0;overflow-wrap:anywhere}
+  .card[data-done="true"]{--completed-ink:#79685a;color:var(--completed-ink)}
+  .card[data-done="true"] :is(.event-date span,.repeat select,.timing){color:var(--completed-ink)}
+  .card[data-done="true"] :is(button,select){cursor:default;opacity:1;-webkit-text-fill-color:currentColor}
+  .card[data-done="true"] :is(.title-button,.timing):hover{text-decoration:none;background:none}
+  .card[data-done="true"] .alarm-toggle{color:var(--completed-ink);background:transparent}
+  .title-button{font:inherit;text-align:left;border:0;padding:0;background:none;overflow-wrap:anywhere;max-width:100%}
+  .title-button:hover{text-decoration:underline;text-underline-offset:4px}
+  .event-date{align-self:stretch;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:4px;min-inline-size:3.5rem;padding:7px 9px;border-radius:13px;background:#fbefdc;color:var(--accent);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .todo-convert{grid-column:2;align-self:center;justify-self:end;min-height:44px;padding:0 2px;border:0;background:none;color:var(--accent);font-size:13px;white-space:nowrap}
+  .todo-convert:hover{text-decoration:underline}
+  .todo-label{background:#e4f2e5;color:#355e3e}
+  .event-date strong{font-size:19px;letter-spacing:-.035em}
+  .event-date span{color:var(--muted);font-size:12px}
+  .card-body{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;column-gap:8px}
+  .settings{grid-column:1;margin-top:5px;font-size:12px}
+  .schedule-settings{min-inline-size:0;display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px}
+  .repeat{display:flex;align-items:center;white-space:nowrap}
+  .repeat select{min-height:30px;padding:0 2px;background:transparent;border:0;color:var(--ink);font-size:12px}
+  .alarm-toggle{justify-self:end;display:grid;place-items:center;width:48px;height:44px;border:1px solid transparent;border-radius:9px;background:none;color:var(--muted);padding:0}
+  .alarm-control{grid-column:2;grid-row:1 / span 2;align-self:start;display:grid;justify-items:center;gap:2px;color:var(--muted);font-size:11px;white-space:nowrap}
+  .alarm-toggle svg{width:27px;height:27px}
+  .alarm-toggle[aria-checked="true"]{border-color:#eed2c8;background:#ffe9df;color:var(--red)}
+  .card[data-paused="true"] .alarm-toggle{opacity:.62}
+  .timing{border:0;background:none;padding:5px 0;color:var(--accent);white-space:nowrap}
+  .done{display:grid;place-items:center;width:44px;height:44px;border:0;border-radius:8px;background:none;padding:0;color:var(--muted)}
+  .done:hover,.timing:hover{background:#f8e6cd;border-radius:8px}
+  .done-mark{display:grid;place-items:center;width:18px;height:18px;border:1px solid currentColor;border-radius:50%;font-size:12px}
+  .done[aria-pressed="true"] .done-mark{position:relative;overflow:visible;background:var(--accent);border:2px solid var(--accent);box-shadow:inset 0 1px 1px #ffffff45,0 1px 2px #754a2c50}
+  .done[aria-pressed="true"] .done-mark::after{content:"";position:absolute;left:1px;top:-6px;width:22px;height:20px;background:center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 20'%3E%3Cpath d='M2 12l5 5L20 3' fill='none' stroke='%23fff7e6' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");filter:drop-shadow(0 1px 0 #63351760)}
+  .empty{margin:0;padding:18px;color:var(--muted);border:1px dashed var(--line);border-radius:14px}
+  .dock{position:fixed;bottom:0;left:0;right:0;background:linear-gradient(transparent,var(--paper) 28%);padding:16px 0 max(15px,env(safe-area-inset-bottom));z-index:2}
+  .dock-inner{--gutter:clamp(.65rem,3.6vw,1.5rem)}
+  .feedback{margin:0 0 7px;font-size:12px;color:var(--muted);text-align:center}
+  .feedback:empty{display:none}
+  .composer{display:flex;gap:10px;align-items:center;background:#fffdfa;border:1px solid #ddc2a5;color:var(--ink);border-radius:24px;padding:8px 9px;box-shadow:0 8px 26px #81502125}
+  .mic,.send{display:grid;place-items:center;width:46px;height:44px;border:0;border-radius:14px;flex:none}
+  .mic{background:#f9ecdb;color:var(--accent)}
+  .mic[aria-pressed="true"]{background:#ab4938;color:#fff}
+  .send{background:#f8cf7e;color:#573519}
+  .composer input{min-inline-size:0;flex:1;border:0;background:none;color:var(--ink);padding:9px 0;font-size:1rem}
+  .composer input::placeholder{color:var(--muted)}
+  .composer input:focus{outline:none}
+  .composer:focus-within{border-color:var(--accent)}
+  .fields input:focus-visible,.fields select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+  dialog{border:1px solid var(--line);border-radius:23px;background:var(--card);color:var(--ink);padding:22px;width:min(100% - 32px,455px)}
+  dialog::backdrop{background:#452a1b80}
+  .editor-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:15px}
+  .editor-head h2{margin:0;font-size:21px}
+  .close{background:none;border:0;font-size:23px;line-height:1}
+  .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .fields label{display:grid;gap:5px;font-size:12px;color:var(--muted);min-width:0}
+  .fields .wide{grid-column:1/-1}
+  .fields input:not([type=checkbox]),.fields select{display:block;inline-size:100%;min-inline-size:0;max-inline-size:100%;block-size:42px;border:1px solid var(--line);padding:0 8px;border-radius:8px;background:#fff;color:var(--ink)}
+  .repeat-interval{min-inline-size:0;margin:0;padding:0;border:0}
+  .repeat-interval legend{padding:0 0 5px;color:var(--muted);font-size:12px}
+  .repeat-interval-controls{display:grid;grid-template-columns:minmax(0,1fr) minmax(6.5rem,1fr);gap:8px}
+  .fields [hidden]{display:none}
+  .fields input:is([type=date],[type=time]){-webkit-appearance:none;appearance:none;text-align:start}
+  .fields input:is([type=date],[type=time])::-webkit-date-and-time-value{min-height:0;margin:0;text-align:start}
+  .alarm-options{display:grid;gap:10px;padding:0;border:0}
+  @media(max-width:360px){.fields{grid-template-columns:minmax(0,1fr)}}
+  .timing-options{display:grid;gap:6px}
+  .timing-option{min-height:44px;padding:8px 12px;text-align:start;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-size:15px}
+  .timing-option[aria-pressed="true"]{border-color:var(--accent);color:var(--accent);background:#fff6e8}
+  .editor-foot{display:flex;align-items:center;gap:12px;margin-top:16px}
+  .save{margin-left:auto;background:var(--accent);color:white;border:0;border-radius:10px;padding:9px 13px;white-space:nowrap}
+  .pause{color:var(--accent);background:none;border:0;padding:7px 0;text-decoration:underline;font-size:12px}
+  @media(max-width:540px){
+    :root{--card-radius:18px}
+    header{padding:19px 0 14px}
+    .toolbar{gap:4px;margin-bottom:11px}
+    .filter{padding:7px 8px;font-size:13px}
+    .waterfall{gap:10px}
+    .reminder-row{gap:4px}
+    .card{gap:clamp(.4rem,2.2vw,.65rem)}
+    .event-date{min-inline-size:3rem;padding-inline:5px}
+    .card h2{font-size:16px}
+    .event-date strong{font-size:16px}
+    .settings{font-size:11px}
+    .schedule-settings{gap:2px 6px}
+    .repeat select{font-size:12px;padding:0}
+  }
+  @media(max-width:365px){.toolbar{flex-wrap:wrap}.alarm-control{font-size:10px}}
+  @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <header>
+    <button class="brand" type="button" id="developer-trigger"><span class="mark"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 20a2 2 0 0 0 4 0"/></svg></span>AlterMe</button>
+    <time class="header-date" id="header-date"></time>
+  </header>
+  <main>
+    <div class="toolbar">
+      <div class="filters" aria-label="筛选提醒">
+        <button class="filter" type="button" data-filter="all" aria-pressed="true">全部<span class="tab-badge" hidden></span></button>
+        <button class="filter" type="button" data-filter="pending" aria-pressed="false">待提醒<span class="tab-badge" hidden></span></button>
+        <button class="filter" type="button" data-filter="todo" aria-pressed="false">待办事件<span class="tab-badge" hidden></span></button>
+        <button class="filter" type="button" data-filter="history" aria-pressed="false">已完成事件<span class="tab-badge" hidden></span></button>
+      </div>
+      <button class="manual-add" id="manual-add" type="button">＋ 手动添加</button>
+    </div>
+    <div class="waterfall" id="cards"></div>
+  </main>
+</div>
+<div class="dock">
+  <div class="dock-inner">
+    <p class="feedback" id="feedback" role="status"></p>
+    <p class="feedback" id="notification-status" role="status"></p>
+    <p class="feedback" id="calendar-status" role="status"></p>
+    <button type="button" class="filter" id="exact-settings" hidden>允许准点通知</button>
+    <noscript><p class="feedback">当前预览无法运行交互脚本。请在支持 JavaScript 的浏览器中打开网页。</p></noscript>
+    <form class="composer" id="composer">
+      <button type="button" class="mic" id="mic" aria-label="语音输入" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-3 0h6"/></svg><span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></button>
+      <input id="phrase" type="text" maxlength="140" autocomplete="off" aria-label="想提醒什么" placeholder="说一句，比如「明天下午三点开会」">
+      <button class="send" type="submit" aria-label="添加事件"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+    </form>
+  </div>
+</div>
+<dialog id="timing-dialog" aria-labelledby="timing-heading">
+  <form method="dialog">
+    <div class="editor-head"><h2 id="timing-heading">提醒时间</h2><button class="close" type="submit" aria-label="关闭" autofocus>×</button></div>
+  </form>
+  <div class="timing-options">
+    <button type="button" class="timing-option" data-minutes="0">准时提醒</button>
+    <button type="button" class="timing-option" data-minutes="15">提前 15 分钟</button>
+    <button type="button" class="timing-option" data-minutes="60">提前 1 小时</button>
+    <button type="button" class="timing-option" data-minutes="240">提前 4 小时</button>
+    <button type="button" class="timing-option" data-minutes="1440">提前一天</button>
+    <button type="button" class="timing-option" id="custom-timing">自定义时间</button>
+  </div>
+</dialog>
+<dialog id="editor" aria-labelledby="editor-heading">
+  <form id="editor-form">
+    <div class="editor-head"><h2 id="editor-heading">编辑提醒</h2><button class="close" type="button" aria-label="关闭" autofocus>×</button></div>
+    <div class="fields">
+      <label class="wide">提醒内容<input name="title" maxlength="140" required></label>
+      <label data-scheduled>事件日期<input name="date" type="date" required></label>
+      <label data-scheduled>事件时间<input name="time" type="time" required></label>
+      <label data-scheduled>提醒日期<input name="alertDate" type="date" required></label>
+      <label data-scheduled>提醒时间<input name="alertTime" type="time" required></label>
+      <label data-scheduled>提醒频率<select name="repeat"></select></label>
+      <fieldset class="wide repeat-interval" id="custom-repeat" hidden>
+        <legend>每隔</legend>
+        <div class="repeat-interval-controls">
+          <input aria-label="周期数字" type="number" name="repeatInterval" inputmode="numeric" min="1" max="999" step="1" required disabled>
+          <select aria-label="周期单位" name="repeatUnit" disabled>
+            <option value="hour">小时</option><option value="day">天</option><option value="week">周</option><option value="month">月</option><option value="year">年</option>
+          </select>
+        </div>
+      </fieldset>
+      <label>地点<input name="location" maxlength="80" placeholder="选填"></label>
+      <div class="wide" data-scheduled><button type="button" class="filter" id="alarm-choice">闹钟响铃：无闹钟</button></div>
+    </div>
+    <div class="editor-foot"><button class="pause" type="button" hidden>暂停提醒</button><button class="pause" id="export-calendar" type="button" hidden>导出到日历</button><button class="save" type="submit">保存</button></div>
+  </form>
+</dialog>
+<dialog id="developer-dialog" aria-labelledby="developer-heading">
+  <div class="editor-head"><h2 id="developer-heading">开发者 · 语音诊断</h2></div>
+  <pre id="speech-diagnostics" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+  <form method="dialog" class="editor-foot">
+    <button type="button" class="pause" id="refresh-speech-diagnostics">刷新</button>
+    <button type="submit" class="save">关闭</button>
+  </form>
+</dialog>
+<dialog id="alarm-permission" aria-labelledby="alarm-permission-heading">
+  <div class="editor-head"><h2 id="alarm-permission-heading">需要闹钟权限</h2></div>
+  <p id="alarm-permission-message">请在系统设置中允许此 App 使用闹钟。</p>
+  <form method="dialog" class="editor-foot">
+    <button type="submit" class="pause">取消</button>
+    <button type="button" class="save" id="alarm-settings">打开设置</button>
+  </form>
+</dialog>
+<dialog id="alarm-dialog" aria-labelledby="alarm-heading">
+  <form method="dialog" id="alarm-form">
+    <div class="editor-head"><h2 id="alarm-heading">闹钟响铃</h2><button class="close" type="submit" value="cancel" aria-label="关闭">×</button></div>
+    <fieldset class="alarm-options" aria-label="响铃方式">
+      <label><input type="radio" name="ring" value="off" checked>无闹钟</label>
+      <label><input type="radio" name="ring" value="on">闹钟响铃</label>
+    </fieldset>
+    <div class="editor-foot"><button class="save" type="submit" value="confirm">确定</button></div>
+  </form>
+</dialog>
+<script>
+  const timeZone = "Asia/Shanghai";
+  const dateFormat = new Intl.DateTimeFormat("en-CA", { timeZone, year:"numeric", month:"2-digit", day:"2-digit" });
+  const clockFormat = new Intl.DateTimeFormat("en-GB", { timeZone, hour:"2-digit", minute:"2-digit", hourCycle:"h23" });
+  const today = dateFormat.format(new Date());
+  const headerDate = document.querySelector("#header-date");
+  const headerDateFormat = new Intl.DateTimeFormat("zh-CN", { timeZone, month:"long", day:"numeric", weekday:"long" });
+  const recurrence = { none:"一次性提醒", day:"每天", week:"每周", month:"每月", year:"每年" };
+  const storageKey = "shiji-home-demo-v1";
+  const cards = document.querySelector("#cards");
+  const filterButtons = [...document.querySelectorAll("[data-filter]")];
+  const dialog = document.querySelector("#editor");
+  const timingDialog = document.querySelector("#timing-dialog");
+  const timingPresets = timingDialog.querySelectorAll("[data-minutes]");
+  let timingItem;
+  const editor = document.querySelector("#editor-form");
+  const fields = editor.elements;
+  const phrase = document.querySelector("#phrase");
+  const mic = document.querySelector("#mic");
+  const feedback = document.querySelector("#feedback");
+  const pauseButton = editor.querySelector(".pause");
+  const alarmDialog = document.querySelector("#alarm-dialog");
+  const alarmChoice = document.querySelector("#alarm-choice");
+  const alarmOptions = document.querySelector("#alarm-form").elements.ring;
+  const alarmAccess = window.shijiAlarmAccess;
+  const alarmPermission = document.querySelector("#alarm-permission");
+  const alarmPermissionMessage = document.querySelector("#alarm-permission-message");
+  const alarmSettings = document.querySelector("#alarm-settings");
+  let checkingAlarmPermission = false;
+  let editedAlarm = false;
+
+  async function allowAlarmAction() {
+    if (!alarmAccess) return true;
+    if (checkingAlarmPermission || alarmPermission.open) return false;
+    checkingAlarmPermission = true;
+    try {
+      const { state } = await alarmAccess.requestAccess();
+      if (state === "authorized") return true;
+      alarmSettings.hidden = state !== "denied";
+      alarmPermissionMessage.textContent = state === "unsupported"
+        ? "系统闹钟需要 iOS 26 或更新版本。"
+        : "请在系统设置的此 App 页面中开启「闹钟」。";
+    } catch {
+      alarmSettings.hidden = false;
+      alarmPermissionMessage.textContent = "无法确认闹钟权限，请前往系统设置检查。";
+    } finally {
+      checkingAlarmPermission = false;
+    }
+    if (!alarmPermission.open) alarmPermission.showModal();
+    return false;
+  }
+
+  alarmSettings.addEventListener("click", async () => {
+    alarmSettings.disabled = true;
+    try {
+      const { opened } = await alarmAccess.openSettings();
+      if (opened) alarmPermission.close();
+      else alarmPermissionMessage.textContent = "请手动打开「设置 → App → Alert Me」，开启「闹钟」。";
+    } catch {
+      alarmPermissionMessage.textContent = "请手动打开「设置 → App → Alert Me」，开启「闹钟」。";
+    } finally {
+      alarmSettings.disabled = false;
+    }
+  });
+  let filter = "all";
+  let manualItem = null;
+  let editingId;
+  let convertingTodo = false;
+  let customAlertDate = false;
+  let customAlertTime = false;
+  let closeSwipe;
+
+  function shiftDate(date, days) {
+    const shifted = new Date(date + "T12:00:00Z");
+    shifted.setUTCDate(shifted.getUTCDate() + days);
+    return shifted.toISOString().slice(0, 10);
+  }
+
+  function sample(id, title, day, time, alertTime, repeat, urgent = false, location = "", paused = false) {
+    const date = shiftDate(today, day);
+    return { id, title, date, time, alertDate:date, alertTime, repeat, urgent, location, paused, example:true };
+  }
+
+  function load() {
+    try {
+      const saved = localStorage.getItem(storageKey);
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return [
+      sample("1", "提交项目方案", 0, "18:00", "17:30", "none", true),
+      sample("2", "下班后去取洗好的衣服，记得带上取衣小票", 0, "19:30", "19:00", "none", false, "小区南门干洗店"),
+      sample("3", "打电话确认周末聚餐", 1, "20:00", "19:45", "week"),
+      { ...sample("4", "交房租", 2, "12:00", "12:00", "month", true), alertDate:shiftDate(today, 1) },
+      { ...sample("5", "带门禁卡", 1, "08:20", "08:10", "day"), done:true },
+      sample("6", "取给妈妈订的生日蛋糕，核对蜡烛和贺卡", 12, "10:00", "09:00", "year", false, "社区面包房 · 前台", true)
+    ];
+  }
+
+  let reminders = load();
+
+  function persist() {
+    try { localStorage.setItem(storageKey, JSON.stringify(reminders)); }
+    catch { feedback.textContent = "当前浏览器无法保存，刷新后会恢复示例。"; }
+  }
+
+  const calendarStatus = document.querySelector("#calendar-status");
+  const calendarBridge = window.shijiCalendar;
+  const calendarExport = document.querySelector("#export-calendar");
+  const calendarFrequencies = { hour:"HOURLY", day:"DAILY", week:"WEEKLY", month:"MONTHLY", year:"YEARLY" };
+  let calendarVersion = 0;
+
+  function calendarEvent(item) {
+    const startsAt = Date.parse(item.date + "T" + item.time + ":00+08:00");
+    return { id:item.id, title:item.title, startsAt, location:item.location || "", repeat:item.repeat, repeatInterval:item.repeatInterval || 1 };
+  }
+
+  async function syncCalendar(askPermission = false) {
+    if (!calendarBridge) return;
+    const version = ++calendarVersion;
+    const events = reminders.filter(item => !item.todo && !item.example).map(calendarEvent)
+      .filter(event => Number.isFinite(event.startsAt));
+    try {
+      const { state } = await calendarBridge.sync(events, askPermission);
+      if (version !== calendarVersion) return;
+      calendarStatus.textContent = state === "ready"
+        ? (askPermission ? "已同步到系统日历。" : "")
+        : askPermission ? "日历访问未开启，可在系统设置中授权。" : "";
+    } catch (error) {
+      if (version === calendarVersion) calendarStatus.textContent = "日历同步失败，请检查日历账户后重试。";
+      console.error(error);
+    }
+  }
+
+  calendarExport.addEventListener("click", async () => {
+    const item = reminders.find(reminder => reminder.id === editingId);
+    if (!item || item.todo) return;
+    const event = calendarEvent(item);
+    if (window.shijiCalendarEditor) {
+      try { await window.shijiCalendarEditor.open(event); }
+      catch { calendarStatus.textContent = "无法打开系统日历。"; }
+      return;
+    }
+    const stamp = time => new Date(time).toISOString().replace(/[-:]|\.\d{3}/g, "");
+    const escape = value => value.replace(/\\/g, "\\\\").replace(/\r?\n/g, "\\n").replace(/[;,]/g, character => "\\" + character);
+    const rule = calendarFrequencies[event.repeat];
+    const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Shiji//Reminder//ZH", "BEGIN:VEVENT",
+      "UID:" + event.id + "@shiji", "DTSTAMP:" + stamp(Date.now()), "DTSTART:" + stamp(event.startsAt),
+      "DTEND:" + stamp(event.startsAt + 1800000), "SUMMARY:" + escape(event.title),
+      "LOCATION:" + escape(event.location), ...(rule ? ["RRULE:FREQ=" + rule + ";INTERVAL=" + event.repeatInterval] : []),
+      "END:VEVENT", "END:VCALENDAR", ""];
+    const url = URL.createObjectURL(new Blob([lines.join("\r\n")], { type:"text/calendar;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "shiji.ics";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  const notificationStatus = document.querySelector("#notification-status");
+  const exactSettings = document.querySelector("#exact-settings");
+  const notificationBridge = window.shijiNotifications;
+  let syncVersion = 0;
+
+  async function syncNotifications(askPermission = false) {
+    if (!notificationBridge) {
+      if (askPermission) notificationStatus.textContent = "已保存在网页，退出后通知需在手机 App 中启用。";
+      return;
+    }
+    const version = ++syncVersion;
+    try {
+      const result = await notificationBridge.sync(reminders.filter(item => !item.todo), askPermission);
+      if (version !== syncVersion) return;
+      exactSettings.hidden = result.notification !== "inexact" && result.alarm !== "exact";
+      const alarmMessage = ({
+        unsupported: "此系统版本不支持闹钟。",
+        permission: "闹钟权限未开启，可在系统设置中授权。",
+        exact: "请开启准点通知权限，以使用紧急闹钟。",
+        partial: "部分紧急闹钟未能安排。"
+      })[result.alarm];
+      const notificationMessage = ({
+        scheduled: askPermission || alarmMessage ? "已安排系统通知。" : "",
+        permission: "未开启通知权限，可在系统设置中开启「AlterMe」通知。",
+        inexact: "已安排普通通知，送达时间可能延迟。",
+        empty: askPermission && !result.usedAlarm && !alarmMessage ? "没有安排在未来的提醒。" : ""
+      })[result.notification];
+      notificationStatus.textContent = [
+        askPermission && result.usedAlarm ? "已安排紧急闹钟。" : "",
+        alarmMessage,
+        notificationMessage
+      ].filter(Boolean).join(" ");
+    } catch (error) {
+      if (version === syncVersion) notificationStatus.textContent = "通知安排失败。请检查权限后重新打开 App。";
+      console.error(error);
+    }
+  }
+
+  exactSettings.addEventListener("click", async () => {
+    try {
+      await notificationBridge.openExactSettings();
+    } catch {
+      notificationStatus.textContent = "请在系统设置的「闹钟和提醒」中允许「AlterMe」。";
+    }
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      syncNotifications();
+      syncCalendar();
+    }
+  });
+
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  const repeatUnits = { hour:"小时", day:"天", week:"周", month:"月", year:"年" };
+  const usesCustomRepeat = (unit, interval) => unit === "hour" || (interval > 1 && Boolean(repeatUnits[unit]));
+
+  function setOptions(select, value, interval = 1) {
+    for (const [key, label] of Object.entries(recurrence)) select.add(new Option(label, key));
+    if (usesCustomRepeat(value, interval)) {
+      const saved = new Option("每 " + interval + " " + repeatUnits[value], "saved-custom");
+      if (value === "day" && interval === 30) {
+        saved.hidden = true;
+        saved.disabled = true;
+      }
+      select.add(saved);
+    }
+    select.add(new Option("自定义周期", "custom"));
+    select.value = usesCustomRepeat(value, interval) ? "saved-custom" : value;
+  }
+
+  function updateRepeatFields() {
+    const custom = !fields.repeat.disabled && fields.repeat.value === "custom";
+    editor.querySelector("#custom-repeat").hidden = !custom;
+    fields.repeatInterval.disabled = !custom;
+    fields.repeatUnit.disabled = !custom;
+  }
+
+  function shortDate(date) {
+    const [, month, day] = date.split("-");
+    return month + "-" + day;
+  }
+
+  function timingOffset(item) {
+    const event = Date.parse(item.date + "T" + item.time + ":00+08:00");
+    const alert = Date.parse(item.alertDate + "T" + item.alertTime + ":00+08:00");
+    return Math.round((event - alert) / 60000);
+  }
+
+  function timingLabel(item) {
+    const minutes = timingOffset(item);
+    if (minutes === 0) return "准时提醒";
+    if (minutes > 0 && minutes % 1440 === 0) return "提前" + minutes / 1440 + "天提醒";
+    if (minutes > 0 && minutes % 60 === 0) return "提前" + minutes / 60 + "小时提醒";
+    if (minutes > 0 && minutes < 60) return "提前" + minutes + "分钟提醒";
+    const alertTime = item.alertDate === item.date ? item.alertTime : shortDate(item.alertDate) + " " + item.alertTime;
+    return alertTime + " 提醒";
+  }
+
+  function isPast(item, now) {
+    return item.done || (!item.todo && item.repeat === "none" &&
+      Date.parse(item.alertDate + "T" + item.alertTime + ":00+08:00") <= now);
+  }
+
+  function visible(item, now) {
+    if (filter === "todo") return item.todo && !item.done;
+    if (filter === "history") return isPast(item, now);
+    return !isPast(item, now) && (filter === "all" || !item.todo);
+  }
+
+  function attachSwipe(area, card, remove) {
+    let gesture;
+    let suppressSwipeClick = false;
+    const width = () => remove.offsetWidth;
+
+    function setOpen(open) {
+      if (open && closeSwipe !== close) closeSwipe?.();
+      area.toggleAttribute("data-open", open);
+      if (open) area.style.setProperty("--swipe-transform", "translateX(" + width() + "px)");
+      else area.style.removeProperty("--swipe-transform");
+      remove.tabIndex = open ? 0 : -1;
+      closeSwipe = open ? close : closeSwipe === close ? undefined : closeSwipe;
+    }
+
+    function close() { setOpen(false); }
+
+    card.addEventListener("pointerdown", event => {
+      if (!event.isPrimary || event.button !== 0) return;
+      suppressSwipeClick = false;
+      if (event.target.closest("select")) return;
+      gesture = {
+        id:event.pointerId, x:event.clientX, y:event.clientY, open:area.hasAttribute("data-open"),
+        dragging:false, distance:0
+      };
+    });
+    card.addEventListener("pointermove", event => {
+      if (gesture?.id !== event.pointerId) return;
+      const dx = event.clientX - gesture.x;
+      const dy = event.clientY - gesture.y;
+      if (!gesture.dragging) {
+        if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) { gesture = undefined; return; }
+        if (Math.abs(dx) < 9 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
+        if (dx < 0 && !gesture.open) {
+          suppressSwipeClick = true;
+          gesture = undefined;
+          return;
+        }
+        if (closeSwipe !== close) closeSwipe?.();
+        gesture.dragging = true;
+        area.setAttribute("data-dragging", "");
+        card.setPointerCapture(event.pointerId);
+      }
+      gesture.distance = dx;
+      const offset = Math.max(0, Math.min(width(), (gesture.open ? width() : 0) + dx));
+      area.style.setProperty("--swipe-transform", "translateX(" + offset + "px)");
+    });
+
+    function finish(event, cancelled = false) {
+      if (gesture?.id !== event.pointerId) return;
+      const { dragging, open, distance } = gesture;
+      gesture = undefined;
+      if (!dragging) return;
+      area.removeAttribute("data-dragging");
+      setOpen(cancelled ? open : open ? distance > -width() / 3 : distance >= width() / 3);
+      suppressSwipeClick = !cancelled;
+    }
+
+    card.addEventListener("pointerup", event => finish(event));
+    card.addEventListener("pointerleave", event => {
+      if (gesture?.id === event.pointerId && !gesture.dragging) gesture = undefined;
+    });
+    card.addEventListener("pointercancel", event => finish(event, true));
+    card.addEventListener("lostpointercapture", event => {
+      if (event.target === card) finish(event, true);
+    });
+    card.addEventListener("click", event => {
+      const fromSwipe = suppressSwipeClick && event.detail !== 0;
+      suppressSwipeClick = false;
+      if (!fromSwipe && !area.hasAttribute("data-open")) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!fromSwipe) close();
+    }, true);
+    area.addEventListener("keydown", event => {
+      if (event.key === "ArrowRight" && event.target.matches(".title-button")) {
+        event.preventDefault();
+        setOpen(true);
+        remove.focus();
+      }
+      if (event.key === "Escape" && area.hasAttribute("data-open")) {
+        event.preventDefault();
+        close();
+        card.querySelector(".title-button").focus();
+      }
+    });
+  }
+
+  let buttonTap;
+  let handledTap;
+
+  document.addEventListener("pointerdown", event => {
+    handledTap = undefined;
+    if (!event.target.closest(".swipe-area[data-open]")) closeSwipe?.();
+    const button = event.target.closest("button");
+    if (event.pointerType === "touch" && event.isPrimary && button && !button.disabled) {
+      buttonTap = { id:event.pointerId, button, x:event.clientX, y:event.clientY };
+    }
+  });
+
+  document.addEventListener("pointermove", event => {
+    if (buttonTap?.id === event.pointerId &&
+        Math.hypot(event.clientX - buttonTap.x, event.clientY - buttonTap.y) > 10) {
+      buttonTap = undefined;
+    }
+  });
+
+  document.addEventListener("pointercancel", event => {
+    if (buttonTap?.id === event.pointerId) buttonTap = undefined;
+  });
+
+  document.addEventListener("pointerup", event => {
+    if (buttonTap?.id !== event.pointerId) return;
+    const { button } = buttonTap;
+    buttonTap = undefined;
+    const hit = document.elementFromPoint(event.clientX, event.clientY);
+    if (hit?.closest("button") !== button || button.disabled) return;
+    handledTap = { x:event.clientX, y:event.clientY };
+    button.click();
+  });
+
+  document.addEventListener("click", event => {
+    if (handledTap && event.detail > 0 &&
+        Math.hypot(event.clientX - handledTap.x, event.clientY - handledTap.y) < 12) {
+      handledTap = undefined;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
+
+  function render(focusId, focusClass) {
+    closeSwipe = undefined;
+    cards.replaceChildren();
+    const now = Date.now();
+    headerDate.dateTime = dateFormat.format(now);
+    headerDate.textContent = headerDateFormat.format(now);
+    const items = reminders.filter(item => visible(item, now)).sort((a, b) =>
+      Number(Boolean(a.done)) - Number(Boolean(b.done)) ||
+      Number(Boolean(a.paused)) - Number(Boolean(b.paused)) ||
+      Number(Boolean(a.todo)) - Number(Boolean(b.todo)) ||
+      (a.date || "").concat(a.time || "").localeCompare((b.date || "") + (b.time || "")));
+    for (const button of filterButtons) {
+      const kind = button.dataset.filter;
+      const count = reminders.filter(item => !isPast(item, now) && (kind === "all" || (kind === "todo" && item.todo) || (kind === "pending" && !item.todo))).length;
+      const badge = button.querySelector(".tab-badge");
+      badge.textContent = String(count);
+      badge.hidden = !count;
+    }
+    if (!items.length) cards.append(element("p", "empty", "这里还没有事件"));
+    for (const item of items) {
+      const row = element("article", "reminder-row");
+      row.dataset.reminderId = item.id;
+      const card = element("div", "card");
+      card.dataset.paused = item.paused;
+      card.dataset.done = Boolean(item.done);
+      const date = item.todo ? element("div", "event-date todo-label") : element("time", "event-date");
+      if (item.todo) date.append(element("strong", "", "待办"));
+      else {
+        date.dateTime = item.date + "T" + item.time;
+        date.setAttribute("aria-label", "事件时间 " + item.date + " " + item.time);
+        date.append(element("strong", "", shortDate(item.date)), element("span", "", item.time));
+      }
+      const body = element("div", "card-body");
+      const cardHeading = element("div", "card-heading");
+      const heading = element("h2");
+      const title = element("button", "title-button", item.title);
+      title.type = "button";
+      title.addEventListener("click", () => openEditor(item));
+      heading.append(title);
+      cardHeading.append(heading);
+      body.append(cardHeading);
+      if (!item.todo) {
+        const settings = element("div", "settings");
+        const repeat = element("label", "repeat");
+        const select = element("select");
+        select.setAttribute("aria-label", item.title + "的提醒频率");
+        setOptions(select, item.repeat, item.repeatInterval);
+        select.addEventListener("change", () => {
+          if (select.value === "custom") {
+            select.value = usesCustomRepeat(item.repeat, item.repeatInterval) ? "saved-custom" : item.repeat;
+            openEditor(item);
+            fields.repeat.value = "custom";
+            updateRepeatFields();
+            fields.repeatInterval.focus();
+            return;
+          }
+          if (select.value === "saved-custom") return;
+          item.repeat = select.value;
+          item.repeatInterval = 1;
+          persist();
+          render(item.id, ".repeat select");
+          syncNotifications();
+          syncCalendar();
+        });
+        repeat.append(select);
+        const timing = element("button", "timing", item.paused && !item.done ? "已暂停" : timingLabel(item));
+        timing.type = "button";
+        timing.title = "提醒时间 " + item.alertDate + " " + item.alertTime;
+        timing.setAttribute("aria-label", item.title + " · " + timing.textContent + " · " + timing.title);
+        timing.addEventListener("click", () => openTimingMenu(item));
+        const toggle = element("button", "alarm-toggle");
+        toggle.type = "button";
+        toggle.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M5 3 2 6m17-3 3 3M6 19l-2 2m14-2 2 2"/></svg>';
+        toggle.setAttribute("role", "switch");
+        toggle.setAttribute("aria-label", item.title + " · 闹钟");
+        toggle.title = item.urgent ? "取消闹钟" : "设为闹钟";
+        toggle.setAttribute("aria-checked", item.urgent);
+        toggle.addEventListener("click", async () => {
+          if (!await allowAlarmAction() || !reminders.includes(item) || item.done) return;
+          item.urgent = !item.urgent;
+          if (item.urgent) item.example = false;
+          persist();
+          render(item.id, ".alarm-toggle");
+          syncNotifications(true);
+          syncCalendar();
+        });
+        const scheduleSettings = element("div", "schedule-settings");
+        scheduleSettings.append(repeat, timing);
+        const alarmControl = element("div", "alarm-control");
+        alarmControl.append(toggle, element("span", "", "添加至闹钟"));
+        settings.append(scheduleSettings);
+        body.append(settings, alarmControl);
+      } else if (!item.done) {
+        const convert = element("button", "todo-convert", "设为提醒");
+        convert.type = "button";
+        convert.addEventListener("click", () => openEditor(item, true));
+        body.append(convert);
+      }
+      card.append(date, body);
+      if (!item.done) {
+        card.addEventListener("click", event => {
+          if (!event.target.closest("button, select, label")) openEditor(item);
+        });
+      }
+      const done = element("button", "done");
+      const mark = element("span", "done-mark");
+      mark.setAttribute("aria-hidden", "true");
+      done.type = "button";
+      const doneLabel = (item.done ? "恢复待办" : "办结") + " · " + item.title;
+      done.setAttribute("aria-label", doneLabel);
+      done.title = doneLabel;
+      done.setAttribute("aria-pressed", Boolean(item.done));
+      done.append(mark);
+      done.addEventListener("click", () => {
+        item.done = !item.done;
+        persist();
+        syncNotifications(!item.done);
+        render(item.id, ".done");
+      });
+      if (item.done) {
+        for (const control of card.querySelectorAll("button, select")) control.disabled = true;
+        row.append(done, card);
+        cards.append(row);
+        if (item.id === focusId) row.querySelector(focusClass)?.focus();
+        continue;
+      }
+      const swipeArea = element("div", "swipe-area");
+      const remove = element("button", "swipe-delete", "删除");
+      remove.type = "button";
+      remove.tabIndex = -1;
+      remove.setAttribute("aria-label", "删除 · " + item.title);
+      remove.addEventListener("click", () => {
+        reminders = reminders.filter(reminder => reminder.id !== item.id);
+        feedback.textContent = item.todo ? "已删除待办" : "已删除提醒";
+        persist();
+        syncNotifications();
+        syncCalendar();
+        render(item.id, ".title-button");
+      });
+      swipeArea.append(remove, card);
+      attachSwipe(swipeArea, card, remove);
+      row.append(done, swipeArea);
+      cards.append(row);
+      if (item.id === focusId) row.querySelector(focusClass)?.focus();
+    }
+    if (focusId && !items.some(item => item.id === focusId)) filterButtons.find(button => button.dataset.filter === filter)?.focus();
+  }
+
+  function changeFilter(next) {
+    filter = next;
+    document.querySelector("#composer").dataset.mode = next === "todo" ? "todo" : "reminder";
+    phrase.placeholder = next === "todo" ? "输入待办内容…" : "输入提醒内容…";
+    for (const button of filterButtons) button.setAttribute("aria-pressed", button.dataset.filter === filter);
+    render();
+  }
+  for (const button of filterButtons) button.addEventListener("click", () => changeFilter(button.dataset.filter));
+
+  function openTimingMenu(item) {
+    if (item.todo || item.done || timingDialog.open) return;
+    timingItem = item;
+    const offset = timingOffset(item);
+    for (const button of timingPresets) {
+      button.setAttribute("aria-pressed", Number(button.dataset.minutes) === offset);
+    }
+    timingDialog.showModal();
+  }
+
+  for (const button of timingPresets) {
+    button.addEventListener("click", () => {
+      const item = timingItem;
+      if (!item || !reminders.includes(item) || item.todo || item.done) return;
+      const event = Date.parse(item.date + "T" + item.time + ":00+08:00");
+      if (!Number.isFinite(event)) return;
+      const alert = new Date(event - Number(button.dataset.minutes) * 60000);
+      item.alertDate = dateFormat.format(alert);
+      item.alertTime = clockFormat.format(alert);
+      item.example = false;
+      timingDialog.close();
+      feedback.textContent = "已更新提醒时间";
+      saveAndShow(item.id);
+    });
+  }
+
+  document.querySelector("#custom-timing").addEventListener("click", () => {
+    const item = timingItem;
+    timingDialog.close();
+    if (reminders.includes(item)) openEditor(item);
+  });
+
+  document.querySelector("#manual-add").addEventListener("click", () => {
+    const next = new Date(Date.now() + 3600000);
+    manualItem = {id:reminderId(), title:"", todo:filter === "todo", date:dateFormat.format(next), time:clockFormat.format(next), alertDate:dateFormat.format(next), alertTime:clockFormat.format(next), repeat:"none", paused:false};
+    openEditor(manualItem);
+    document.querySelector("#editor-heading").textContent = manualItem.todo ? "新建待办" : "新建提醒";
+    pauseButton.hidden = calendarExport.hidden = true;
+  });
+  function openEditor(item, convert = false) {
+    if (!item.id || item.done) return;
+    editingId = item.id;
+    convertingTodo = Boolean(item.todo && convert);
+    customAlertDate = false;
+    customAlertTime = false;
+    const editingTodo = item.todo && !convertingTodo;
+    for (const name of ["title", "date", "time", "alertDate", "alertTime", "location", "repeat"]) fields[name].value = item[name] || "";
+    fields.repeatInterval.value = item.repeatInterval || 1;
+    fields.repeatUnit.value = repeatUnits[item.repeat] ? item.repeat : "day";
+    if (usesCustomRepeat(item.repeat, item.repeatInterval)) fields.repeat.value = "custom";
+    if (convertingTodo) {
+      const nextHour = new Date((Math.floor(Date.now() / 3600000) + 1) * 3600000);
+      fields.alertDate.value = fields.date.value = dateFormat.format(nextHour);
+      fields.alertTime.value = fields.time.value = clockFormat.format(nextHour);
+      fields.repeat.value = "none";
+    }
+    editedAlarm = !item.todo && Boolean(item.urgent);
+    updateAlarmChoice();
+    document.querySelector("#editor-heading").textContent = convertingTodo ? "设为提醒" : editingTodo ? "编辑待办" : "编辑提醒";
+    for (const group of editor.querySelectorAll("[data-scheduled]")) {
+      group.hidden = Boolean(editingTodo);
+      const field = group.querySelector("input, select");
+      if (field) field.disabled = Boolean(editingTodo);
+    }
+    updateRepeatFields();
+    pauseButton.hidden = Boolean(item.todo);
+    calendarExport.hidden = Boolean(item.todo) || Boolean(calendarBridge);
+    calendarExport.textContent = window.shijiCalendarEditor ? "添加到日历" : "导出到日历";
+    pauseButton.textContent = item.paused ? "恢复提醒" : "暂停提醒";
+    dialog.showModal();
+  }
+  fields.date.addEventListener("input", () => {
+    if (convertingTodo && !customAlertDate) fields.alertDate.value = fields.date.value;
+  });
+  fields.time.addEventListener("input", () => {
+    if (convertingTodo && !customAlertTime) fields.alertTime.value = fields.time.value;
+  });
+  fields.alertDate.addEventListener("input", () => { customAlertDate = true; });
+  fields.alertTime.addEventListener("input", () => { customAlertTime = true; });
+
+  function updateAlarmChoice() {
+    alarmChoice.textContent = "闹钟响铃：" + (editedAlarm ? "已开启" : "无闹钟");
+  }
+  alarmChoice.addEventListener("click", () => {
+    alarmOptions.value = editedAlarm ? "on" : "off";
+    alarmDialog.returnValue = "";
+    alarmDialog.showModal();
+  });
+  alarmDialog.addEventListener("close", async () => {
+    if (alarmDialog.returnValue !== "confirm") return;
+    const enable = alarmOptions.value === "on";
+    const targetId = editingId;
+    if (enable && !await allowAlarmAction()) return;
+    if (!dialog.open || editingId !== targetId) return;
+    editedAlarm = enable;
+    updateAlarmChoice();
+  });
+  setOptions(fields.repeat, "none");
+  fields.repeat.addEventListener("change", updateRepeatFields);
+  dialog.querySelector(".close").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => { manualItem = null; });
+  pauseButton.addEventListener("click", () => {
+    const item = reminders.find(reminder => reminder.id === editingId);
+    item.paused = !item.paused;
+    persist();
+    syncNotifications(!item.paused);
+    dialog.close();
+    render(item.id, ".title-button");
+  });
+  editor.addEventListener("submit", async event => {
+    event.preventDefault();
+    const item = Object.fromEntries(new FormData(editor));
+    item.title = item.title.trim();
+    if (!item.title) {
+      fields.title.value = "";
+      fields.title.reportValidity();
+      return;
+    }
+    const existing = reminders.find(reminder => reminder.id === editingId) || (manualItem?.id === editingId ? manualItem : null);
+    if (!existing || existing.done) return;
+    if (item.repeat === "custom") {
+      item.repeat = item.repeatUnit;
+      item.repeatInterval = Number(item.repeatInterval);
+      if (!repeatUnits[item.repeat] || !Number.isInteger(item.repeatInterval) ||
+          item.repeatInterval < 1 || item.repeatInterval > 999) return;
+    } else {
+      item.repeatInterval = 1;
+    }
+    delete item.repeatUnit;
+    const todo = Boolean(existing.todo && !convertingTodo);
+    const urgent = !todo && editedAlarm;
+    if (urgent && !existing.urgent && !await allowAlarmAction()) return;
+    if (!dialog.open || editingId !== existing.id) return;
+    Object.assign(existing, item, { todo, urgent, example:false });
+    if (existing === manualItem) { reminders.push(existing); manualItem = null; }
+    feedback.textContent = convertingTodo ? "已设为提醒" : existing.todo ? "已保存待办" : "已保存提醒";
+    dialog.close();
+    saveAndShow(existing.id);
+  });
+
+  function spokenNumber(text) {
+    if (/^\d+$/.test(text)) return Number(text);
+    const digits = "零一二三四五六七八九";
+    const normalized = text.replaceAll("两", "二").replaceAll("〇", "零");
+    if (normalized.length === 1 && normalized !== "十") return digits.indexOf(normalized);
+    const match = normalized.match(/^([一二三四五六七八九])?十([零一二三四五六七八九])?$/);
+    if (!match) return NaN;
+    return (match[1] ? digits.indexOf(match[1]) : 1) * 10 + (match[2] ? digits.indexOf(match[2]) : 0);
+  }
+
+  function calendarDate(year, month, day) {
+    const iso = [String(year).padStart(4, "0"), month, day]
+      .map(value => String(value).padStart(2, "0")).join("-");
+    const parsed = new Date(iso + "T12:00:00Z");
+    return Number.isFinite(+parsed) && parsed.toISOString().startsWith(iso) ? iso : undefined;
+  }
+
+  function firstRepeatDate(date, unit, interval) {
+    if (unit === "day" || unit === "week") {
+      return shiftDate(date, interval * (unit === "week" ? 7 : 1));
+    }
+    const [year, month, day] = date.split("-").map(Number);
+    const targetMonth = month - 1 + interval * (unit === "year" ? 12 : 1);
+    const lastDay = new Date(Date.UTC(year, targetMonth + 1, 0)).getUTCDate();
+    return new Date(Date.UTC(year, targetMonth, Math.min(day, lastDay))).toISOString().slice(0, 10);
+  }
+
+  function relativeDelay(input) {
+    const number = String.raw`(?:[0-9]{1,4}(?:\.[0-9]{1,3})?|[零〇一二两三四五六七八九十]{1,3})`;
+    const unit = String.raw`小\s*时|钟\s*头|分\s*钟|天`;
+    const token = String.raw`(?:(${number})\s*(?:个\s*)?(半)?\s*|(半)\s*(?:个\s*)?)(${unit})(?:\s*(半))?`;
+    const duration = String.raw`(?:${token})(?:\s*(?:${token}))*`;
+    const suffix = String.raw`(?:之\s*后|以\s*后|后)`;
+    const match = input.match(new RegExp(String.raw`(?<![\d.零〇一二两三四五六七八九十百千万个])(?:再\s*过\s*|过\s*)?(${duration})\s*${suffix}`))
+      || input.match(new RegExp(String.raw`^\s*(?:(?:请\s*)?(?:帮我\s*)?提醒我?\s*)?(?:再\s*)?过\s*(${duration})`));
+    if (!match) return null;
+    const durationText = match[1];
+    let minutes = 0;
+    for (const [, count, leadingHalf, halfOnly, rawUnit, trailingHalf] of durationText.matchAll(new RegExp(token, "g"))) {
+      const kind = rawUnit.replace(/\s+/g, "");
+      const multiplier = ({ 小时:60, 钟头:60, 分钟:1, 天:1440 })[kind];
+      const quantity = count && count.includes(".") ? Number(count) : count ? spokenNumber(count) : 0;
+      minutes += (quantity + (leadingHalf || halfOnly || trailingHalf ? 0.5 : 0)) * multiplier;
+    }
+    return minutes > 0 ? { text:match[0], minutes } : null;
+  }
+
+  function draft(input, now = new Date()) {
+    const defaultTimestamp = new Date((Math.floor(+now / 3600000) + 1) * 3600000);
+    const currentDate = dateFormat.format(now);
+    const defaultDate = dateFormat.format(defaultTimestamp);
+    const defaultTime = clockFormat.format(defaultTimestamp);
+    const [year, month] = currentDate.split("-").map(Number);
+    let text = input.normalize("NFKC")
+      .replace(/明早|明晚|后早|今早|今晚/g, word => ({
+        明早:"明天早上", 明晚:"明天晚上", 后早:"后天早上", 今早:"今天早上", 今晚:"今天晚上"
+      })[word]);
+
+    function take(pattern) {
+      const match = text.match(pattern);
+      if (match) text = text.replace(match[0], " ");
+      return match;
+    }
+
+    const place = take(/(?:地点\s*:\s*|[,，]\s*在)([^,，。;；]+)/);
+    const advance = take(/提前\s*(半|[\d零〇一二两三四五六七八九十]{1,3})\s*(分钟|小时|天)(?:提醒)?/);
+    const delay = relativeDelay(text);
+    const relativeTimestamp = delay
+      ? new Date(Math.ceil((+now + delay.minutes * 60000) / 60000) * 60000)
+      : undefined;
+    if (delay) text = text.replace(delay.text, " ");
+    const customRepeat = take(/每\s*(?:隔\s*)?([0-9]{1,3}|[零〇一二两三四五六七八九十]{1,3})\s*(?:个\s*)?(小\s*时|天|日|星期|礼拜|周|月|年)/);
+    const interval = customRepeat ? spokenNumber(customRepeat[1]) : 1;
+    const hourly = !customRepeat && take(/每\s*(?:个\s*)?小\s*时/);
+    const customUnit = hourly ? "hour" : interval >= 1 && interval <= 999 && customRepeat
+      ? ({ 小时:"hour", 天:"day", 日:"day", 星期:"week", 礼拜:"week", 周:"week", 月:"month", 年:"year" })[customRepeat[2].replace(/\s+/g, "")]
+      : undefined;
+    const weekly = take(/每(?:个)?(?:星期|礼拜|周)\s*([一二三四五六日天1-7])?/);
+    const monthly = take(/每月(?:\s*(?:的)?\s*([\d零〇一二两三四五六七八九十]{1,3})\s*[日号])?/);
+    const frequency = take(/每天|每日|每年|只提醒一次|只一次|仅一次|一次性(?:提醒)?/);
+    const repeat = customUnit || (weekly ? "week" : monthly ? "month"
+      : ({ 每天:"day", 每日:"day", 每年:"year" })[frequency?.[0]] || "none");
+
+    const relative = !relativeTimestamp && take(/大后天|后天|明天|今天/);
+    const fullDate = !relativeTimestamp && take(/(?:(\d{4})\s*年\s*)?(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]/);
+    const isoDate = !relativeTimestamp && take(/(?<!\d)(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?!\d)/);
+    const weekday = relativeTimestamp ? undefined : weekly?.[1]
+      ? weekly
+      : take(/(?:星期|礼拜|周)\s*([一二三四五六日天1-7])/);
+    const at = !relativeTimestamp && take(/(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里)?\s*([\d零〇一二两三四五六七八九十]{1,3})\s*(?::(\d{2})(?!\d)|点(?:(半|[一三]刻|[\d零〇一二两三四五六七八九十]{1,3})(?:分)?)?)/);
+
+    let recognizedTime;
+    if (at) {
+      let hour = spokenNumber(at[2]);
+      const minute = ({ 半:30, 一刻:15, 三刻:45 })[at[4]] ?? spokenNumber(at[3] || at[4] || "0");
+      if (hour < 12 && /下午|傍晚|晚上|夜里/.test(at[1] || "")) hour += 12;
+      if (hour < 11 && at[1] === "中午") hour += 12;
+      if (hour === 12 && at[1] === "凌晨") hour = 0;
+      if (hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59) {
+        recognizedTime = [hour, minute].map(value => String(value).padStart(2, "0")).join(":");
+      }
+    }
+
+    let time = recognizedTime || (relativeTimestamp && clockFormat.format(relativeTimestamp)) || (weekly?.[1] ? "08:00" : defaultTime);
+    const future = date => date && Date.parse(date + "T" + time + ":00+08:00") > +now;
+    let date;
+    const explicit = fullDate || isoDate;
+    if (explicit) {
+      if (explicit[1]) {
+        date = calendarDate(Number(explicit[1]), Number(explicit[2]), Number(explicit[3]));
+      } else {
+        for (let targetYear = year; targetYear <= year + 8 && !date; targetYear++) {
+          const candidate = calendarDate(targetYear, Number(explicit[2]), Number(explicit[3]));
+          if (future(candidate)) date = candidate;
+        }
+      }
+    }
+    if (!date && relative) {
+      date = shiftDate(currentDate, ({ 今天:0, 明天:1, 后天:2, 大后天:3 })[relative[0]]);
+      if (!recognizedTime && !relativeTimestamp && date === currentDate && defaultDate !== currentDate) time = "23:59";
+    }
+    if (!date && weekday) {
+      const names = { 一:1, 二:2, 三:3, 四:4, 五:5, 六:6, 日:0, 天:0 };
+      const target = names[weekday[1]] ?? Number(weekday[1]) % 7;
+      const currentWeekday = new Date(currentDate + "T12:00:00Z").getUTCDay();
+      if (weekly?.[1]) {
+        const monday = shiftDate(currentDate, -((currentWeekday + 6) % 7));
+        date = shiftDate(monday, (target + 6) % 7);
+      } else {
+        date = shiftDate(currentDate, (target - currentWeekday + 7) % 7);
+        if (!future(date)) date = shiftDate(date, 7);
+      }
+    }
+    if (!date && monthly?.[1]) {
+      const day = spokenNumber(monthly[1]);
+      for (let offset = 0; offset < 12 && !date; offset++) {
+        const target = month - 1 + offset;
+        const candidate = calendarDate(year + Math.floor(target / 12), target % 12 + 1, day);
+        if (future(candidate)) date = candidate;
+      }
+    }
+    if (!date && relativeTimestamp) date = dateFormat.format(relativeTimestamp);
+    if (!date && customUnit === "hour" && !recognizedTime) {
+      const first = new Date(Math.ceil((+now + interval * 3600000) / 60000) * 60000);
+      date = dateFormat.format(first);
+      time = clockFormat.format(first);
+    } else if (!date && customUnit && customUnit !== "hour") {
+      date = firstRepeatDate(currentDate, customUnit, interval);
+      time = recognizedTime || "09:00";
+    } else if (date && customUnit && !recognizedTime && !relativeTimestamp && date !== currentDate) {
+      time = "09:00";
+    }
+    if (!date) date = recognizedTime
+      ? (future(currentDate) ? currentDate : shiftDate(currentDate, 1))
+      : defaultDate;
+
+    const noAlarm = take(/(?:不需要|不必|不用|不要|无需|取消|关闭|不设|不开|别)\s*(?:设置|设|用|开)?\s*(?:系统)?闹[钟表](?:提醒(?!我)|响铃)?|只(?:发|用)?(?:普通)?通知/);
+    const alarm = take(/(?:需要|用|开启|打开|设(?:置|为|个)?|加个|加)\s*(?:一个|个)?\s*(?:系统)?闹[钟表](?:提醒(?!我)|响铃)?|闹[钟表]提醒|(?:到点|准点)?响铃|紧急提醒|(?:^|[\s,，。])(?:闹[钟表]|紧急)(?=$|[\s,，。])/);
+
+    const advanceUnit = advance ? ({ 分钟:1, 小时:60, 天:1440 })[advance[2]] : 0;
+    const advanceAmount = advance?.[1] === "半" ? 0.5 : spokenNumber(advance?.[1] || "");
+    const eventTime = Date.parse(date + "T" + time + ":00+08:00");
+    const alert = new Date(eventTime - (advanceAmount > 0 ? advanceAmount * advanceUnit * 60000 : 0));
+    if (customUnit) text = text.replace(/^\s*从(?=\s*开始)/, "").replace(/^\s*开始(?=[\s，,。]|$)/, "");
+    const title = text.replace(/(?:请\s*)?(?:帮我\s*)?提醒我?|[，,。；;]+/g, " ")
+      .trim().replace(/\s+/g, " ");
+
+    if (!(relative || explicit || weekday || recognizedTime || relativeTimestamp || repeat !== "none")) {
+      return { title:title || "新待办", todo:true, location:place?.[1].trim() || "", urgent:false };
+    }
+
+    return {
+      title:title || "新提醒",
+      date, time, alertDate:dateFormat.format(alert), alertTime:clockFormat.format(alert),
+      location:place?.[1].trim() || "", repeat, repeatInterval:customUnit ? interval : 1,
+      urgent:!noAlarm && Boolean(alarm)
+    };
+  }
+
+  function saveAndShow(id) {
+    persist();
+    const item = reminders.find(item => item.id === id);
+    changeFilter(isPast(item, Date.now()) ? "history" : filter === "all" ? "all" : item.todo ? "todo" : "pending");
+    Array.from(cards.children).find(row => row.dataset.reminderId === id)?.scrollIntoView({ block:"nearest" });
+    syncNotifications(!item.todo);
+    if (!item.todo) syncCalendar(true);
+  }
+
+  function reminderId() {
+    if (typeof globalThis.crypto?.randomUUID === "function") return globalThis.crypto.randomUUID();
+    const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+    return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+  }
+
+  document.querySelector("#composer").addEventListener("submit", async event => {
+    event.preventDefault();
+    if (nativeBusy) return;
+    if (nativeRecording) await toggleNativeSpeech();
+    const text = phrase.value.trim();
+    if (!text) {
+      feedback.textContent = "点麦克风说一句，或直接输入提醒内容。";
+      phrase.focus();
+      return;
+    }
+    const item = { ...(filter === "todo" ? {title:text,todo:true,urgent:false,location:"",repeat:"none"} : draft(text)), id:reminderId(), paused:false };
+    if (item.urgent && (!await allowAlarmAction() || phrase.value.trim() !== text)) return;
+    reminders.push(item);
+    phrase.value = "";
+    phrase.blur();
+    feedback.textContent = item.todo ? "已创建待办" : item.repeat === "none"
+      ? "已创建提醒"
+      : "已创建重复提醒 · 首次提醒 " + item.alertDate + " " + item.alertTime;
+    saveAndShow(item.id);
+  });
+
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const developerDialog = document.querySelector("#developer-dialog");
+  const speechDiagnostics = document.querySelector("#speech-diagnostics");
+  let developerTaps = 0;
+  let lastDeveloperTap = 0;
+  let diagnosticsVersion = 0;
+
+  async function refreshSpeechDiagnostics() {
+    const version = ++diagnosticsVersion;
+    const speech = window.Capacitor?.Plugins?.ShijiSpeech;
+    speechDiagnostics.textContent = "正在读取语音诊断…";
+    if (!speech?.diagnostics) {
+      speechDiagnostics.textContent = [
+        "识别引擎：" + (Recognition ? "浏览器语音识别" : "不可用"),
+        "浏览器语言：" + (navigator.language || "—"),
+        "识别配置：" + (Recognition ? "zh-CN" : "—"),
+        "在 iPhone App 内可查看苹果原生识别语言。"
+      ].join("\n");
+      return;
+    }
+    try {
+      const info = await speech.diagnostics();
+      if (version !== diagnosticsVersion) return;
+      const stages = {
+        idle:"尚未录音", unavailable:"原生识别不可用", microphonePermission:"正在检查麦克风权限",
+        microphoneDenied:"麦克风未授权", recordingFailed:"录音启动失败", recording:"录音中",
+        localeMatch:"正在匹配识别语言", unsupportedLocale:"找不到匹配的识别语言",
+        speechAssets:"检查或下载语音资源", preparing:"准备实时识别", recognizing:"读取音频并转译", empty:"转译结果为空", done:"转译完成"
+      };
+      speechDiagnostics.textContent = [
+        "版本：" + (info.displayVersion || "—"),
+        "iPhone 首选语言：" + info.preferredLanguage,
+        "App 请求识别语言：" + info.requestedLocale,
+        "当前匹配的识别语言：" + info.matchedLocale,
+        "最近一次使用的识别语言：" + info.lastLocale,
+        "原生识别可用：" + (info.available ? "是" : "否"),
+        "最近阶段：" + (stages[info.stage] || info.stage),
+        "转译字符数：" + info.characterCount,
+        "开始录音到首次出字（毫秒）：" + info.firstTextMilliseconds,
+        "系统错误：" + info.error
+      ].join("\n");
+    } catch {
+      if (version === diagnosticsVersion) speechDiagnostics.textContent = "无法读取原生语音诊断。";
+    }
+  }
+
+  document.querySelector("#developer-trigger").addEventListener("click", () => {
+    const now = Date.now();
+    if (now - lastDeveloperTap > 1200) developerTaps = 0;
+    lastDeveloperTap = now;
+    if (++developerTaps !== 7) return;
+    developerTaps = 0;
+    if (!developerDialog.open) developerDialog.showModal();
+    void refreshSpeechDiagnostics();
+  });
+  document.querySelector("#refresh-speech-diagnostics").addEventListener("click", refreshSpeechDiagnostics);
+  let recognition;
+  let nativeRecording = false;
+  let nativeBusy = false;
+  let nativeTimer;
+  let nativeSpeechListener;
+
+  async function toggleNativeSpeech() {
+    if (nativeBusy) return;
+    nativeBusy = true;
+    const speech = window.Capacitor.Plugins.ShijiSpeech;
+    try {
+      if (nativeRecording) {
+        clearTimeout(nativeTimer);
+        nativeRecording = false;
+        mic.setAttribute("aria-pressed", "false");
+        feedback.textContent = "正在确认最后几个字…";
+        const { text } = await speech.stop();
+        if (text) phrase.value = text.slice(0, 140);
+        feedback.textContent = text ? "识别完成，点箭头创建提醒。" : "未识别到语音，可以重试或输入文字。";
+      } else {
+        feedback.textContent = "正在打开麦克风…";
+        nativeSpeechListener = await speech.addListener("speechProgress", progress => {
+          if (progress.stage === "downloading") {
+            feedback.textContent = "首次使用，正在下载语音资源…";
+          } else if (progress.text) {
+            phrase.value = progress.text.slice(0, 140);
+            phrase.scrollLeft = phrase.scrollWidth;
+            if (nativeRecording) feedback.textContent = "正在转成文字，可以继续说。";
+          }
+        });
+        await speech.start();
+        nativeRecording = true;
+        mic.setAttribute("aria-pressed", "true");
+        feedback.textContent = "正在听，说完再点一次麦克风。";
+        nativeTimer = setTimeout(toggleNativeSpeech, 30000);
+      }
+    } catch (error) {
+      mic.setAttribute("aria-pressed", "false");
+      feedback.textContent = error.message || "语音识别暂不可用，可以输入文字。";
+    } finally {
+      if (!nativeRecording && nativeSpeechListener) {
+        const listener = nativeSpeechListener;
+        nativeSpeechListener = undefined;
+        void listener.remove().catch(() => {});
+      }
+      nativeBusy = false;
+    }
+  }
+
+  mic.addEventListener("click", () => {
+    if (window.Capacitor?.getPlatform() === "ios" && window.Capacitor.Plugins?.ShijiSpeech) {
+      void toggleNativeSpeech();
+      return;
+    }
+    if (!Recognition) {
+      feedback.textContent = "当前浏览器不支持语音识别，可以在下方输入。";
+      phrase.focus();
+      return;
+    }
+    if (recognition) {
+      recognition.stop();
+      return;
+    }
+    recognition = new Recognition();
+    recognition.lang = "zh-CN";
+    recognition.onstart = () => {
+      mic.setAttribute("aria-pressed", "true");
+      feedback.textContent = "正在听…";
+    };
+    recognition.onresult = event => {
+      phrase.value = event.results[0][0].transcript.slice(0, 140);
+      feedback.textContent = "识别完成，点箭头创建提醒。";
+    };
+    recognition.onerror = () => { feedback.textContent = "暂时无法识别语音，可以改用文字输入。"; };
+    recognition.onend = () => {
+      recognition = undefined;
+      mic.setAttribute("aria-pressed", "false");
+      if (feedback.textContent === "正在听…") feedback.textContent = "未识别到语音，可以重试或输入文字。";
+    };
+    try { recognition.start(); }
+    catch {
+      recognition = undefined;
+      feedback.textContent = "麦克风暂不可用，可以改用文字输入。";
+      phrase.focus();
+    }
+  });
+
+  render();
+  syncNotifications();
+  syncCalendar();
+  setInterval(() => { if (!dialog.open && !timingDialog.open && !alarmDialog.open && !closeSwipe && !cards.contains(document.activeElement)) render(); }, 30000);
+</script>
+</body>
+</html>

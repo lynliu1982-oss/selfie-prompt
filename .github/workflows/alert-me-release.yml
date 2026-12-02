@@ -1,0 +1,68 @@
+name: Sign Alert Me TestFlight update
+on:
+  push:
+    branches: [codex/alert-me-release]
+    paths: ['alert-me-release/input/**', '.github/workflows/alert-me-release.yml']
+permissions:
+  contents: write
+jobs:
+  sign:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reuse verified distribution identity and App Store profile
+        env:
+          CERT_P12: ${{ secrets.ADHOC_CERT_P12 }}
+          CERT_PASSWORD: ${{ secrets.ADHOC_CERT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$RUNNER_TEMP/alert-me"
+          mkdir -p "$work"
+          trap 'rm -rf "$work"' EXIT
+          printf '%s' "$CERT_P12" | base64 -D > "$work/cert.p12"
+          kc="$work/sign.keychain-db"
+          pw="$(openssl rand -hex 24)"
+          security create-keychain -p "$pw" "$kc"
+          security unlock-keychain -p "$pw" "$kc"
+          security import "$work/cert.p12" -k "$kc" -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$pw" "$kc"
+          security list-keychains -d user -s "$kc"
+          base64 -D -i alert-me-release/input/prior.ipa.b64 -o "$work/prior.ipa"
+          ditto -x -k "$work/prior.ipa" "$work"
+          app="$work/Payload/App.app"
+          [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist") == com.lennywang1331.elertme ]]
+          codesign --verify --deep --strict "$app"
+          codesign -d --entitlements :- "$app" > "$work/entitlements.plist"
+          security cms -D -i "$app/embedded.mobileprovision" > "$work/profile.plist"
+          identity=$(security find-identity -v -p codesigning "$kc" | awk '/Apple Distribution|iPhone Distribution/{print $2; exit}')
+          [[ -n "$identity" ]]
+          python3 - "$work/profile.plist" "$identity" <<'PY'
+          import hashlib, plistlib, sys, datetime
+          p=plistlib.load(open(sys.argv[1],'rb'))
+          assert p['Entitlements']['application-identifier'].endswith('.com.lennywang1331.elertme')
+          assert p['ExpirationDate'] > datetime.datetime.utcnow()
+          assert not p.get('ProvisionedDevices') and not p.get('ProvisionsAllDevices')
+          assert any(hashlib.sha1(c).hexdigest().upper()==sys.argv[2].upper() for c in p['DeveloperCertificates'])
+          PY
+          [[ -f "$app/public/index.html" ]]
+          python3 - "$app/public/index.html" <<'PY'
+          import pathlib,sys
+          html=pathlib.Path('alert-me-release/input/index.html').read_text()
+          assert '</head>' in html
+          pathlib.Path(sys.argv[1]).write_text(html.replace('</head>', '<script src="./notifications.js"></script>\n</head>'))
+          PY
+          /usr/libexec/PlistBuddy -c "Set CFBundleVersion $GITHUB_RUN_ID" "$app/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set AlterMeDisplayVersion $(TZ=Asia/Shanghai date '+v%Y%m%d-%H%M')" "$app/Info.plist"
+          codesign --force --sign "$identity" --keychain "$kc" --entitlements "$work/entitlements.plist" "$app"
+          codesign --verify --deep --strict "$app"
+          (cd "$work" && ditto -c -k --keepParent Payload AlertMe.ipa)
+          mkdir -p alert-me-release/output
+          base64 -i "$work/AlertMe.ipa" -o alert-me-release/output/signed.ipa.b64
+          printf '%s\n' "$GITHUB_RUN_ID" > alert-me-release/output/build-number
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add alert-me-release/output
+          git commit -m "Prepare signed Alert Me build $GITHUB_RUN_ID"
+          git push origin HEAD:codex/alert-me-release
