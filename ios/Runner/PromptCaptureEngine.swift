@@ -340,25 +340,26 @@ final class PromptCaptureEngine: NSObject {
     }
 
     /// 方向映射到视频 connection 的旋转角（度）。
-    /// videoRotationAngle 是相对传感器的原始旋转角，前置比后置多转 180 度：
-    /// 后置 portrait 90 / upsideDown 270 / landscapeLeft 0 / landscapeRight 180，
-    /// 前置各加 180 度。33 之前竖屏一律写 0，前置自拍录出来就是横着的
-    /// （画面侧过来放，竖屏播放看着是倒的）；writer 尺寸也要跟着竖，
-    /// 否则竖帧会被压进横框。旋转只在 connection 上设一次，
-    /// writer input 不再叠加 transform；文件不做前置镜像。
+    /// videoRotationAngle 与 videoOrientation 是同一旋转的两种写法，
+    /// 只由设备方向决定，与前后置无关——系统自己处理前后置。
+    /// 34 曾按“前置比后置多转 180 度”写竖屏 270，实测前置自拍录出来
+    /// 是倒立的；33 写 0 则是横的（偏 90 度）。两个版本的数据点
+    /// 都指向同一结论：竖屏正确角度就是 90，与前后置无关。
+    /// writer 尺寸也要跟着竖，否则竖帧会被压进横框。
+    /// 旋转只在 connection 上设一次，writer input 不再叠加 transform；
+    /// 文件不做前置镜像。
     private func orientationAngle(for orientation: UIDeviceOrientation) -> (Int, Bool) {
-        let front = videoInput?.device.position == .front
         switch orientation {
         case .portrait:
-            return (front ? 270 : 90, true)
+            return (90, true)
         case .portraitUpsideDown:
-            return (front ? 90 : 270, true)
+            return (270, true)
         case .landscapeLeft:
-            return (front ? 180 : 0, false)
+            return (0, false)
         case .landscapeRight:
-            return (front ? 0 : 180, false)
+            return (180, false)
         default:
-            return (front ? 270 : 90, true)
+            return (90, true)
         }
     }
 
@@ -368,12 +369,13 @@ final class PromptCaptureEngine: NSObject {
         if #available(iOS 17.0, *) {
             connection.videoRotationAngle = CGFloat(angle)
         } else {
-            // videoOrientation 是抽象方向，系统自己按前后置处理，直接按设备方向设。
+            // videoOrientation 是抽象方向，系统自己按前后置处理；
+            // 但横屏时设备方向与视频方向是反的（AVCam 同款换算）。
             switch orientation {
             case .portrait: connection.videoOrientation = .portrait
             case .portraitUpsideDown: connection.videoOrientation = .portraitUpsideDown
-            case .landscapeLeft: connection.videoOrientation = .landscapeLeft
-            case .landscapeRight: connection.videoOrientation = .landscapeRight
+            case .landscapeLeft: connection.videoOrientation = .landscapeRight
+            case .landscapeRight: connection.videoOrientation = .landscapeLeft
             default: connection.videoOrientation = .portrait
             }
         }

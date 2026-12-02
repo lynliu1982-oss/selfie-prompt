@@ -94,10 +94,19 @@ final class PromptPipManager: NSObject {
         // 就是静默无操作（不回调成功也不回调失败），点悬浮看起来“没有反应”。
         // 悬浮只是把提示板浮起来，不启动录音 / 录像，所以直接按 32 的做法
         // 切到 playback，画中画才能起得来。
+        // 34 的教训：setCategory 在会话已激活时可能不生效，读回仍是
+        // playAndRecord——这时先停掉会话再切、再激活；只在读回失败时
+        // 走这路，平时不碰正在用的会话。画中画滚动是固定速度、不跟语音，
+        // 悬浮期间识别暂停不影响小窗；关悬浮时 teardown 会把会话还给采集。
         let audioSession = AVAudioSession.sharedInstance()
         didActivateAudioSession = false
         try? audioSession.setCategory(.playback, mode: .default, options: [.mixWithOthers])
         try? audioSession.setActive(true)
+        if audioSession.category != .playback {
+            try? audioSession.setActive(false)
+            try? audioSession.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            try? audioSession.setActive(true)
+        }
         didActivateAudioSession = true
 
         self.fontSize = fontSize
@@ -128,7 +137,7 @@ final class PromptPipManager: NSObject {
         controller.canStartPictureInPictureAutomaticallyFromInline = true
         // 画中画要求图层里已有内容：先同步渲染一帧再启动。
         renderFrame()
-        attemptStartPictureInPicture(controller: controller, remainingRetries: 4)
+        attemptStartPictureInPicture(controller: controller, remainingRetries: 6)
     }
 
     /// 立即启动画中画；图层尚未就绪（isPictureInPicturePossible 为 false）
@@ -147,8 +156,9 @@ final class PromptPipManager: NSObject {
     }
 
     /// 启动看门狗：startPictureInPicture() 在不可启动时是静默无操作，
-    /// 系统既不回调成功也不回调失败；2.5 秒后还没起来就主动报一次错，
-    /// 别让用户对着一个没反应的按钮干等。
+    /// 系统既不回调成功也不回调失败；5 秒后还没起来就主动报一次错，
+    /// 别让用户对着一个没反应的按钮干等。冷启动时系统起小窗可能慢，
+    /// 34 的 2.5 秒会把还没起来的小窗误杀，所以放宽到 5 秒。
     private var startWatchdog: DispatchWorkItem?
     private func armStartWatchdog(controller: AVPictureInPictureController) {
         startWatchdog?.cancel()
@@ -160,7 +170,7 @@ final class PromptPipManager: NSObject {
             }
         }
         startWatchdog = watchdog
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: watchdog)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5.0, execute: watchdog)
     }
 
     private func stopPip() {
