@@ -101,12 +101,12 @@ final class PromptPipManager: NSObject {
         // 就是静默无操作（不回调成功也不回调失败），点悬浮看起来“没有反应”。
         // 悬浮只是把提示板浮起来，不启动录音 / 录像，所以直接按 32 的做法
         // 切到 playback，画中画才能起得来。
-        // 34 的教训：setCategory 在会话已激活时可能不生效，读回仍是
-        // playAndRecord——这时先停掉会话再切、再激活；只在读回失败时
-        // 走这路，平时不碰正在用的会话。画中画滚动是固定速度、不跟语音，
-        // 悬浮期间识别暂停不影响小窗；关悬浮时 teardown 会把会话还给采集。
-        // 36 的教训：35 只在兜底前读回一次，兜底本身成没成功没人看——
-        // 这次兜底后也读回，成没成都记进诊断。
+        // 38 的教训（36 的诊断）：会话已切到 playback、可启动是、
+        // 已出帧 151，小窗却 5 秒都没出来——切会话本身没问题，
+        // 问题出在启动迟迟不完成。最可疑的是 35 加的“先停再切”兜底：
+        // 32 没有它，那时是能弹的；先停掉采集中正在用的会话再切，
+        // 可能把采集 / 识别搅乱了，系统一直等不到落稳。所以 38 去掉兜底，
+        // 回到 32 的直接切；启动前再等 1 秒让会话落稳。
         let audioSession = AVAudioSession.sharedInstance()
         didActivateAudioSession = false
         diagCategoryBefore = audioSession.category.rawValue
@@ -115,12 +115,6 @@ final class PromptPipManager: NSObject {
         diagPossibleAtStart = false
         try? audioSession.setCategory(.playback, mode: .default, options: [.mixWithOthers])
         try? audioSession.setActive(true)
-        if audioSession.category != .playback {
-            diagFallbackUsed = true
-            try? audioSession.setActive(false)
-            try? audioSession.setCategory(.playback, mode: .default, options: [.mixWithOthers])
-            try? audioSession.setActive(true)
-        }
         diagCategoryAfter = audioSession.category.rawValue
         didActivateAudioSession = true
 
@@ -154,7 +148,13 @@ final class PromptPipManager: NSObject {
         controller.canStartPictureInPictureAutomaticallyFromInline = true
         // 画中画要求图层里已有内容：先同步渲染一帧再启动。
         renderFrame()
-        attemptStartPictureInPicture(controller: controller, remainingRetries: 6)
+        // 启动前等 1 秒让会话切换落稳：36 的诊断证明会话、帧数、可启动
+        // 都正常，小窗却 5 秒都没出来，可能是切完会话立刻调 start 时
+        // 系统还没缓过来。这 1 秒只是排除时序问题，不改变启动路径。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self, weak controller] in
+            guard let self = self, let controller = controller, self.pipController === controller else { return }
+            self.attemptStartPictureInPicture(controller: controller, remainingRetries: 6)
+        }
     }
 
     /// 立即启动画中画；图层尚未就绪（isPictureInPicturePossible 为 false）
@@ -173,30 +173,39 @@ final class PromptPipManager: NSObject {
         }
     }
 
-    /// 启动失败时的诊断行：会话切前 / 切后的类别、可启动否、已出帧数、
-    /// 是否走了先停再切的兜底。用户把报错截图发来就能直接定位，
-    /// 不用再靠猜。
-    private func diagLine() -> String {
-        "（会话 \(diagCategoryBefore)→\(diagCategoryAfter)，可启动 \(diagPossibleAtStart ? "是" : "否")，已出帧 \(frameIndex)，兜底 \(diagFallbackUsed ? "是" : "否")）"
+    private func shortCategory(_ raw: String) -> String {
+        switch raw {
+        case AVAudioSession.Category.playAndRecord.rawValue: return "录制"
+        case AVAudioSession.Category.playback.rawValue: return "播放"
+        default: return raw
+        }
+    }
+
+    /// 启动失败时的诊断行：会话切前 / 切后的类别、起小窗那一刻
+    /// 可启动否、现在可启动否、已出帧数、是否走了兜底。
+    /// 用户把报错截图发来就能直接定位，不用再靠猜。
+    private func diagLine(controller: AVPictureInPictureController? = nil) -> String {
+        let nowPossible = controller.map { $0.isPictureInPicturePossible ? "是" : "否" } ?? "—"
+        return "（会话 \(shortCategory(diagCategoryBefore))→\(shortCategory(diagCategoryAfter))，起时可启动 \(diagPossibleAtStart ? "是" : "否")，现在可启动 \(nowPossible)，已出帧 \(frameIndex)，兜底 \(diagFallbackUsed ? "是" : "否")）"
     }
 
     /// 启动看门狗：startPictureInPicture() 在不可启动时是静默无操作，
-    /// 系统既不回调成功也不回调失败；5 秒后还没起来就主动报一次错，
-    /// 别让用户对着一个没反应的按钮干等。冷启动时系统起小窗可能慢，
-    /// 34 的 2.5 秒会把还没起来的小窗误杀，所以放宽到 5 秒。
+    /// 系统既不回调成功也不回调失败；15 秒后还没起来就主动报一次错，
+    /// 别让用户对着一个没反应的按钮干等。36 的诊断证明小窗可能起得慢
+    /// （5 秒看门狗可能把还没起来的小窗误杀），所以放宽到 15 秒。
     private var startWatchdog: DispatchWorkItem?
     private func armStartWatchdog(controller: AVPictureInPictureController) {
         startWatchdog?.cancel()
         let watchdog = DispatchWorkItem { [weak self, weak controller] in
             guard let self = self, let controller = controller, self.pipController === controller else { return }
             if !controller.isPictureInPictureActive {
-                let message = "画中画未能启动，请重试\(self.diagLine())"
+                let message = "画中画未能启动，请重试\(self.diagLine(controller: controller))"
                 self.teardown()
                 self.methodChannel?.invokeMethod("onPipError", arguments: ["message": message])
             }
         }
         startWatchdog = watchdog
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5.0, execute: watchdog)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15.0, execute: watchdog)
     }
 
     private func stopPip() {
@@ -386,7 +395,7 @@ extension PromptPipManager: AVPictureInPictureControllerDelegate {
     }
 
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
-        let message = "\(error.localizedDescription)\(self.diagLine())"
+        let message = "\(error.localizedDescription)\(self.diagLine(controller: pictureInPictureController))"
         teardown()
         methodChannel?.invokeMethod("onPipError", arguments: ["message": message])
     }
