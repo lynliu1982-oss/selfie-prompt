@@ -7,7 +7,6 @@ import 'package:flutter/services.dart';
 
 import '../app/app_theme.dart';
 import '../capture/native_capture.dart';
-import '../pip/prompt_pip_service.dart';
 import '../capture/record_format.dart';
 import '../coordinator/selfie_prompt_controller.dart';
 import '../data/prompt_library.dart';
@@ -39,9 +38,6 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   String? _initError;
   bool _firstFrameLogged = false;
   Timer? _uiRefreshTimer;
-  final _pipService = PromptPipService();
-  bool _pipActive = false;
-  StreamSubscription<String>? _pipSub;
 
   AppSettings get _settings => widget.library.settings;
 
@@ -77,40 +73,11 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
         setState(() {});
       }
     });
-    // 悬浮画中画状态：进页同步一次原生态；原生侧关闭 / 失败时回推刷新。
-    _pipSub = _pipService.stateChanges.listen((state) {
-      if (!mounted) return;
-      if (state == 'started') {
-        setState(() => _pipActive = true);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('悬浮提词已弹出，直接切到抖音或视频号，小窗会浮在上面；再点右上角“悬浮”可关闭'),
-            duration: Duration(seconds: 4),
-          ),
-        );
-      } else if (state == 'stopped') {
-        setState(() => _pipActive = false);
-      } else if (state.startsWith('error:')) {
-        setState(() => _pipActive = false);
-        final message = state.substring('error:'.length);
-        // 画中画报错时把原文记进诊断日志（App 的 Documents 目录 diag.log，
-        // “文件”App 里能看到），方便把报错原样发给助手定位。
-        DiagLog.instance.log('pip_error', {'message': message});
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(message)),
-        );
-      }
-    });
-    _pipService.isPipActive().then((active) {
-      if (mounted && active != _pipActive) setState(() => _pipActive = active);
-    }).catchError((_) {});
   }
 
   @override
   void dispose() {
     _uiRefreshTimer?.cancel();
-    _pipSub?.cancel();
-    _pipService.dispose();
     _controller.removeListener(_onControllerChanged);
     _controller.dispose();
     super.dispose();
@@ -417,26 +384,6 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     }
     try {
       await _controller.switchCamera(mirror: _settings.mirror);
-    } on NativeCaptureException catch (e) {
-      _showError(e);
-    }
-  }
-
-  Future<void> _togglePip() async {
-    try {
-      if (_pipActive) {
-        await _pipService.stopPip();
-        if (mounted) setState(() => _pipActive = false);
-      } else {
-        final fontSize = (_settings.fontSize * 1.5).clamp(30.0, 54.0);
-        // 只发启动请求；小窗真正弹出来后原生侧会回推 started，那时再亮状态、弹提示。
-        // 点完“悬浮”不用按 Home 键，失败了也会直接报原因，不会先报个假成功。
-        await _pipService.startPip(
-          text: widget.item.text,
-          fontSize: fontSize,
-          speed: 14,
-        );
-      }
     } on NativeCaptureException catch (e) {
       _showError(e);
     }
@@ -775,11 +722,6 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                       label: _controller.isRearCamera ? '后置镜头' : '翻转镜头',
                       selected: _controller.isRearCamera,
                       onTap: _toggleCamera,
-                    ),
-                    _ControlLabel(
-                      label: '悬浮',
-                      selected: _pipActive,
-                      onTap: _togglePip,
                     ),
                   ],
                 ),

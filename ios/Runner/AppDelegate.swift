@@ -18,6 +18,5 @@ import UIKit
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     PromptCaptureBridge.shared.configure(registrar: engineBridge.applicationRegistrar)
-    PromptPipBridge.shared.configure(registrar: engineBridge.applicationRegistrar)
   }
 }
