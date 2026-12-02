@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../app/app_theme.dart';
@@ -244,7 +246,26 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                   ),
                 ),
               )
-            : ListView.separated(
+            : _isVideo
+                ? GridView.builder(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 3,
+                      crossAxisSpacing: 6,
+                      mainAxisSpacing: 6,
+                    ),
+                    itemCount: _items.length,
+                    itemBuilder: (context, index) {
+                      final item = _items[index];
+                      return _VideoTile(
+                        item: item,
+                        onTap: () => _preview(item),
+                        onDelete: () => _confirmDelete(item),
+                      );
+                    },
+                  )
+                : ListView.separated(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
                 itemCount: _items.length,
                 separatorBuilder: (_, __) => const SizedBox(height: 10),
@@ -317,6 +338,124 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                   );
                 },
               ),
+      ),
+    );
+  }
+}
+
+/// 已保存视频的一张拼图：缩略图 + 中央播放角标 + 右下时长 + 右上删除 ×，
+/// 点一下用系统播放器看原视频。缩略图只取一次（State 里缓存 Future，
+/// 列表滚动重建时不再重复调原生）。
+class _VideoTile extends StatefulWidget {
+  final SavedItem item;
+  final VoidCallback onTap;
+  final VoidCallback onDelete;
+
+  const _VideoTile({
+    required this.item,
+    required this.onTap,
+    required this.onDelete,
+  });
+
+  @override
+  State<_VideoTile> createState() => _VideoTileState();
+}
+
+class _VideoTileState extends State<_VideoTile> {
+  late final Future<Uint8List?> _thumbFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _thumbFuture = NativeCaptureService().getVideoThumbnail(widget.item.path);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final duration = formatRecordElapsed(
+      Duration(milliseconds: (widget.item.duration * 1000).round()),
+    );
+    return Material(
+      color: AppColors.surface,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: widget.onTap,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            FutureBuilder<Uint8List?>(
+              future: _thumbFuture,
+              builder: (context, snapshot) {
+                final bytes = snapshot.data;
+                if (bytes != null) {
+                  return Image.memory(bytes, fit: BoxFit.cover);
+                }
+                return Container(
+                  color: AppColors.surface,
+                  child: const Center(
+                    child: Icon(
+                      Icons.play_circle_outline,
+                      color: AppColors.accent,
+                      size: 28,
+                    ),
+                  ),
+                );
+              },
+            ),
+            Center(
+              child: Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.45),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.play_arrow,
+                  color: Colors.white,
+                  size: 18,
+                ),
+              ),
+            ),
+            Positioned(
+              right: 6,
+              bottom: 6,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.65),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  duration,
+                  style: const TextStyle(color: Colors.white, fontSize: 10),
+                ),
+              ),
+            ),
+            Positioned(
+              right: 4,
+              top: 4,
+              child: GestureDetector(
+                onTap: widget.onDelete,
+                child: Container(
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.55),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.close,
+                    color: Colors.white,
+                    size: 14,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

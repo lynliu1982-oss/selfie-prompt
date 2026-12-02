@@ -34,7 +34,8 @@ class PromptPipService {
   }
 
   /// 开启悬浮画中画：[text] 为整篇提示词，[fontSize] 为画中画内字号，
-  /// [speed] 为滚动速度（点 / 秒）。
+  /// [speed] 为滚动速度（点 / 秒）。悬浮只是把提示板浮起来，
+  /// 不启动录音 / 录像。
   Future<void> startPip({
     required String text,
     required double fontSize,

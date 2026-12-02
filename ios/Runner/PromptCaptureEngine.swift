@@ -339,40 +339,47 @@ final class PromptCaptureEngine: NSObject {
         return orientation
     }
 
-    /// 方向映射到视频 connection 的旋转角（度）：
-    /// portrait 0 / landscapeLeft 90 / portraitUpsideDown 180 / landscapeRight 270。
-    /// 旋转只在 connection 上设一次，writer input 不再叠加 transform；文件不做前置镜像。
+    /// 方向映射到视频 connection 的旋转角（度）。
+    /// videoRotationAngle 是相对传感器的原始旋转角，前置比后置多转 180 度：
+    /// 后置 portrait 90 / upsideDown 270 / landscapeLeft 0 / landscapeRight 180，
+    /// 前置各加 180 度。33 之前竖屏一律写 0，前置自拍录出来就是横着的
+    /// （画面侧过来放，竖屏播放看着是倒的）；writer 尺寸也要跟着竖，
+    /// 否则竖帧会被压进横框。旋转只在 connection 上设一次，
+    /// writer input 不再叠加 transform；文件不做前置镜像。
     private func orientationAngle(for orientation: UIDeviceOrientation) -> (Int, Bool) {
+        let front = videoInput?.device.position == .front
         switch orientation {
         case .portrait:
-            return (0, true)
+            return (front ? 270 : 90, true)
         case .portraitUpsideDown:
-            return (180, true)
+            return (front ? 90 : 270, true)
         case .landscapeLeft:
-            return (90, false)
+            return (front ? 180 : 0, false)
         case .landscapeRight:
-            return (270, false)
+            return (front ? 0 : 180, false)
         default:
-            return (0, true)
+            return (front ? 270 : 90, true)
         }
     }
 
     /// 把旋转角写到视频 connection（iOS 17 videoRotationAngle，老版本回退 videoOrientation）。
-    private func applyConnectionRotation(angle: Int) {
+    private func applyConnectionRotation(angle: Int, orientation: UIDeviceOrientation) {
         guard let connection = videoOutput?.connection(with: .video) else { return }
         if #available(iOS 17.0, *) {
             connection.videoRotationAngle = CGFloat(angle)
         } else {
-            switch angle {
-            case 90: connection.videoOrientation = .landscapeRight
-            case 180: connection.videoOrientation = .portraitUpsideDown
-            case 270: connection.videoOrientation = .landscapeLeft
+            // videoOrientation 是抽象方向，系统自己按前后置处理，直接按设备方向设。
+            switch orientation {
+            case .portrait: connection.videoOrientation = .portrait
+            case .portraitUpsideDown: connection.videoOrientation = .portraitUpsideDown
+            case .landscapeLeft: connection.videoOrientation = .landscapeLeft
+            case .landscapeRight: connection.videoOrientation = .landscapeRight
             default: connection.videoOrientation = .portrait
             }
         }
     }
 
-    private func makeWriter(audioOnly: Bool = false) throws -> URL {
+    private func makeWriter(audioOnly: Bool = false, portrait: Bool = false) throws -> URL {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let stamp = DateFormatter()
         stamp.dateFormat = "yyyyMMdd_HHmmss"
@@ -395,6 +402,9 @@ final class PromptCaptureEngine: NSObject {
             width = Int(dims.width)
             height = Int(dims.height)
         }
+        // connection 旋转后竖屏的帧是竖的，writer 尺寸也要跟着竖，
+        // 否则竖帧会被压进横框里（竖屏录出来是横的、看着是倒的）。
+        if portrait { swap(&width, &height) }
 
         let videoSettings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.h264,
@@ -467,8 +477,8 @@ final class PromptCaptureEngine: NSObject {
             // 录制开始那一刻锁定设备方向，录制中旋转不改变已写文件；先设 connection 旋转，再建 writer。
             let orientation = self.currentDeviceOrientation()
             let (angle, portrait) = self.orientationAngle(for: orientation)
-            self.applyConnectionRotation(angle: angle)
-            _ = try makeWriter()
+            self.applyConnectionRotation(angle: angle, orientation: orientation)
+            _ = try makeWriter(portrait: portrait)
             let settings = self.videoWriterInput?.outputSettings as? [String: Any]
             self.emitDiag("record_orientation", [
                 "deviceOrientation": "\(orientation.rawValue)",
@@ -681,6 +691,64 @@ final class PromptCaptureEngine: NSObject {
             presenter.present(vc, animated: true) {
                 player.play()
                 result(nil)
+            }
+        }
+    }
+
+    /// 已保存视频的缩略图：取视频约第 1 秒那一帧（JPEG），第一次生成后
+    /// 存到 Caches/thumbnails，下次直接读缓存。视频删了，孤儿缩略图在
+    /// 下次取图时顺手清掉。失败时报 thumbnail_failed，界面显示占位图。
+    func videoThumbnail(path: String, result: @escaping FlutterResult) {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: path) else {
+            result(FlutterError(code: "file_missing", message: "文件不存在，可能已被删除", details: nil))
+            return
+        }
+        let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let thumbDir = caches.appendingPathComponent("thumbnails")
+        try? fm.createDirectory(at: thumbDir, withIntermediateDirectories: true)
+        let thumbURL = thumbDir.appendingPathComponent(URL(fileURLWithPath: path).lastPathComponent + ".jpg")
+        if let data = try? Data(contentsOf: thumbURL) {
+            result(FlutterStandardTypedData(bytes: data))
+            pruneOrphanThumbnails(thumbDir: thumbDir)
+            return
+        }
+        Task {
+            let asset = AVURLAsset(url: URL(fileURLWithPath: path))
+            let durationSeconds = (try? await asset.load(.duration).seconds) ?? 0
+            let atSeconds = (durationSeconds.isFinite && durationSeconds > 0)
+                ? min(1.0, durationSeconds * 0.5)
+                : 0.1
+            let generator = AVAssetImageGenerator(asset: asset)
+            // 按视频自带的方向旋转，竖屏录的缩略图也是竖的，不会横过来。
+            generator.appliesPreferredTrackTransform = true
+            generator.maximumSize = CGSize(width: 480, height: 480)
+            do {
+                let cgImage = try generator.copyCGImage(
+                    at: CMTime(seconds: atSeconds, preferredTimescale: 600),
+                    actualTime: nil)
+                guard let data = UIImage(cgImage: cgImage).jpegData(compressionQuality: 0.8) else {
+                    throw NSError(domain: "PromptCapture", code: -1, userInfo: [NSLocalizedDescriptionKey: "转 JPEG 失败"])
+                }
+                try? data.write(to: thumbURL, options: [.atomic])
+                await MainActor.run { result(FlutterStandardTypedData(bytes: data)) }
+            } catch {
+                await MainActor.run {
+                    result(FlutterError(code: "thumbnail_failed", message: "缩略图生成失败：\(error.localizedDescription)", details: nil))
+                }
+            }
+            self.pruneOrphanThumbnails(thumbDir: thumbDir)
+        }
+    }
+
+    private func pruneOrphanThumbnails(thumbDir: URL) {
+        let fm = FileManager.default
+        guard let thumbs = try? fm.contentsOfDirectory(at: thumbDir, includingPropertiesForKeys: nil) else { return }
+        let docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        for thumb in thumbs where thumb.pathExtension == "jpg" {
+            let videoName = thumb.deletingPathExtension().lastPathComponent
+            if !fm.fileExists(atPath: docs.appendingPathComponent(videoName).path) {
+                try? fm.removeItem(at: thumb)
             }
         }
     }
@@ -1544,6 +1612,14 @@ final class PromptCaptureBridge: NSObject {
                 return
             }
             engine.previewMedia(path: path, result: result)
+
+        case "getVideoThumbnail":
+            guard let args = call.arguments as? [String: Any],
+                  let path = args["path"] as? String, !path.isEmpty else {
+                result(FlutterError(code: "invalid_args", message: "缺少视频文件路径", details: nil))
+                return
+            }
+            engine.videoThumbnail(path: path, result: result)
 
         case "stopAudioRecord":
             engine.stopAudioRecord { outcome in

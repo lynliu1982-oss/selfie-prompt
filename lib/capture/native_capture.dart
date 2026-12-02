@@ -263,6 +263,18 @@ class NativeCaptureService {
   Future<void> previewMedia(String path) =>
       _invokeVoid('previewMedia', {'path': path});
 
+  /// 已保存视频的缩略图（JPEG 字节）：原生取视频约第 1 秒那一帧，
+  /// 第一次生成后缓存。失败返回 null，界面显示占位图。
+  Future<Uint8List?> getVideoThumbnail(String path) async {
+    try {
+      final raw = await _invokeRaw('getVideoThumbnail', {'path': path});
+      if (raw is Uint8List) return raw;
+      return null;
+    } on NativeCaptureException {
+      return null;
+    }
+  }
+
   /// 开始纯音频录制（只录麦克风，落盘 .m4a）。
   Future<void> startAudioRecord() => _invokeVoid('startAudioRecord');
 

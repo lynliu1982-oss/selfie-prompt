@@ -351,6 +351,29 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     }
   }
 
+  /// 重来：提示词回到开头、计时清零，重新开始录。
+  /// 正在录音时先走正常停止（弹保存确认），停完再回到开头；
+  /// 启动中不打断，只提示等一下。
+  Future<void> _restartPrompt() async {
+    if (_controller.isAudioStarting) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('正在启动录音，请稍候')),
+      );
+      return;
+    }
+    if (_controller.isAudioRecording) {
+      await _toggleAudioRecord();
+      // 停完还显示在录（比如停止失败）就不重置，等用户处理完再说。
+      if (_controller.isAudioRecording) return;
+    }
+    await _controller.reset();
+    if (!mounted) return;
+    setState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('已回到开头，可以重新开始录')),
+    );
+  }
+
   /// 切到录音页：只切换页面，不自动开录；到了录音页点录音才开始录。
   void _enterAudioMode() {
     if (_controller.recordingActive) {
@@ -425,7 +448,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   }
 
   /// 录音模式全屏提词：无镜头画面，提示词占满全屏，
-  /// 底部是录音按钮＋切到录像；没在录时录音按钮是“开始录音”。
+  /// 底部是重来＋录音按钮＋切到录像；没在录时录音按钮是“开始录音”。
   Widget _buildAudioMode() {
     final fontSize = (_settings.fontSize + 6).clamp(14.0, 34.0);
     return Scaffold(
@@ -510,7 +533,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                   Row(
                     children: [
                       GestureDetector(
-                        onTap: _exitAudioMode,
+                        onTap: _restartPrompt,
                         child: Container(
                           width: 64,
                           height: 64,
@@ -521,11 +544,11 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                           child: const Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(Icons.videocam,
+                              Icon(Icons.restart_alt,
                                   color: Colors.white, size: 22),
                               SizedBox(height: 4),
                               Text(
-                                '录像',
+                                '重来',
                                 style: TextStyle(
                                   color: Colors.white,
                                   fontSize: 12,
@@ -576,7 +599,32 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 64),
+                      GestureDetector(
+                        onTap: _exitAudioMode,
+                        child: Container(
+                          width: 64,
+                          height: 64,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.12),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.videocam,
+                                  color: Colors.white, size: 22),
+                              SizedBox(height: 4),
+                              Text(
+                                '录像',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 10),

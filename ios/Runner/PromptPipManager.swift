@@ -89,16 +89,16 @@ final class PromptPipManager: NSObject {
         if isActive { stopPip() }
 
         // 音频会话保活：切到后台后仍能继续出帧。
-        // 但音频会话是采集（录像 / 录音 / 识别）共用的：正在用麦克风时
-        // （playAndRecord）绝不改类别，否则会打断录音；闲置时才切到
-        // playback 保活，让切到后台后小窗继续滚动。
+        // 33 的教训：预览已把会话设成 playAndRecord，这时直接启动画中画，
+        // isPictureInPicturePossible 一直是 false，startPictureInPicture()
+        // 就是静默无操作（不回调成功也不回调失败），点悬浮看起来“没有反应”。
+        // 悬浮只是把提示板浮起来，不启动录音 / 录像，所以直接按 32 的做法
+        // 切到 playback，画中画才能起得来。
         let audioSession = AVAudioSession.sharedInstance()
         didActivateAudioSession = false
-        if audioSession.category != .playAndRecord {
-            try? audioSession.setCategory(.playback, mode: .default, options: [.mixWithOthers])
-            try? audioSession.setActive(true)
-            didActivateAudioSession = true
-        }
+        try? audioSession.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        try? audioSession.setActive(true)
+        didActivateAudioSession = true
 
         self.fontSize = fontSize
         self.speed = speed
@@ -136,6 +136,7 @@ final class PromptPipManager: NSObject {
     private func attemptStartPictureInPicture(controller: AVPictureInPictureController, remainingRetries: Int) {
         if controller.isPictureInPicturePossible || remainingRetries <= 0 {
             controller.startPictureInPicture()
+            armStartWatchdog(controller: controller)
             return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self, weak controller] in
@@ -143,6 +144,23 @@ final class PromptPipManager: NSObject {
             self.renderFrame()
             self.attemptStartPictureInPicture(controller: controller, remainingRetries: remainingRetries - 1)
         }
+    }
+
+    /// 启动看门狗：startPictureInPicture() 在不可启动时是静默无操作，
+    /// 系统既不回调成功也不回调失败；2.5 秒后还没起来就主动报一次错，
+    /// 别让用户对着一个没反应的按钮干等。
+    private var startWatchdog: DispatchWorkItem?
+    private func armStartWatchdog(controller: AVPictureInPictureController) {
+        startWatchdog?.cancel()
+        let watchdog = DispatchWorkItem { [weak self, weak controller] in
+            guard let self = self, let controller = controller, self.pipController === controller else { return }
+            if !controller.isPictureInPictureActive {
+                self.teardown()
+                self.methodChannel?.invokeMethod("onPipError", arguments: ["message": "画中画未能启动，请重试"])
+            }
+        }
+        startWatchdog = watchdog
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: watchdog)
     }
 
     private func stopPip() {
@@ -153,17 +171,20 @@ final class PromptPipManager: NSObject {
     }
 
     private func teardown() {
+        startWatchdog?.cancel()
+        startWatchdog = nil
         frameTimer?.invalidate()
         frameTimer = nil
         displayLayer?.flush()
         displayLayer = nil
         pipController = nil
         frameIndex = 0
-        // 只反激活自己激活的那一次。无条件 setActive(false) 会把采集共用的
-        // 音频会话整个停掉，录像 / 录音 / 识别的麦克风就没声了
-        // （点第二次悬浮没声就是这个原因）；类别已被采集改走时也不碰。
-        if didActivateAudioSession, AVAudioSession.sharedInstance().category == .playback {
-            try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+        // 把会话还给采集：类别切回 playAndRecord 并保持激活，预览 / 识别的
+        // 麦克风继续工作。只 setActive(false) 会把采集共用的会话整个停掉，
+        // 录像 / 录音 / 识别就没声了（32 关悬浮没声就是这个原因）。
+        if didActivateAudioSession {
+            try? AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .videoRecording, options: [.allowBluetoothHFP, .defaultToSpeaker])
+            try? AVAudioSession.sharedInstance().setActive(true)
         }
         didActivateAudioSession = false
     }
@@ -318,6 +339,8 @@ extension PromptPipManager: AVPictureInPictureSampleBufferPlaybackDelegate {
 extension PromptPipManager: AVPictureInPictureControllerDelegate {
     func pictureInPictureControllerDidStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         // 小窗真正弹出来了才报 started；点按后立即报会误导（当时可能还没起起来）。
+        startWatchdog?.cancel()
+        startWatchdog = nil
         methodChannel?.invokeMethod("onPipStarted", arguments: nil)
     }
 
