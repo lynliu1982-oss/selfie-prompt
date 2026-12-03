@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app/app_theme.dart';
 import '../data/prompt_library.dart';
+import '../i18n/app_strings.dart';
 
 /// 新建 / 编辑提示词。
 class EditorPage extends StatefulWidget {
@@ -38,13 +39,19 @@ class _EditorPageState extends State<EditorPage> {
     super.dispose();
   }
 
+  /// 当前界面文案语言（跟随 App 语言设置）。
+  String get _lang => AppStrings.resolve(widget.library.settings.language);
+
+  String _t(String key, [Map<String, String>? params]) =>
+      AppStrings.text(_lang, key, params);
+
   bool get _canSave => _body.text.trim().isNotEmpty;
 
   String get _effectiveTitle {
     final t = _title.text.trim();
     if (t.isNotEmpty) return t;
     final firstLine = _body.text.trim().split(RegExp(r'[\n。！？!?]')).first.trim();
-    if (firstLine.isEmpty) return '未命名提示词';
+    if (firstLine.isEmpty) return _t('untitledPrompt');
     return firstLine.length > 12 ? firstLine.substring(0, 12) : firstLine;
   }
 
@@ -63,12 +70,12 @@ class _EditorPageState extends State<EditorPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.item == null ? '新建提示词' : '编辑提示词'),
+        title: Text(widget.item == null ? _t('newPrompt') : _t('editPromptTitle')),
         actions: [
           TextButton(
             onPressed: _canSave ? _save : null,
             child: Text(
-              '保存',
+              _t('save'),
               style: TextStyle(
                 color: _canSave ? AppColors.accent : AppColors.textTertiary,
                 fontWeight: FontWeight.w600,
@@ -87,9 +94,9 @@ class _EditorPageState extends State<EditorPage> {
                 controller: _title,
                 textInputAction: TextInputAction.next,
                 style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
-                decoration: const InputDecoration(
-                  hintText: '标题（可留空，自动取首句）',
-                  hintStyle: TextStyle(fontSize: 18, color: Colors.white30),
+                decoration: InputDecoration(
+                  hintText: _t('titleHint'),
+                  hintStyle: const TextStyle(fontSize: 18, color: Colors.white30),
                   border: InputBorder.none,
                 ),
               ),
@@ -102,9 +109,9 @@ class _EditorPageState extends State<EditorPage> {
                   textAlignVertical: TextAlignVertical.top,
                   keyboardType: TextInputType.multiline,
                   style: const TextStyle(fontSize: 16, height: 1.7),
-                  decoration: const InputDecoration(
-                    hintText: '把要念的内容贴进来。句号、问号、感叹号或换行会分成一句一句。',
-                    hintStyle: TextStyle(fontSize: 14, color: Colors.white30, height: 1.6),
+                  decoration: InputDecoration(
+                    hintText: _t('bodyHint'),
+                    hintStyle: const TextStyle(fontSize: 14, color: Colors.white30, height: 1.6),
                     border: InputBorder.none,
                   ),
                 ),
@@ -113,7 +120,13 @@ class _EditorPageState extends State<EditorPage> {
               Row(
                 children: [
                   Text(
-                    '共 ${_body.text.trim().isEmpty ? 0 : (count == 0 ? 1 : count)} 句 · ${_body.text.trim().length} 字',
+                    _t('sentenceWordCount', {
+                      's': (_body.text.trim().isEmpty
+                              ? 0
+                              : (count == 0 ? 1 : count))
+                          .toString(),
+                      'w': _body.text.trim().length.toString(),
+                    }),
                     style: const TextStyle(
                         fontSize: 12, color: AppColors.textSecondary),
                   ),
@@ -121,8 +134,8 @@ class _EditorPageState extends State<EditorPage> {
                   if (_body.text.isNotEmpty)
                     TextButton(
                       onPressed: () => _body.clear(),
-                      child: const Text('清空',
-                          style: TextStyle(
+                      child: Text(_t('clear'),
+                          style: const TextStyle(
                               fontSize: 12, color: AppColors.textTertiary)),
                     ),
                 ],

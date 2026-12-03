@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app/app_theme.dart';
 import '../data/prompt_library.dart';
+import '../i18n/app_strings.dart';
 
 /// 设置页：显示参数、权限说明、数据维护。
 class SettingsPage extends StatefulWidget {
@@ -16,6 +17,15 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   PromptLibrary get _library => widget.library;
 
+  /// 当前界面文案语言（跟随 App 语言设置）。
+  String get _lang => AppStrings.resolve(_library.settings.language);
+
+  String _t(String key, [Map<String, String>? params]) =>
+      AppStrings.text(_lang, key, params);
+
+  /// 语言列表是否展开。
+  bool _languageOpen = false;
+
   Future<void> _update(AppSettings next) async {
     await _library.updateSettings(next);
     if (mounted) setState(() {});
@@ -26,78 +36,139 @@ class _SettingsPageState extends State<SettingsPage> {
     final s = _library.settings;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('设置')),
+      appBar: AppBar(title: Text(_t('settings'))),
       body: ListView(
         padding: const EdgeInsets.only(bottom: 32),
         children: [
-          const _SectionHeader('显示'),
+          _SectionHeader(_t('displaySection')),
           _SliderTile(
-            title: '提示词字号',
-            subtitle: '提词浮层里文字的大小',
+            title: _t('fontSize'),
+            subtitle: _t('fontSizeHint'),
             value: s.fontSize,
             min: 14,
-            max: 26,
-            divisions: 6,
+            max: 34,
+            divisions: 10,
             onChanged: (v) => _update(s.copyWith(fontSize: v)),
           ),
           SwitchListTile(
-            title: const Text('前置镜头镜像', style: TextStyle(fontSize: 15)),
-            subtitle: const Text('预览左右翻转，和照镜子一致',
-                style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+            title: Text(_t('mirrorTitle'), style: const TextStyle(fontSize: 15)),
+            subtitle: Text(_t('mirrorHint'),
+                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
             activeTrackColor: AppColors.accent,
             value: s.mirror,
             onChanged: (v) => _update(s.copyWith(mirror: v)),
           ),
           SwitchListTile(
-            title: const Text('自动滚动', style: TextStyle(fontSize: 15)),
-            subtitle: const Text('朗读时文字跟随当前句上下滚动',
-                style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+            title: Text(_t('autoScroll'), style: const TextStyle(fontSize: 15)),
+            subtitle: Text(_t('autoScrollHint'),
+                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
             activeTrackColor: AppColors.accent,
             value: s.autoScroll,
             onChanged: (v) => _update(s.copyWith(autoScroll: v)),
           ),
-
-          const _SectionHeader('提示词库'),
+          // 语言：全 App 系统级语言（界面文案与识别语种都跟它走）。
           ListTile(
-            title: const Text('提示词数量', style: TextStyle(fontSize: 15)),
+            title: Text(_t('language'), style: const TextStyle(fontSize: 15)),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  s.language == AppStrings.systemCode
+                      ? _t('followSystem')
+                      : AppStrings.languageOptions[s.language] ?? s.language,
+                  style: const TextStyle(color: AppColors.textSecondary),
+                ),
+                Icon(
+                  _languageOpen
+                      ? Icons.keyboard_arrow_up
+                      : Icons.keyboard_arrow_down,
+                  color: AppColors.textSecondary,
+                ),
+              ],
+            ),
+            onTap: () => setState(() => _languageOpen = !_languageOpen),
+          ),
+          if (_languageOpen)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: AppStrings.languageOptions.entries.map((entry) {
+                  final selected = s.language == entry.key;
+                  return GestureDetector(
+                    onTap: () => _update(s.copyWith(language: entry.key)),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: selected
+                            ? AppColors.accent.withValues(alpha: 0.18)
+                            : AppColors.surface,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(
+                          color: selected
+                              ? AppColors.accent
+                              : Colors.white.withValues(alpha: 0.12),
+                        ),
+                      ),
+                      child: Text(
+                        entry.value,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: selected ? AppColors.accent : Colors.white,
+                          fontWeight: selected
+                              ? FontWeight.w600
+                              : FontWeight.normal,
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+
+          _SectionHeader(_t('librarySection')),
+          ListTile(
+            title: Text(_t('promptCount'), style: const TextStyle(fontSize: 15)),
             trailing: Text(
-              '${_library.items.length} 条',
+              _t('promptCountValue', {'n': _library.items.length.toString()}),
               style: const TextStyle(color: AppColors.textSecondary),
             ),
           ),
           ListTile(
-            title: const Text('恢复示例提示词', style: TextStyle(fontSize: 15)),
-            subtitle: const Text('重新加入内置的「自我介绍」示例',
-                style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+            title: Text(_t('restoreSample'), style: const TextStyle(fontSize: 15)),
+            subtitle: Text(_t('restoreSampleHint'),
+                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
             onTap: () async {
               await _library.restoreSample();
               if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('示例提示词已加入')),
+                  SnackBar(content: Text(_t('sampleRestored'))),
                 );
               }
             },
           ),
 
-          const _SectionHeader('权限'),
-          const ListTile(
-            leading: Icon(Icons.videocam_outlined),
-            title: Text('相机', style: TextStyle(fontSize: 15)),
-            subtitle: Text('用于自拍预览。若已拒绝，请到 系统设置 › 隐私与安全 › 相机 打开。',
-                style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+          _SectionHeader(_t('permissionsSection')),
+          ListTile(
+            leading: const Icon(Icons.videocam_outlined),
+            title: Text(_t('cameraPerm'), style: const TextStyle(fontSize: 15)),
+            subtitle: Text(_t('cameraPermHint'),
+                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
           ),
-          const ListTile(
-            leading: Icon(Icons.mic_none),
-            title: Text('麦克风与语音识别', style: TextStyle(fontSize: 15)),
-            subtitle: Text('用于识别朗读进度。若已拒绝，请到 系统设置 › 隐私与安全 › 麦克风 / 语音识别 打开。',
-                style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+          ListTile(
+            leading: const Icon(Icons.mic_none),
+            title: Text(_t('micPerm'), style: const TextStyle(fontSize: 15)),
+            subtitle: Text(_t('micPermHint'),
+                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
           ),
 
-          const _SectionHeader('关于'),
-          const ListTile(
-            leading: Icon(Icons.info_outline),
-            title: Text('版本', style: TextStyle(fontSize: 15)),
-            trailing: Text('1.0.0', style: TextStyle(color: AppColors.textSecondary)),
+          _SectionHeader(_t('aboutSection')),
+          ListTile(
+            leading: const Icon(Icons.info_outline),
+            title: Text(_t('version'), style: const TextStyle(fontSize: 15)),
+            trailing: const Text('1.0.0', style: TextStyle(color: AppColors.textSecondary)),
           ),
         ],
       ),

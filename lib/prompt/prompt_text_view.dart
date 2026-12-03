@@ -3,14 +3,14 @@ import 'package:flutter/material.dart';
 import '../alignment/text_normalizer.dart';
 import 'prompt_text_model.dart';
 
-/// 强调紫（UI 规格 #7C5CFF）。
-const Color kAccentPurple = Color(0xFF7C5CFF);
+/// 强调黄：当前行左侧竖带（UI 规格 #FFD60A）。
+const Color kAccentYellow = Color(0xFFFFD60A);
 
 /// 提示词句列表：按句切割渲染三态。
 ///
 /// 句子保留当前行标记，句内按已读字符前缀灰化。
 /// - 已读：白色 40% 透明度，不可回退（除重来）
-/// - 当前行：白色 + 左侧 3px 紫色竖条，整行高亮
+/// - 当前行：白色 + 左侧 3px 黄色竖条，整行高亮
 /// - 未读：白色 100%
 class PromptSentenceList extends StatelessWidget {
   final GlobalKey? currentSentenceKey;
@@ -103,7 +103,7 @@ class _SentenceRow extends StatelessWidget {
           Container(
             width: 3,
             height: lineHeight,
-            color: isCurrent ? kAccentPurple : Colors.transparent,
+            color: isCurrent ? kAccentYellow : Colors.transparent,
           ),
           const SizedBox(width: 10),
           Expanded(

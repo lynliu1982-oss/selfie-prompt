@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../app/app_theme.dart';
 import '../data/prompt_library.dart';
 import '../diag/diag_log.dart';
+import '../i18n/app_strings.dart';
 import 'editor_page.dart';
 import 'prompt_runner_page.dart';
 import 'saved_page.dart';
@@ -22,6 +23,12 @@ class _LibraryPageState extends State<LibraryPage>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
   int _tabIndex = 0;
+
+  /// 当前界面文案语言（跟随 App 语言设置）。
+  String get _lang => AppStrings.resolve(widget.library.settings.language);
+
+  String _t(String key, [Map<String, String>? params]) =>
+      AppStrings.text(_lang, key, params);
 
   @override
   void initState() {
@@ -111,7 +118,7 @@ class _LibraryPageState extends State<LibraryPage>
           children: [
             ListTile(
               leading: const Icon(Icons.edit_outlined),
-              title: const Text('编辑'),
+              title: Text(_t('edit')),
               onTap: () {
                 Navigator.of(context).pop();
                 _edit(item);
@@ -119,7 +126,7 @@ class _LibraryPageState extends State<LibraryPage>
             ),
             ListTile(
               leading: const Icon(Icons.delete_outline, color: AppColors.danger),
-              title: const Text('删除', style: TextStyle(color: AppColors.danger)),
+              title: Text(_t('delete'), style: const TextStyle(color: AppColors.danger)),
               onTap: () {
                 Navigator.of(context).pop();
                 _confirmDelete(item);
@@ -136,16 +143,16 @@ class _LibraryPageState extends State<LibraryPage>
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: AppColors.surface,
-        title: const Text('删除提示词', style: TextStyle(fontSize: 17)),
-        content: Text('「${item.title}」删除后不可恢复。'),
+        title: Text(_t('deletePromptTitle'), style: const TextStyle(fontSize: 17)),
+        content: Text(_t('deletePromptContent', {'t': item.title})),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
+            child: Text(_t('cancel')),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('删除', style: TextStyle(color: AppColors.danger)),
+            child: Text(_t('delete'), style: const TextStyle(color: AppColors.danger)),
           ),
         ],
       ),
@@ -162,9 +169,9 @@ class _LibraryPageState extends State<LibraryPage>
           ? FloatingActionButton.extended(
               onPressed: _create,
               backgroundColor: AppColors.accent,
-              foregroundColor: Colors.white,
+              foregroundColor: const Color(0xFF1C1C1E),
               icon: const Icon(Icons.add),
-              label: const Text('新建提示词'),
+              label: Text(_t('newPrompt')),
             )
           : null,
       body: SafeArea(
@@ -174,10 +181,10 @@ class _LibraryPageState extends State<LibraryPage>
               padding: const EdgeInsets.fromLTRB(20, 12, 12, 8),
               child: Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Text(
-                      '提词',
-                      style: TextStyle(
+                      _t('libraryTitle'),
+                      style: const TextStyle(
                         fontSize: 26,
                         fontWeight: FontWeight.w700,
                       ),
@@ -186,7 +193,7 @@ class _LibraryPageState extends State<LibraryPage>
                   IconButton(
                     onPressed: _openSettings,
                     icon: const Icon(Icons.settings_outlined),
-                    tooltip: '设置',
+                    tooltip: _t('settings'),
                   ),
                 ],
               ),
@@ -196,9 +203,9 @@ class _LibraryPageState extends State<LibraryPage>
               indicatorColor: AppColors.accent,
               labelColor: Colors.white,
               unselectedLabelColor: AppColors.textSecondary,
-              tabs: const [
-                Tab(text: '提词'),
-                Tab(text: '已保存'),
+              tabs: [
+                Tab(text: _t('libraryTitle')),
+                Tab(text: _t('savedTab')),
               ],
             ),
             Expanded(
@@ -207,6 +214,7 @@ class _LibraryPageState extends State<LibraryPage>
                 children: [
                   items.isEmpty
                       ? _EmptyState(
+                          lang: _lang,
                           onRestore: () => widget.library.restoreSample(),
                         )
                       : ListView.separated(
@@ -218,12 +226,13 @@ class _LibraryPageState extends State<LibraryPage>
                             final item = items[index];
                             return _PromptCard(
                               item: item,
+                              lang: _lang,
                               onTap: () => _start(item),
                               onMenu: () => _showItemMenu(item),
                             );
                           },
                         ),
-                  const SavedPage(),
+                  SavedPage(library: widget.library),
                 ],
               ),
             ),
@@ -236,11 +245,13 @@ class _LibraryPageState extends State<LibraryPage>
 
 class _PromptCard extends StatelessWidget {
   final PromptItem item;
+  final String lang;
   final VoidCallback onTap;
   final VoidCallback onMenu;
 
   const _PromptCard({
     required this.item,
+    required this.lang,
     required this.onTap,
     required this.onMenu,
   });
@@ -295,7 +306,8 @@ class _PromptCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      '${item.sentenceCount} 句',
+                      AppStrings.text(lang, 'sentenceCount',
+                          {'n': item.sentenceCount.toString()}),
                       style: const TextStyle(
                         fontSize: 11,
                         color: AppColors.textSecondary,
@@ -318,9 +330,10 @@ class _PromptCard extends StatelessWidget {
 }
 
 class _EmptyState extends StatelessWidget {
+  final String lang;
   final VoidCallback onRestore;
 
-  const _EmptyState({required this.onRestore});
+  const _EmptyState({required this.lang, required this.onRestore});
 
   @override
   Widget build(BuildContext context) {
@@ -332,15 +345,15 @@ class _EmptyState extends StatelessWidget {
           children: [
             const Icon(Icons.article_outlined, size: 48, color: Colors.white24),
             const SizedBox(height: 16),
-            const Text(
-              '还没有提示词',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+            Text(
+              AppStrings.text(lang, 'noPrompts'),
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 8),
-            const Text(
-              '新建一段稿子，自拍时对着镜头读，文字会跟着你走。',
+            Text(
+              AppStrings.text(lang, 'noPromptsHint'),
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+              style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
             ),
             const SizedBox(height: 20),
             OutlinedButton(
@@ -352,7 +365,7 @@ class _EmptyState extends StatelessWidget {
                   borderRadius: BorderRadius.circular(22),
                 ),
               ),
-              child: const Text('使用示例提示词'),
+              child: Text(AppStrings.text(lang, 'useSample')),
             ),
           ],
         ),

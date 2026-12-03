@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'app/app_theme.dart';
 import 'data/prompt_library.dart';
 import 'diag/diag_log.dart';
+import 'i18n/app_strings.dart';
 import 'pages/library_page.dart';
 
 String _topLines(StackTrace? stack, [int n = 5]) {
@@ -44,11 +45,18 @@ class SelfiePromptApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: '自拍提词',
-      debugShowCheckedModeBanner: false,
-      theme: buildAppTheme(),
-      home: LibraryPage(library: library),
+    // 语言改动时重建 MaterialApp，App 标题（任务切换器里显示的）也跟语言走。
+    return ListenableBuilder(
+      listenable: library,
+      builder: (context, _) {
+        final lang = AppStrings.resolve(library.settings.language);
+        return MaterialApp(
+          title: AppStrings.text(lang, 'appTitle'),
+          debugShowCheckedModeBanner: false,
+          theme: buildAppTheme(),
+          home: LibraryPage(library: library),
+        );
+      },
     );
   }
 }

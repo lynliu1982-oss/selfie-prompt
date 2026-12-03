@@ -5,24 +5,37 @@ import 'package:flutter/material.dart';
 import '../app/app_theme.dart';
 import '../capture/native_capture.dart';
 import '../capture/record_format.dart';
+import '../data/prompt_library.dart';
 import '../data/saved_recordings.dart';
+import '../i18n/app_strings.dart';
 
-String _formatSavedTime(int createdAtMs) {
+/// 按语言格式化保存时间：中 / 日用「M月d日 H:mm」，韩用「M월 d일」，
+/// 其余用「M/d H:mm」。
+String _formatSavedTime(int createdAtMs, String lang) {
   final dt = DateTime.fromMillisecondsSinceEpoch(createdAtMs);
   final minute = dt.minute.toString().padLeft(2, '0');
-  return '${dt.month}月${dt.day}日 ${dt.hour}:$minute';
+  final hm = '${dt.hour}:$minute';
+  if (lang == 'zh' || lang == 'ja') {
+    return '${dt.month}月${dt.day}日 $hm';
+  }
+  if (lang == 'ko') {
+    return '${dt.month}월 ${dt.day}일 $hm';
+  }
+  return '${dt.month}/${dt.day} $hm';
 }
 
 /// 录制地点行文案：有地点显示地名，没记过显示“未记录，点一下填”。
-String _locationText(SavedItem item) {
+String _locationText(SavedItem item, String lang) {
   final location = item.location?.trim();
   if (location != null && location.isNotEmpty) return '📍 $location';
-  return '📍 未记录，点一下填';
+  return '📍 ${AppStrings.text(lang, 'locationEmpty')}';
 }
 
 /// 首页“已保存”标签：两个文件夹——已保存的视频 / 已保存的音频。
 class SavedPage extends StatefulWidget {
-  const SavedPage({super.key});
+  final PromptLibrary library;
+
+  const SavedPage({super.key, required this.library});
 
   @override
   State<SavedPage> createState() => _SavedPageState();
@@ -31,6 +44,12 @@ class SavedPage extends StatefulWidget {
 class _SavedPageState extends State<SavedPage> {
   List<SavedItem> _items = [];
   bool _loaded = false;
+
+  /// 当前界面文案语言（跟随 App 语言设置）。
+  String get _lang => AppStrings.resolve(widget.library.settings.language);
+
+  String _t(String key, [Map<String, String>? params]) =>
+      AppStrings.text(_lang, key, params);
 
   @override
   void initState() {
@@ -50,7 +69,7 @@ class _SavedPageState extends State<SavedPage> {
   Future<void> _openFolder(String kind) async {
     await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => SavedFolderPage(kind: kind),
+        builder: (_) => SavedFolderPage(kind: kind, library: widget.library),
       ),
     );
     // 从文件夹回来后刷新数量（里面可能删过）。
@@ -66,28 +85,28 @@ class _SavedPageState extends State<SavedPage> {
       children: [
         _FolderCard(
           icon: Icons.video_library_outlined,
-          title: '已保存的视频',
+          title: _t('savedVideos'),
           subtitle: videos.isEmpty
-              ? '录完像点保存，就会留在这里'
-              : '共 ${videos.length} 条',
+              ? _t('savedVideosEmptyHint')
+              : _t('savedCount', {'n': videos.length.toString()}),
           onTap: () => _openFolder('video'),
         ),
         const SizedBox(height: 10),
         _FolderCard(
           icon: Icons.audio_file_outlined,
-          title: '已保存的音频',
+          title: _t('savedAudios'),
           subtitle: audios.isEmpty
-              ? '录完音点保存，就会留在这里'
-              : '共 ${audios.length} 条',
+              ? _t('savedAudiosEmptyHint')
+              : _t('savedCount', {'n': audios.length.toString()}),
           onTap: () => _openFolder('audio'),
         ),
         if (_loaded && _items.isEmpty) ...[
           const SizedBox(height: 32),
-          const Center(
+          Center(
             child: Text(
-              '还没有保存的录制\n录像或录音结束后点“保存”即可收藏到这里',
+              _t('noSavedYet'),
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.6),
+              style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.6),
             ),
           ),
         ],
@@ -167,7 +186,9 @@ class SavedFolderPage extends StatefulWidget {
   /// 'video' 或 'audio'。
   final String kind;
 
-  const SavedFolderPage({super.key, required this.kind});
+  final PromptLibrary library;
+
+  const SavedFolderPage({super.key, required this.kind, required this.library});
 
   @override
   State<SavedFolderPage> createState() => _SavedFolderPageState();
@@ -175,6 +196,12 @@ class SavedFolderPage extends StatefulWidget {
 
 class _SavedFolderPageState extends State<SavedFolderPage> {
   List<SavedItem> _items = [];
+
+  /// 当前界面文案语言（跟随 App 语言设置）。
+  String get _lang => AppStrings.resolve(widget.library.settings.language);
+
+  String _t(String key, [Map<String, String>? params]) =>
+      AppStrings.text(_lang, key, params);
 
   @override
   void initState() {
@@ -213,20 +240,20 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: AppColors.surface,
-        title: const Text('录制地点', style: TextStyle(fontSize: 17)),
+        title: Text(_t('recordLocation'), style: const TextStyle(fontSize: 17)),
         content: TextField(
           controller: controller,
           autofocus: true,
-          decoration: const InputDecoration(hintText: '比如：怡保城'),
+          decoration: InputDecoration(hintText: _t('locationHint')),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(null),
-            child: const Text('取消'),
+            child: Text(_t('cancel')),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-            child: const Text('保存'),
+            child: Text(_t('save')),
           ),
         ],
       ),
@@ -248,24 +275,24 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
       builder: (context) => AlertDialog(
         backgroundColor: AppColors.surface,
         title: Text(
-          '删除这条${_isVideo ? '视频' : '音频'}',
+          _t(_isVideo ? 'deleteVideoTitle' : 'deleteAudioTitle'),
           style: const TextStyle(fontSize: 17),
         ),
         content: Text(
           _isVideo
               ? (hasAlbumCopy
-                  ? '同时删除相册里的副本。'
-                  : '相册里没有这条视频的副本，只删除 App 内的这一条。')
-              : '删除后文件无法恢复。',
+                  ? _t('deleteVideoAlbum')
+                  : _t('deleteVideoNoAlbum'))
+              : _t('deleteAudioContent'),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
+            child: Text(_t('cancel')),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('删除', style: TextStyle(color: AppColors.danger)),
+            child: Text(_t('delete'), style: const TextStyle(color: AppColors.danger)),
           ),
         ],
       ),
@@ -281,8 +308,8 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
     if (!mounted) return;
     if (hasAlbumCopy && !albumDeleted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('已删除 App 内的这一条，相册副本未删（需要完整相册权限）'),
+        SnackBar(
+          content: Text(_t('albumDeleteFailed')),
         ),
       );
     }
@@ -292,13 +319,13 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(_isVideo ? '已保存的视频' : '已保存的音频'),
+        title: Text(_t(_isVideo ? 'savedVideos' : 'savedAudios')),
       ),
       body: SafeArea(
         child: _items.isEmpty
             ? Center(
                 child: Text(
-                  _isVideo ? '还没有保存的视频' : '还没有保存的音频',
+                  _t(_isVideo ? 'noSavedVideos' : 'noSavedAudios'),
                   style: const TextStyle(
                     fontSize: 15,
                     color: AppColors.textSecondary,
@@ -321,6 +348,7 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                       final item = _items[index];
                       return _VideoTile(
                         item: item,
+                        lang: _lang,
                         onTap: () => _preview(item),
                         onDelete: () => _confirmDelete(item),
                         onEditLocation: () => _editLocation(item),
@@ -367,7 +395,7 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    _formatSavedTime(item.createdAtMs),
+                                    _formatSavedTime(item.createdAtMs, _lang),
                                     style: const TextStyle(
                                       fontSize: 16,
                                       fontWeight: FontWeight.w600,
@@ -375,7 +403,7 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
-                                    '$duration · ${formatFileSize(item.sizeBytes)}'
+                                    '$duration · ${formatFileSize(item.sizeBytes, _lang)}'
                                     '${item.promptTitle != null && item.promptTitle!.isNotEmpty ? ' · ${item.promptTitle}' : ''}',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
@@ -388,7 +416,7 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                                   GestureDetector(
                                     onTap: () => _editLocation(item),
                                     child: Text(
-                                      _locationText(item),
+                                      _locationText(item, _lang),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
@@ -404,7 +432,7 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                               onPressed: () => _confirmDelete(item),
                               icon: const Icon(Icons.delete_outline, size: 20),
                               color: AppColors.textSecondary,
-                              tooltip: '删除',
+                              tooltip: _t('delete'),
                             ),
                           ],
                         ),
@@ -424,12 +452,14 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
 /// 地点点一下可以手动填（老视频没有记过地点）。
 class _VideoTile extends StatefulWidget {
   final SavedItem item;
+  final String lang;
   final VoidCallback onTap;
   final VoidCallback onDelete;
   final VoidCallback onEditLocation;
 
   const _VideoTile({
     required this.item,
+    required this.lang,
     required this.onTap,
     required this.onDelete,
     required this.onEditLocation,
@@ -544,13 +574,13 @@ class _VideoTileState extends State<_VideoTile> {
         ),
         const SizedBox(height: 4),
         Text(
-          _formatSavedTime(widget.item.createdAtMs),
+          _formatSavedTime(widget.item.createdAtMs, widget.lang),
           style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
         ),
         GestureDetector(
           onTap: widget.onEditLocation,
           child: Text(
-            _locationText(widget.item),
+            _locationText(widget.item, widget.lang),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(

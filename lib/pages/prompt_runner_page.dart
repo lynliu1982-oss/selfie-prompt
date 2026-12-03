@@ -173,7 +173,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   String _detailText(dynamic details) {
     if (details is Map && details['candidates'] is List) {
       final candidates = (details['candidates'] as List).join('、');
-      return '${_controller.lastError?.message}（${_controller.lastError?.code}）\n尝试过的候选：$candidates';
+      return '${_controller.lastError?.message}（${_controller.lastError?.code}）\n${AppStrings.text(_lang, 'triedCandidates', {'c': candidates})}';
     }
     return '';
   }
@@ -257,7 +257,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
       if (_controller.isRecording) {
         final video = await _controller.stopRecording();
         if (video != null && mounted) {
-          final size = formatFileSize(video.fileSizeBytes);
+          final size = formatFileSize(video.fileSizeBytes, _lang);
           final save = await _confirmSave(
             title: _t('saveVideoTitle'),
             content: _t('saveVideoContent', {
@@ -312,7 +312,10 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     } catch (e) {
       final err = e is NativeCaptureException
           ? e
-          : NativeCaptureException('channel_error', '录像操作异常：${e.runtimeType}');
+          : NativeCaptureException(
+              'channel_error',
+              _t('recordOpError', {'e': e.runtimeType.toString()}),
+            );
       _showError(err);
     }
   }
@@ -337,7 +340,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
       if (_controller.isAudioRecording) {
         final audio = await _controller.stopAudioRecording();
         if (audio != null && mounted) {
-          final size = formatFileSize(audio.fileSizeBytes);
+          final size = formatFileSize(audio.fileSizeBytes, _lang);
           final save = await _confirmSave(
             title: _t('saveAudioTitle'),
             content: _t('saveAudioContent', {
@@ -380,7 +383,10 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     } catch (e) {
       final err = e is NativeCaptureException
           ? e
-          : NativeCaptureException('channel_error', '录音操作异常：${e.runtimeType}');
+          : NativeCaptureException(
+              'channel_error',
+              _t('audioOpError', {'e': e.runtimeType.toString()}),
+            );
       _showError(err);
     }
   }
@@ -582,70 +588,28 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                   padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
                   child: Column(
                     children: [
-                      Row(
-                        children: [
-                          _PanelRoundButton(
-                            label: _t('retake'),
-                            icon: Icons.restart_alt,
-                            onTap: _restartPrompt,
+                      _LightGlass(
+                        borderRadius: BorderRadius.circular(24),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
                           ),
-                          Expanded(
-                            child: Center(
-                              child: SizedBox(
-                                width: 190,
-                                height: 84,
-                                child: Stack(
-                                  children: [
-                                    Align(
-                                      alignment: Alignment.topCenter,
-                                      child: _PanelRecordButton(
-                                        lang: _lang,
-                                        isAudio: true,
-                                        active: _controller.isAudioStarting ||
-                                            _controller.isAudioRecording,
-                                        starting:
-                                            _controller.isAudioStarting,
-                                        paused: _controller.isAudioPaused,
-                                        elapsed:
-                                            _controller.audioRecordElapsed,
-                                        onTap: _toggleAudioRecord,
-                                      ),
-                                    ),
-                                    Positioned(
-                                      left: 0,
-                                      top: 9,
-                                      child: AnimatedOpacity(
-                                        opacity: _controller.isAudioRecording
-                                            ? 1
-                                            : 0,
-                                        duration: const Duration(
-                                            milliseconds: 200),
-                                        child: IgnorePointer(
-                                          ignoring:
-                                              !_controller.isAudioRecording,
-                                          child: _PanelRoundButton(
-                                            label: _t(_controller.isAudioPaused
-                                                ? 'resume'
-                                                : 'pause'),
-                                            icon: _controller.isAudioPaused
-                                                ? Icons.play_arrow
-                                                : Icons.pause,
-                                            onTap: _toggleAudioPause,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
+                          child: _ToolbarRow(
+                            lang: _lang,
+                            isAudio: true,
+                            active: _controller.isAudioStarting ||
+                                _controller.isAudioRecording,
+                            pauseVisible: _controller.isAudioRecording,
+                            starting: _controller.isAudioStarting,
+                            paused: _controller.isAudioPaused,
+                            elapsed: _controller.audioRecordElapsed,
+                            onRetake: _restartPrompt,
+                            onPause: _toggleAudioPause,
+                            onRecord: _toggleAudioRecord,
+                            onSwitchMode: _exitAudioMode,
                           ),
-                          _PanelRoundButton(
-                            label: _t('video'),
-                            icon: Icons.videocam,
-                            onTap: _exitAudioMode,
-                          ),
-                        ],
+                        ),
                       ),
                       const SizedBox(height: 10),
                       Text(
@@ -677,7 +641,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   Widget _buildPreview() {
     // 平台预览失败时展示可见兜底占位（含失败原因），避免白屏 / 黑屏。
     if (_previewError != null) {
-      return _PreviewPlaceholder(message: _previewError!);
+      return _PreviewPlaceholder(lang: _lang, message: _previewError!);
     }
     // 镜像由原生 AVCaptureVideoPreviewLayer 连接方向处理，PlatformView 外层
     // 不再套 Transform（任意 Transform 包裹 platform view 在 iOS 上易图层异常）。
@@ -696,7 +660,10 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     if (_initError != null) {
       return Scaffold(
         backgroundColor: Colors.black,
-        body: _PreviewPlaceholder(message: '提词页初始化失败：$_initError'),
+        body: _PreviewPlaceholder(
+          lang: _lang,
+          message: _t('runnerInitFailed', {'e': _initError ?? ''}),
+        ),
       );
     }
     // 录音模式：不显示镜头，全屏只放提示词。
@@ -837,13 +804,6 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
               ),
             ),
 
-          if (_settingsOpen)
-            Positioned(
-              top: 104,
-              right: 16,
-              child: _buildSettingsDropdown(),
-            ),
-
           // 底部磨砂浮层。
           Positioned(
             left: 0,
@@ -862,6 +822,15 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
               onBackgroundTap: _closeSettings,
             ),
           ),
+
+          // 齿轮下拉放最后（最上层）：语言网格展开时会伸进底部浮层区域，
+          // 必须盖在提词之上，12 个语言才能都点到。
+          if (_settingsOpen)
+            Positioned(
+              top: 104,
+              right: 16,
+              child: _buildSettingsDropdown(),
+            ),
         ],
       ),
     );
@@ -869,9 +838,10 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
 }
 
 class _PreviewPlaceholder extends StatelessWidget {
+  final String lang;
   final String message;
 
-  const _PreviewPlaceholder({required this.message});
+  const _PreviewPlaceholder({required this.lang, required this.message});
 
   @override
   Widget build(BuildContext context) {
@@ -887,9 +857,9 @@ class _PreviewPlaceholder extends StatelessWidget {
               size: 40,
             ),
             const SizedBox(height: 12),
-            const Text(
-              '预览不可用',
-              style: TextStyle(color: Colors.white70, fontSize: 15),
+            Text(
+              AppStrings.text(lang, 'previewUnavailable'),
+              style: const TextStyle(color: Colors.white70, fontSize: 15),
             ),
             const SizedBox(height: 6),
             Padding(
@@ -907,6 +877,58 @@ class _PreviewPlaceholder extends StatelessWidget {
   }
 }
 
+/// 浅色磨砂玻璃容器：半透明白底 + 模糊 + 细白边 + 轻阴影。
+/// 底下控制板、齿轮、设置药丸、语言列表共用；绝对不用深色 / 黑色底。
+class _LightGlass extends StatelessWidget {
+  final double? width;
+  final double? height;
+  final BorderRadiusGeometry borderRadius;
+  final double opacity;
+  final Widget child;
+
+  const _LightGlass({
+    this.width,
+    this.height,
+    required this.borderRadius,
+    this.opacity = 0.35,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        borderRadius: borderRadius,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.18),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: borderRadius,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
+          child: Container(
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: opacity),
+              borderRadius: borderRadius,
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.55),
+              ),
+            ),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _IconCircleButton extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
@@ -917,14 +939,11 @@ class _IconCircleButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onTap,
-      child: Container(
+      child: _LightGlass(
         width: 44,
         height: 44,
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.4),
-          shape: BoxShape.circle,
-        ),
-        child: Icon(icon, color: Colors.white, size: 20),
+        borderRadius: BorderRadius.circular(22),
+        child: Icon(icon, color: const Color(0xFF1C1C1E), size: 20),
       ),
     );
   }
@@ -997,7 +1016,7 @@ class _PromptSheet extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       AppStrings.text(lang, 'recordedSize', {
-                        's': formatFileSize(controller.recordedSizeBytes),
+                        's': formatFileSize(controller.recordedSizeBytes, lang),
                       }),
                       style: const TextStyle(
                         color: Color(0xFF9BE39B),
@@ -1025,44 +1044,44 @@ class _PromptSheet extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 16),
-            // 底部操作面板：整块磨砂（模糊 + 半透明深色底、圆角 24、
-            // 细白边、轻阴影），只这一块是新面板，上面排版不动。
-            Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(24),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.25),
-                    blurRadius: 16,
-                    offset: const Offset(0, 6),
-                  ),
-                ],
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(24),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.25),
+            // 底部操作面板：浅色磨砂玻璃（半透明白底 + 模糊，绝不用深色底）；
+            // 四个钮大小统一；降级 / 完成模式的小胶囊放面板内、操作行上方。
+            _LightGlass(
+              borderRadius: BorderRadius.circular(24),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (controller.isFallback || controller.isCompleted) ...[
+                      Center(
+                        child: _PrimaryPill(
+                          controller: controller,
+                          onTap: onPrimary,
+                        ),
                       ),
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                    child: _ActionRow(
-                      controller: controller,
+                      const SizedBox(height: 8),
+                    ],
+                    _ToolbarRow(
                       lang: lang,
-                      onPrimary: onPrimary,
+                      isAudio: false,
+                      active: controller.recordingActive,
+                      pauseVisible: controller.isRecording,
+                      starting: controller.isStarting,
+                      paused: controller.isPaused,
+                      elapsed: controller.recordElapsed,
+                      onRetake: () {
+                        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                        controller.retakeRecording();
+                      },
+                      onPause: onTogglePause,
                       onRecord: onRecord,
-                      onAudioRecord: onAudioRecord,
-                      onTogglePause: onTogglePause,
+                      onSwitchMode: onAudioRecord,
                     ),
-                  ),
+                  ],
                 ),
               ),
             ),
@@ -1088,109 +1107,94 @@ class _ProgressBar extends StatelessWidget {
         value: controller.model.progress,
         minHeight: 3,
         backgroundColor: AppColors.surface,
-        valueColor: const AlwaysStoppedAnimation(AppColors.accent),
+        valueColor: const AlwaysStoppedAnimation(AppColors.accentYellow),
       ),
     );
   }
 }
 
-class _ActionRow extends StatelessWidget {
-  final SelfiePromptController controller;
+/// 底部工具栏四个钮：重来 / 暂停 / 录制 / 切模式（视频与纯音频页共用）。
+/// 四个钮大小统一（26px 图标 + 11px 描述字），重来与暂停之间留 20 间距、不挨着；
+/// 左右两侧等宽，保证录制钮视觉正中；暂停只在录制中出现（平时占位不移位）。
+class _ToolbarRow extends StatelessWidget {
   final String lang;
-  final VoidCallback onPrimary;
+  final bool isAudio;
+  final bool active;
+  final bool pauseVisible;
+  final bool starting;
+  final bool paused;
+  final Duration elapsed;
+  final VoidCallback onRetake;
+  final VoidCallback onPause;
   final VoidCallback onRecord;
-  final VoidCallback onAudioRecord;
-  final VoidCallback onTogglePause;
+  final VoidCallback onSwitchMode;
 
-  const _ActionRow({
-    required this.controller,
+  const _ToolbarRow({
     required this.lang,
-    required this.onPrimary,
+    required this.isAudio,
+    required this.active,
+    required this.pauseVisible,
+    required this.starting,
+    required this.paused,
+    required this.elapsed,
+    required this.onRetake,
+    required this.onPause,
     required this.onRecord,
-    required this.onAudioRecord,
-    required this.onTogglePause,
+    required this.onSwitchMode,
   });
 
   @override
   Widget build(BuildContext context) {
-    final showPrimary = controller.isFallback || controller.isCompleted;
-    // 左列宽度随是否出现降级 / 完成小按钮变化；右侧等宽占位，保证中间录像按钮视觉正中。
-    final leftWidth = showPrimary ? 196.0 : 64.0;
+    // 左侧放重来 + 暂停（48 + 20 + 48 = 116）；右侧等宽，只放切模式钮（靠右）。
+    const sideWidth = 116.0;
     return Row(
       children: [
         SizedBox(
-          width: leftWidth,
+          width: sideWidth,
           child: Row(
             children: [
-              _PanelRoundButton(
+              _ToolbarIconButton(
                 label: AppStrings.text(lang, 'retake'),
                 icon: Icons.refresh,
-                onTap: () {
-                  ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                  controller.retakeRecording();
-                },
+                onTap: onRetake,
               ),
-              if (showPrimary) ...[
-                const SizedBox(width: 12),
-                _PrimaryPill(controller: controller, onTap: onPrimary),
-              ],
+              const SizedBox(width: 20),
+              AnimatedOpacity(
+                opacity: pauseVisible ? 1 : 0,
+                duration: const Duration(milliseconds: 200),
+                child: IgnorePointer(
+                  ignoring: !pauseVisible,
+                  child: _ToolbarIconButton(
+                    label: AppStrings.text(lang, paused ? 'resume' : 'pause'),
+                    icon: paused ? Icons.play_arrow : Icons.pause,
+                    onTap: onPause,
+                  ),
+                ),
+              ),
             ],
           ),
         ),
         Expanded(
           child: Center(
-            child: SizedBox(
-              width: 190,
-              height: 84,
-              child: Stack(
-                children: [
-                  Align(
-                    alignment: Alignment.topCenter,
-                    child: _PanelRecordButton(
-                      lang: lang,
-                      isAudio: false,
-                      active: controller.recordingActive,
-                      starting: controller.isStarting,
-                      paused: controller.isPaused,
-                      elapsed: controller.recordElapsed,
-                      onTap: onRecord,
-                    ),
-                  ),
-                  // 暂停键只在录制中出现，紧贴录制钮左侧；录制钮钉在正中央不动。
-                  Positioned(
-                    left: 0,
-                    top: 9,
-                    child: AnimatedOpacity(
-                      opacity: controller.isRecording ? 1 : 0,
-                      duration: const Duration(milliseconds: 200),
-                      child: IgnorePointer(
-                        ignoring: !controller.isRecording,
-                        child: _PanelRoundButton(
-                          label: AppStrings.text(
-                            lang,
-                            controller.isPaused ? 'resume' : 'pause',
-                          ),
-                          icon: controller.isPaused
-                              ? Icons.play_arrow
-                              : Icons.pause,
-                          onTap: onTogglePause,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+            child: _RecordButton(
+              lang: lang,
+              isAudio: isAudio,
+              active: active,
+              starting: starting,
+              paused: paused,
+              elapsed: elapsed,
+              onTap: onRecord,
             ),
           ),
         ),
         SizedBox(
-          width: leftWidth,
+          width: sideWidth,
           child: Align(
             alignment: Alignment.centerRight,
-            child: _PanelRoundButton(
-              label: AppStrings.text(lang, 'audioRecord'),
-              icon: Icons.mic,
-              onTap: onAudioRecord,
+            child: _ToolbarIconButton(
+              label: AppStrings.text(lang, isAudio ? 'video' : 'audioRecord'),
+              icon: isAudio ? Icons.videocam : Icons.mic,
+              onTap: onSwitchMode,
             ),
           ),
         ),
@@ -1199,13 +1203,13 @@ class _ActionRow extends StatelessWidget {
   }
 }
 
-/// 面板里的小钮：50px 圆 + 下面一行描述字。
-class _PanelRoundButton extends StatelessWidget {
+/// 工具栏小钮：26px 深色图标 + 下面一行 11px 描述字；无圆圈底。
+class _ToolbarIconButton extends StatelessWidget {
   final String label;
   final IconData icon;
   final VoidCallback onTap;
 
-  const _PanelRoundButton({
+  const _ToolbarIconButton({
     required this.label,
     required this.icon,
     required this.onTap,
@@ -1215,38 +1219,33 @@ class _PanelRoundButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onTap,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 50,
-            height: 50,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.13),
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.24),
+      child: SizedBox(
+        width: 48,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: const Color(0xFF1C1C1E), size: 26),
+            const SizedBox(height: 5),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Color(0xCC1C1C1E),
+                fontSize: 11,
               ),
             ),
-            child: Icon(icon, color: Colors.white, size: 22),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            label,
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.85),
-              fontSize: 11,
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
 
-/// 面板里的录制钮：64px 红色渐变圆居中，里面放 ■ + 计时，
-/// 下面一行描述字（开始录像 / 录制中 / 已暂停 / 启动中）。
-class _PanelRecordButton extends StatelessWidget {
+/// 工具栏录制钮：与其他钮一样大（26px 图标 + 11px 描述字）。
+/// 没录时是摄像机（纯音频页是麦克风）；录制中变成红色方块，下面显示计时（红色）；
+/// 暂停时计时变琥珀黄；启动中显示红色方块 +「启动中」。
+class _RecordButton extends StatelessWidget {
   final String lang;
   final bool isAudio;
   final bool active;
@@ -1255,7 +1254,7 @@ class _PanelRecordButton extends StatelessWidget {
   final Duration elapsed;
   final VoidCallback onTap;
 
-  const _PanelRecordButton({
+  const _RecordButton({
     required this.lang,
     required this.isAudio,
     required this.active,
@@ -1268,89 +1267,50 @@ class _PanelRecordButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final label = !active
-        ? AppStrings.text(
-            lang, isAudio ? 'startAudioRecording' : 'startRecording')
+        ? AppStrings.text(lang, isAudio ? 'audioRecord' : 'video')
         : starting
             ? AppStrings.text(lang, 'starting')
-            : paused
-                ? AppStrings.text(lang, 'paused')
-                : AppStrings.text(
-                    lang, isAudio ? 'audioRecording' : 'recording');
+            : formatRecordElapsed(elapsed);
+    final labelColor = !active
+        ? const Color(0xCC1C1C1E)
+        : paused
+            ? const Color(0xFFD97706)
+            : AppColors.danger;
     return GestureDetector(
       onTap: onTap,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: active
-                  ? const LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Color(0xFFFF4D6A), Color(0xFFFF2D55)],
-                    )
-                  : null,
-              color: active
-                  ? null
-                  : AppColors.danger.withValues(alpha: 0.25),
-              border: active
-                  ? Border.all(
-                      color: Colors.white.withValues(alpha: 0.92),
-                      width: 2.5,
-                    )
-                  : Border.all(color: AppColors.danger, width: 2),
-              boxShadow: active
-                  ? [
-                      BoxShadow(
-                        color: const Color(0xFFFF2D55).withValues(alpha: 0.25),
-                        spreadRadius: 4,
+      child: SizedBox(
+        width: 48,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              height: 26,
+              child: Center(
+                child: active
+                    ? Container(
+                        width: 15,
+                        height: 15,
+                        decoration: BoxDecoration(
+                          color: AppColors.danger,
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                      )
+                    : Icon(
+                        isAudio ? Icons.mic : Icons.videocam,
+                        color: const Color(0xFF1C1C1E),
+                        size: 26,
                       ),
-                      const BoxShadow(
-                        color: Colors.black26,
-                        blurRadius: 12,
-                        offset: Offset(0, 4),
-                      ),
-                    ]
-                  : null,
+              ),
             ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  active
-                      ? Icons.stop
-                      : (isAudio ? Icons.mic : Icons.videocam),
-                  color: Colors.white,
-                  size: 22,
-                ),
-                if (active) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    formatRecordElapsed(elapsed),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ],
+            const SizedBox(height: 5),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: labelColor, fontSize: 11),
             ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            label,
-            style: TextStyle(
-              color: paused
-                  ? const Color(0xFFFFD60A)
-                  : Colors.white.withValues(alpha: 0.85),
-              fontSize: 11,
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -1379,13 +1339,14 @@ class _PrimaryPill extends StatelessWidget {
           children: [
             Icon(
               controller.isCompleted ? Icons.replay : Icons.touch_app,
-              color: Colors.white,
+              color: const Color(0xFF1C1C1E),
               size: 20,
             ),
             const SizedBox(width: 8),
             Text(
               controller.primaryButtonLabel,
-              style: const TextStyle(color: Colors.white, fontSize: 13),
+              style: const TextStyle(
+                  color: Color(0xFF1C1C1E), fontSize: 13),
             ),
           ],
         ),
@@ -1394,8 +1355,10 @@ class _PrimaryPill extends StatelessWidget {
   }
 }
 
-/// 齿轮下拉面板：提示词字号、镜像、自动滚动、翻转镜头、语言；磨砂底。
-class _SettingsDropdown extends StatelessWidget {
+/// 齿轮下拉：点齿轮后，设置标签一个个从齿轮下面逐个掉下来（依次出现动画），
+/// 每个标签是独立的浅色磨砂玻璃药丸（不是一整块面板）。
+/// 顺序：字号（最宽，里面是滑轨）、镜像、自动滚动、翻转镜头、语言。
+class _SettingsDropdown extends StatefulWidget {
   final AppSettings settings;
   final String lang;
   final bool isRearCamera;
@@ -1421,182 +1384,256 @@ class _SettingsDropdown extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
-    String t(String key) => AppStrings.text(lang, key);
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-        child: Container(
-          width: 268,
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.72),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+  State<_SettingsDropdown> createState() => _SettingsDropdownState();
+}
+
+class _SettingsDropdownState extends State<_SettingsDropdown>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 550),
+    )..forward();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  /// 第 index 颗药丸的出现进度（0..1），依次错开掉下。
+  double _stagger(int index) {
+    final start = index * 0.12;
+    final v = ((_ctrl.value - start) / 0.55).clamp(0.0, 1.0);
+    return Curves.easeOut.transform(v);
+  }
+
+  Widget _dropIn({required int index, required Widget child}) {
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (context, child) {
+        final t = _stagger(index);
+        return Opacity(
+          opacity: t,
+          child: Transform.translate(
+            offset: Offset(0, -12 * (1 - t)),
+            child: child,
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _DropdownRow(
-                label: t('fontSize'),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _StepButton(
-                      icon: Icons.remove,
-                      onTap: () => onFontSize(
-                        (settings.fontSize - 2).clamp(14.0, 26.0),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 30,
-                      child: Text(
-                        settings.fontSize.toInt().toString(),
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 14,
-                        ),
-                      ),
-                    ),
-                    _StepButton(
-                      icon: Icons.add,
-                      onTap: () => onFontSize(
-                        (settings.fontSize + 2).clamp(14.0, 26.0),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const _DropdownDivider(),
-              _DropdownRow(
-                label: t('mirror'),
-                child: _MiniSwitch(
-                  value: settings.mirror,
-                  onChanged: (_) => onToggleMirror(),
-                ),
-              ),
-              const _DropdownDivider(),
-              _DropdownRow(
-                label: t('autoScroll'),
-                child: _MiniSwitch(
-                  value: settings.autoScroll,
-                  onChanged: (_) => onToggleAutoScroll(),
-                ),
-              ),
-              const _DropdownDivider(),
-              _DropdownRow(
-                label: t('flipCamera'),
-                onTap: onToggleCamera,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      isRearCamera ? t('rearCamera') : t('frontCamera'),
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 13,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    const Icon(
-                      Icons.cameraswitch,
-                      color: Colors.white70,
-                      size: 18,
-                    ),
-                  ],
-                ),
-              ),
-              const _DropdownDivider(),
-              _DropdownRow(
-                label: t('language'),
-                onTap: onToggleLanguageList,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      settings.language == AppStrings.systemCode
-                          ? t('followSystem')
-                          : AppStrings.languageOptions[settings.language] ??
-                              settings.language,
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 13,
-                      ),
-                    ),
-                    Icon(
-                      languageOpen
-                          ? Icons.keyboard_arrow_up
-                          : Icons.keyboard_arrow_down,
-                      color: Colors.white70,
-                      size: 18,
-                    ),
-                  ],
-                ),
-              ),
-              if (languageOpen) ...[
-                const _DropdownDivider(),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 220),
-                  child: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: AppStrings.languageOptions.entries.map((entry) {
-                        final selected = settings.language == entry.key;
-                        return GestureDetector(
-                          onTap: () => onLanguage(entry.key),
-                          behavior: HitTestBehavior.opaque,
-                          child: Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 10,
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    entry.value,
-                                    style: TextStyle(
-                                      color: selected
-                                          ? const Color(0xFFFFD60A)
-                                          : Colors.white,
-                                      fontSize: 14,
-                                      fontWeight: selected
-                                          ? FontWeight.w600
-                                          : FontWeight.normal,
-                                    ),
-                                  ),
-                                ),
-                                if (selected)
-                                  const Icon(
-                                    Icons.check,
-                                    color: Color(0xFFFFD60A),
-                                    size: 18,
-                                  ),
-                              ],
-                            ),
-                          ),
-                        );
-                      }).toList(),
+        );
+      },
+      child: child,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.settings;
+    String t(String key) => AppStrings.text(widget.lang, key);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        // 字号药丸（最宽 252，里面是滑轨 14–34、步进 2、默认 24）。
+        _dropIn(
+          index: 0,
+          child: _LightGlass(
+            width: 252,
+            height: 50,
+            borderRadius: BorderRadius.circular(25),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Row(
+                children: [
+                  Text(
+                    t('fontSize'),
+                    style: const TextStyle(
+                      color: Color(0xFF1C1C1E),
+                      fontSize: 14,
                     ),
                   ),
-                ),
-              ],
-            ],
+                  Expanded(
+                    child: Slider(
+                      value: s.fontSize.clamp(14.0, 34.0).toDouble(),
+                      min: 14,
+                      max: 34,
+                      divisions: 10,
+                      activeColor: AppColors.accent,
+                      inactiveColor: Colors.black.withValues(alpha: 0.18),
+                      thumbColor: Colors.white,
+                      onChanged: widget.onFontSize,
+                    ),
+                  ),
+                  SizedBox(
+                    width: 24,
+                    child: Text(
+                      s.fontSize.toInt().toString(),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Color(0xFF1C1C1E),
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
-      ),
+        const SizedBox(height: 8),
+        _dropIn(
+          index: 1,
+          child: _SettingsPill(
+            label: t('mirror'),
+            child: _MiniSwitch(
+              value: s.mirror,
+              onChanged: (_) => widget.onToggleMirror(),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        _dropIn(
+          index: 2,
+          child: _SettingsPill(
+            label: t('autoScroll'),
+            child: _MiniSwitch(
+              value: s.autoScroll,
+              onChanged: (_) => widget.onToggleAutoScroll(),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        _dropIn(
+          index: 3,
+          child: _SettingsPill(
+            label: t('flipCamera'),
+            onTap: widget.onToggleCamera,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  widget.isRearCamera ? t('rearCamera') : t('frontCamera'),
+                  style: const TextStyle(
+                    color: Color(0xFFB45309),
+                    fontSize: 13,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                const Icon(
+                  Icons.cameraswitch,
+                  color: Color(0x991C1C1E),
+                  size: 18,
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        _dropIn(
+          index: 4,
+          child: _SettingsPill(
+            label: t('language'),
+            onTap: widget.onToggleLanguageList,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  s.language == AppStrings.systemCode
+                      ? t('followSystem')
+                      : AppStrings.languageOptions[s.language] ?? s.language,
+                  style: const TextStyle(
+                    color: Color(0xB31C1C1E),
+                    fontSize: 13,
+                  ),
+                ),
+                Icon(
+                  widget.languageOpen
+                      ? Icons.keyboard_arrow_up
+                      : Icons.keyboard_arrow_down,
+                  color: const Color(0x991C1C1E),
+                  size: 18,
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (widget.languageOpen) ...[
+          const SizedBox(height: 8),
+          _dropIn(
+            index: 5,
+            child: _LightGlass(
+              width: 252,
+              borderRadius: BorderRadius.circular(20),
+              opacity: 0.55,
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate:
+                      const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 3,
+                    mainAxisSpacing: 6,
+                    crossAxisSpacing: 6,
+                    childAspectRatio: 2.1,
+                  ),
+                  itemCount: AppStrings.languageOptions.length,
+                  itemBuilder: (context, i) {
+                    final entry =
+                        AppStrings.languageOptions.entries.elementAt(i);
+                    final selected = s.language == entry.key;
+                    return GestureDetector(
+                      onTap: () => widget.onLanguage(entry.key),
+                      child: Container(
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? AppColors.accent.withValues(alpha: 0.28)
+                              : Colors.black.withValues(alpha: 0.06),
+                          borderRadius: BorderRadius.circular(17),
+                          border: Border.all(
+                            color: selected
+                                ? AppColors.accent
+                                : Colors.black.withValues(alpha: 0.08),
+                          ),
+                        ),
+                        child: Text(
+                          entry.value,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: const Color(0xFF1C1C1E),
+                            fontSize: 12,
+                            fontWeight: selected
+                                ? FontWeight.w600
+                                : FontWeight.normal,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
 
-class _DropdownRow extends StatelessWidget {
+/// 齿轮下拉里的设置药丸：统一 160 宽、靠右对齐，字贴左、开关 / 数值贴右。
+class _SettingsPill extends StatelessWidget {
   final String label;
   final Widget child;
   final VoidCallback? onTap;
 
-  const _DropdownRow({
+  const _SettingsPill({
     required this.label,
     required this.child,
     this.onTap,
@@ -1604,65 +1641,37 @@ class _DropdownRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final row = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
+    final pill = _LightGlass(
+      width: 160,
+      height: 44,
+      borderRadius: BorderRadius.circular(22),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
               label,
-              style: const TextStyle(color: Colors.white, fontSize: 14),
+              style: const TextStyle(
+                color: Color(0xFF1C1C1E),
+                fontSize: 14,
+              ),
             ),
-          ),
-          child,
-        ],
+            child,
+          ],
+        ),
       ),
     );
-    if (onTap == null) return row;
+    if (onTap == null) return pill;
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
-      child: row,
+      child: pill,
     );
   }
 }
 
-class _DropdownDivider extends StatelessWidget {
-  const _DropdownDivider();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 1,
-      color: Colors.white.withValues(alpha: 0.12),
-    );
-  }
-}
-
-class _StepButton extends StatelessWidget {
-  final IconData icon;
-  final VoidCallback onTap;
-
-  const _StepButton({required this.icon, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 28,
-        height: 28,
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
-        ),
-        child: Icon(icon, color: Colors.white, size: 16),
-      ),
-    );
-  }
-}
-
+/// 浅底上的小开关：琥珀轨道 + 白钮；关时轨道为浅灰。
 class _MiniSwitch extends StatelessWidget {
   final bool value;
   final ValueChanged<bool> onChanged;
@@ -1674,7 +1683,10 @@ class _MiniSwitch extends StatelessWidget {
     return Switch(
       value: value,
       onChanged: onChanged,
-      activeColor: const Color(0xFFFFD60A),
+      activeColor: Colors.white,
+      activeTrackColor: AppColors.accent,
+      inactiveThumbColor: Colors.white,
+      inactiveTrackColor: Colors.black.withValues(alpha: 0.18),
       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
     );
   }

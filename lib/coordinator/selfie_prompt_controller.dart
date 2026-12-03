@@ -197,25 +197,28 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     return AppStrings.text(lang, 'manualNext');
   }
 
-  /// 底部提示文案。
+  /// 底部提示文案（跟界面语言）。
   String get hintText {
-    if (_completed) return '已经读完，可点「再读一遍」重新开始。';
+    final lang = AppStrings.resolve(_languageSetting);
+    if (_completed) return AppStrings.text(lang, 'hintCompleted');
     switch (status) {
       case SpeechStatus.denied:
-        return '语音识别权限未开启，可点「手动下一句」逐句推进。';
+        return AppStrings.text(lang, 'hintDenied');
       case SpeechStatus.unavailable:
-        return '当前设备不支持语音识别，可点「手动下一句」逐句推进。';
+        return AppStrings.text(lang, 'hintUnavailable');
       case SpeechStatus.offline:
-        return '语音识别暂不可用，可点「手动下一句」逐句推进。';
+        return AppStrings.text(lang, 'hintOffline');
       case SpeechStatus.listening:
         if (silentTooLong) {
-          return '20 秒未识别到内容，请检查麦克风，或到 设置 → 通用 → 键盘 → 听写 确认中文听写已开启';
+          return AppStrings.text(lang, 'hintSilentTooLong');
         }
-        return isSilent ? '没听到声音，靠近点麦克风或手动点下一句' : '对着镜头朗读，文字会跟着你走';
+        return isSilent
+            ? AppStrings.text(lang, 'hintSilent')
+            : AppStrings.text(lang, 'hintListening');
       case SpeechStatus.authorized:
-        return '语音就绪，点麦克风开始朗读。';
+        return AppStrings.text(lang, 'hintAuthorized');
       case SpeechStatus.unknown:
-        return '正在准备…';
+        return AppStrings.text(lang, 'hintUnknown');
     }
   }
 
@@ -539,7 +542,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
       isStarting = false;
       lastError = NativeCaptureException(
         'record_start_timeout',
-        '5 秒内未启动录制，请检查相机 / 麦克风权限后重试',
+        AppStrings.text(AppStrings.resolve(_languageSetting), 'recordStartTimeout'),
       );
       DiagLog.instance.log('record_start_failed', {'code': 'record_start_timeout'});
       notifyListeners();
@@ -660,7 +663,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
       isAudioStarting = false;
       lastError = NativeCaptureException(
         'audio_record_start_timeout',
-        '5 秒内未启动录音，请检查麦克风权限后重试',
+        AppStrings.text(AppStrings.resolve(_languageSetting), 'audioRecordStartTimeout'),
       );
       DiagLog.instance.log('audio_record_start_failed', {'code': 'audio_record_start_timeout'});
       notifyListeners();
@@ -747,7 +750,9 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
   /// 前后镜头切换（录制中不可切）。
   Future<void> switchCamera({required bool mirror}) async {
     if (recordingActive || isAudioStarting || isAudioRecording) {
-      lastError = NativeCaptureException('switch_busy', '录制中不能切换镜头，请先停止');
+      lastError = NativeCaptureException(
+          'switch_busy',
+          AppStrings.text(AppStrings.resolve(_languageSetting), 'switchBusy'));
       notifyListeners();
       return;
     }
@@ -782,9 +787,13 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
   /// 把任意通道异常统一包成可见的 [NativeCaptureException]，杜绝静默漏出。
   NativeCaptureException _wrapCaptureError(Object e) {
     if (e is NativeCaptureException) return e;
+    final lang = AppStrings.resolve(_languageSetting);
     return NativeCaptureException(
       'channel_error',
-      '录像操作异常：${e.runtimeType}，${e.toString()}',
+      AppStrings.text(lang, 'recordOpErrorDetail', {
+        'e': e.runtimeType.toString(),
+        'd': e.toString(),
+      }),
     );
   }
 
