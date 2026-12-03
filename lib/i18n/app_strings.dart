@@ -43,6 +43,8 @@ class AppStrings {
 
   /// 设置码 → 界面文案语言码；'system' 时按设备语言解析，未知语言回退英文。
   static String resolve(String setting) {
+    // 设置里存的是 'zh-Hans'，文案表用 'zh'；先归一化，否则会被当成未知语言回退英文。
+    if (setting == 'zh-Hans') return 'zh';
     if (setting != systemCode) {
       return _table.containsKey(setting) ? setting : 'en';
     }

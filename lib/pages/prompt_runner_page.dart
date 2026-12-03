@@ -45,6 +45,44 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   bool _settingsOpen = false;
   bool _languageOpen = false;
 
+  /// 齿轮下拉挂在 Overlay 上（盖在提词、浮层、原生预览之上），而不放在 Stack 里。
+  /// 构建 41 只把下拉移到 Stack 最后，真机上语言网格还是会被提词压住点不到，
+  /// 根因是 Stack 内层级敌不过提词滚动区与原生预览的合成顺序；Overlay 是全 App
+  /// 最上层，能彻底保证语言网格盖在提词上面、12 个都能点到。
+  OverlayEntry? _settingsOverlay;
+
+  /// 下拉在 Overlay 里，父级每次 setState 都要顺带刷新它，否则语言展开、
+  /// 开关状态、录像/录音页切换时下拉不同步。
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _settingsOverlay?.markNeedsBuild();
+  }
+
+  void _insertSettingsOverlay() {
+    _removeSettingsOverlay();
+    final entry = OverlayEntry(
+      builder: (context) {
+        final top = _controller.audioActive ? 64.0 : 104.0;
+        return Positioned(
+          top: top,
+          right: 16,
+          child: Material(
+            type: MaterialType.transparency,
+            child: _buildSettingsDropdown(),
+          ),
+        );
+      },
+    );
+    _settingsOverlay = entry;
+    Overlay.of(context).insert(entry);
+  }
+
+  void _removeSettingsOverlay() {
+    _settingsOverlay?.remove();
+    _settingsOverlay = null;
+  }
+
   AppSettings get _settings => widget.library.settings;
 
   /// 当前界面文案语言码（设置跟随系统时按设备语言解析）。
@@ -54,10 +92,16 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
       AppStrings.text(_lang, key, params);
 
   void _toggleSettings() {
+    final willOpen = !_settingsOpen;
     setState(() {
-      _settingsOpen = !_settingsOpen;
-      if (!_settingsOpen) _languageOpen = false;
+      _settingsOpen = willOpen;
+      if (!willOpen) _languageOpen = false;
     });
+    if (willOpen) {
+      _insertSettingsOverlay();
+    } else {
+      _removeSettingsOverlay();
+    }
   }
 
   void _closeSettings() {
@@ -66,6 +110,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
       _settingsOpen = false;
       _languageOpen = false;
     });
+    _removeSettingsOverlay();
   }
 
   Widget _buildSettingsDropdown() {
@@ -74,6 +119,8 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
       lang: _lang,
       isRearCamera: _controller.isRearCamera,
       languageOpen: _languageOpen,
+      // 录音页没有镜头画面，镜像和翻转镜头不显示；录像页照常显示。
+      showCameraItems: !_controller.audioActive,
       onFontSize: (size) =>
           _updateSettings(_settings.copyWith(fontSize: size)),
       onToggleMirror: _toggleMirror,
@@ -128,6 +175,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
 
   @override
   void dispose() {
+    _removeSettingsOverlay();
     _uiRefreshTimer?.cancel();
     _controller.removeListener(_onControllerChanged);
     _controller.dispose();
@@ -503,7 +551,10 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
       backgroundColor: Colors.black,
       body: Stack(
         children: [
+          // 底部不留安全区：工具栏底边以屏幕底边为准，和录像页 _PromptSheet 同基准，
+          // 这样两页工具栏底边 Y 才能对齐；顶部安全区照常保留。
           SafeArea(
+            bottom: false,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -584,55 +635,37 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                     ),
                   ),
                 ),
+                // 工具栏底边到屏幕底边 35，和录像页一致（录像页：浮层底 padding 24
+                // + 间隔 8 + 进度条 3 = 35）；提示文字已删，不再显示。
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-                  child: Column(
-                    children: [
-                      _LightGlass(
-                        borderRadius: BorderRadius.circular(24),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 10,
-                          ),
-                          child: _ToolbarRow(
-                            lang: _lang,
-                            isAudio: true,
-                            active: _controller.isAudioStarting ||
-                                _controller.isAudioRecording,
-                            pauseVisible: _controller.isAudioRecording,
-                            starting: _controller.isAudioStarting,
-                            paused: _controller.isAudioPaused,
-                            elapsed: _controller.audioRecordElapsed,
-                            onRetake: _restartPrompt,
-                            onPause: _toggleAudioPause,
-                            onRecord: _toggleAudioRecord,
-                            onSwitchMode: _exitAudioMode,
-                          ),
-                        ),
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 35),
+                  child: _LightGlass(
+                    borderRadius: BorderRadius.circular(24),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
                       ),
-                      const SizedBox(height: 10),
-                      Text(
-                        _controller.isAudioStarting
-                            ? _t('startingAudio')
-                            : _controller.isAudioRecording
-                                ? _t('audioStopHint')
-                                : _t('audioStartHint'),
-                        style: const TextStyle(
-                            color: Colors.white54, fontSize: 12),
+                      child: _ToolbarRow(
+                        lang: _lang,
+                        isAudio: true,
+                        active: _controller.isAudioStarting ||
+                            _controller.isAudioRecording,
+                        pauseVisible: _controller.isAudioRecording,
+                        starting: _controller.isAudioStarting,
+                        paused: _controller.isAudioPaused,
+                        elapsed: _controller.audioRecordElapsed,
+                        onRetake: _restartPrompt,
+                        onPause: _toggleAudioPause,
+                        onRecord: _toggleAudioRecord,
+                        onSwitchMode: _exitAudioMode,
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ],
             ),
           ),
-          if (_settingsOpen)
-            Positioned(
-              top: 64,
-              right: 16,
-              child: _buildSettingsDropdown(),
-            ),
         ],
       ),
     );
@@ -822,15 +855,6 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
               onBackgroundTap: _closeSettings,
             ),
           ),
-
-          // 齿轮下拉放最后（最上层）：语言网格展开时会伸进底部浮层区域，
-          // 必须盖在提词之上，12 个语言才能都点到。
-          if (_settingsOpen)
-            Positioned(
-              top: 104,
-              right: 16,
-              child: _buildSettingsDropdown(),
-            ),
         ],
       ),
     );
@@ -877,8 +901,8 @@ class _PreviewPlaceholder extends StatelessWidget {
   }
 }
 
-/// 浅色磨砂玻璃容器：半透明白底 + 模糊 + 细白边 + 轻阴影。
-/// 底下控制板、齿轮、设置药丸、语言列表共用；绝对不用深色 / 黑色底。
+/// 浅色磨砂玻璃容器：50% 白底 + 模糊 + 细白边 + 轻阴影。
+/// 底下控制板、齿轮、设置药丸、语言列表、回退按钮共用；绝对不用深色 / 黑色底。
 class _LightGlass extends StatelessWidget {
   final double? width;
   final double? height;
@@ -890,7 +914,7 @@ class _LightGlass extends StatelessWidget {
     this.width,
     this.height,
     required this.borderRadius,
-    this.opacity = 0.35,
+    this.opacity = 0.5,
     required this.child,
   });
 
@@ -1363,6 +1387,9 @@ class _SettingsDropdown extends StatefulWidget {
   final String lang;
   final bool isRearCamera;
   final bool languageOpen;
+
+  /// 是否显示相机项（镜像、翻转镜头）：录像页 true；录音页没有镜头画面，传 false 隐藏这两颗。
+  final bool showCameraItems;
   final ValueChanged<double> onFontSize;
   final VoidCallback onToggleMirror;
   final VoidCallback onToggleAutoScroll;
@@ -1375,6 +1402,7 @@ class _SettingsDropdown extends StatefulWidget {
     required this.lang,
     required this.isRearCamera,
     required this.languageOpen,
+    this.showCameraItems = true,
     required this.onFontSize,
     required this.onToggleMirror,
     required this.onToggleAutoScroll,
@@ -1434,195 +1462,184 @@ class _SettingsDropdownState extends State<_SettingsDropdown>
   Widget build(BuildContext context) {
     final s = widget.settings;
     String t(String key) => AppStrings.text(widget.lang, key);
+    // 按可见项依次排药丸（录音页隐藏镜像和翻转镜头两颗），掉下动画按可见顺序依次错开。
+    final pills = <Widget>[];
+    // 字号药丸（最宽 252，里面是滑轨 14–34、步进 2、默认 24）。
+    pills.add(
+      _LightGlass(
+        width: 252,
+        height: 50,
+        borderRadius: BorderRadius.circular(25),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: Row(
+            children: [
+              Text(
+                t('fontSize'),
+                style: const TextStyle(
+                  color: Color(0xFF1C1C1E),
+                  fontSize: 14,
+                ),
+              ),
+              Expanded(
+                child: Slider(
+                  value: s.fontSize.clamp(14.0, 34.0).toDouble(),
+                  min: 14,
+                  max: 34,
+                  divisions: 10,
+                  activeColor: AppColors.accent,
+                  inactiveColor: Colors.black.withValues(alpha: 0.18),
+                  thumbColor: Colors.white,
+                  onChanged: widget.onFontSize,
+                ),
+              ),
+              SizedBox(
+                width: 24,
+                child: Text(
+                  s.fontSize.toInt().toString(),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: Color(0xFF1C1C1E),
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    // 镜像（仅录像页）。
+    if (widget.showCameraItems) {
+      pills.add(
+        _SettingsPill(
+          label: t('mirror'),
+          child: _MiniSwitch(
+            value: s.mirror,
+            onChanged: (_) => widget.onToggleMirror(),
+          ),
+        ),
+      );
+    }
+    // 自动滚动。
+    pills.add(
+      _SettingsPill(
+        label: t('autoScroll'),
+        child: _MiniSwitch(
+          value: s.autoScroll,
+          onChanged: (_) => widget.onToggleAutoScroll(),
+        ),
+      ),
+    );
+    // 翻转镜头（仅录像页）：胶囊开关，开＝后置、关＝前置，默认前置。
+    if (widget.showCameraItems) {
+      pills.add(
+        _SettingsPill(
+          label: t('flipCamera'),
+          child: _MiniSwitch(
+            value: widget.isRearCamera,
+            onChanged: (_) => widget.onToggleCamera(),
+          ),
+        ),
+      );
+    }
+    // 语言。
+    pills.add(
+      _SettingsPill(
+        label: t('language'),
+        onTap: widget.onToggleLanguageList,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              s.language == AppStrings.systemCode
+                  ? t('followSystem')
+                  : AppStrings.languageOptions[s.language] ?? s.language,
+              style: const TextStyle(
+                color: Color(0xB31C1C1E),
+                fontSize: 13,
+              ),
+            ),
+            Icon(
+              widget.languageOpen
+                  ? Icons.keyboard_arrow_up
+                  : Icons.keyboard_arrow_down,
+              color: const Color(0x991C1C1E),
+              size: 18,
+            ),
+          ],
+        ),
+      ),
+    );
+    // 语言列表（三列，盖在提词上面）。
+    if (widget.languageOpen) {
+      pills.add(
+        _LightGlass(
+          width: 252,
+          borderRadius: BorderRadius.circular(20),
+          opacity: 0.5,
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              gridDelegate:
+                  const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 3,
+                mainAxisSpacing: 6,
+                crossAxisSpacing: 6,
+                childAspectRatio: 2.1,
+              ),
+              itemCount: AppStrings.languageOptions.length,
+              itemBuilder: (context, i) {
+                final entry =
+                    AppStrings.languageOptions.entries.elementAt(i);
+                final selected = s.language == entry.key;
+                return GestureDetector(
+                  onTap: () => widget.onLanguage(entry.key),
+                  child: Container(
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? AppColors.accent.withValues(alpha: 0.28)
+                          : Colors.black.withValues(alpha: 0.06),
+                      borderRadius: BorderRadius.circular(17),
+                      border: Border.all(
+                        color: selected
+                            ? AppColors.accent
+                            : Colors.black.withValues(alpha: 0.08),
+                      ),
+                    ),
+                    child: Text(
+                      entry.value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: const Color(0xFF1C1C1E),
+                        fontSize: 12,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.normal,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+    }
+    final children = <Widget>[];
+    for (var i = 0; i < pills.length; i++) {
+      if (i > 0) children.add(const SizedBox(height: 8));
+      children.add(_dropIn(index: i, child: pills[i]));
+    }
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        // 字号药丸（最宽 252，里面是滑轨 14–34、步进 2、默认 24）。
-        _dropIn(
-          index: 0,
-          child: _LightGlass(
-            width: 252,
-            height: 50,
-            borderRadius: BorderRadius.circular(25),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: Row(
-                children: [
-                  Text(
-                    t('fontSize'),
-                    style: const TextStyle(
-                      color: Color(0xFF1C1C1E),
-                      fontSize: 14,
-                    ),
-                  ),
-                  Expanded(
-                    child: Slider(
-                      value: s.fontSize.clamp(14.0, 34.0).toDouble(),
-                      min: 14,
-                      max: 34,
-                      divisions: 10,
-                      activeColor: AppColors.accent,
-                      inactiveColor: Colors.black.withValues(alpha: 0.18),
-                      thumbColor: Colors.white,
-                      onChanged: widget.onFontSize,
-                    ),
-                  ),
-                  SizedBox(
-                    width: 24,
-                    child: Text(
-                      s.fontSize.toInt().toString(),
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: Color(0xFF1C1C1E),
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        _dropIn(
-          index: 1,
-          child: _SettingsPill(
-            label: t('mirror'),
-            child: _MiniSwitch(
-              value: s.mirror,
-              onChanged: (_) => widget.onToggleMirror(),
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        _dropIn(
-          index: 2,
-          child: _SettingsPill(
-            label: t('autoScroll'),
-            child: _MiniSwitch(
-              value: s.autoScroll,
-              onChanged: (_) => widget.onToggleAutoScroll(),
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        _dropIn(
-          index: 3,
-          child: _SettingsPill(
-            label: t('flipCamera'),
-            onTap: widget.onToggleCamera,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  widget.isRearCamera ? t('rearCamera') : t('frontCamera'),
-                  style: const TextStyle(
-                    color: Color(0xFFB45309),
-                    fontSize: 13,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                const Icon(
-                  Icons.cameraswitch,
-                  color: Color(0x991C1C1E),
-                  size: 18,
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        _dropIn(
-          index: 4,
-          child: _SettingsPill(
-            label: t('language'),
-            onTap: widget.onToggleLanguageList,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  s.language == AppStrings.systemCode
-                      ? t('followSystem')
-                      : AppStrings.languageOptions[s.language] ?? s.language,
-                  style: const TextStyle(
-                    color: Color(0xB31C1C1E),
-                    fontSize: 13,
-                  ),
-                ),
-                Icon(
-                  widget.languageOpen
-                      ? Icons.keyboard_arrow_up
-                      : Icons.keyboard_arrow_down,
-                  color: const Color(0x991C1C1E),
-                  size: 18,
-                ),
-              ],
-            ),
-          ),
-        ),
-        if (widget.languageOpen) ...[
-          const SizedBox(height: 8),
-          _dropIn(
-            index: 5,
-            child: _LightGlass(
-              width: 252,
-              borderRadius: BorderRadius.circular(20),
-              opacity: 0.55,
-              child: Padding(
-                padding: const EdgeInsets.all(10),
-                child: GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  gridDelegate:
-                      const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 3,
-                    mainAxisSpacing: 6,
-                    crossAxisSpacing: 6,
-                    childAspectRatio: 2.1,
-                  ),
-                  itemCount: AppStrings.languageOptions.length,
-                  itemBuilder: (context, i) {
-                    final entry =
-                        AppStrings.languageOptions.entries.elementAt(i);
-                    final selected = s.language == entry.key;
-                    return GestureDetector(
-                      onTap: () => widget.onLanguage(entry.key),
-                      child: Container(
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: selected
-                              ? AppColors.accent.withValues(alpha: 0.28)
-                              : Colors.black.withValues(alpha: 0.06),
-                          borderRadius: BorderRadius.circular(17),
-                          border: Border.all(
-                            color: selected
-                                ? AppColors.accent
-                                : Colors.black.withValues(alpha: 0.08),
-                          ),
-                        ),
-                        child: Text(
-                          entry.value,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: const Color(0xFF1C1C1E),
-                            fontSize: 12,
-                            fontWeight: selected
-                                ? FontWeight.w600
-                                : FontWeight.normal,
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-          ),
-        ],
-      ],
+      children: children,
     );
   }
 }
