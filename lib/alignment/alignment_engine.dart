@@ -171,6 +171,9 @@ class AlignmentEngine {
     // 句尾误读用三字确认。跳过还没读完的句子时用四字确认。
     // 向后扫后面全部段落：跳一整段（多句）也要能跟上，跳过的段因
     // readPrefix 前移在界面上自动变灰。
+    // 锚点不限于后一句的句首：跳句后 ASR 常把新句开头一两个字念走样，
+    // 或用户直接从句中起读，只认句首连续 4 字就对不上、跟随会停在被跳过的句上。
+    // 改为在后一句内任意位置找连续 matchLength 字，命中即跳过去。
     final matchLength =
         segment.length - _segOffset <= anchorLength ? anchorLength : 4;
     for (var nextSentence = _segIndex + 1;
@@ -179,18 +182,23 @@ class AlignmentEngine {
       final next = _segments[nextSentence];
       if (next.isEmpty) continue;
       if (next.length < matchLength) continue;
-      for (var spoken = _speechOffset;
-          spoken <= speech.length - matchLength;
-          spoken++) {
-        var matched = 0;
-        while (matched < matchLength && speech[spoken + matched] == next[matched]) {
-          matched++;
-        }
-        if (matched == matchLength) {
-          _speechOffset = spoken + matched;
-          _segIndex = nextSentence;
-          _segOffset = matched;
-          return true;
+      for (var target = 0;
+          target + matchLength <= next.length;
+          target++) {
+        for (var spoken = _speechOffset;
+            spoken <= speech.length - matchLength;
+            spoken++) {
+          var matched = 0;
+          while (matched < matchLength &&
+              speech[spoken + matched] == next[target + matched]) {
+            matched++;
+          }
+          if (matched == matchLength) {
+            _speechOffset = spoken + matched;
+            _segIndex = nextSentence;
+            _segOffset = target + matched;
+            return true;
+          }
         }
       }
     }

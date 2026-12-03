@@ -18,6 +18,26 @@ void main() {
     expect(engine.updateCumulative('先简单做个自我介绍最后讲拍摄').readPrefix, 29);
   });
 
+  test('cumulative follow resumes after skipping a sentence with a misread start', () {
+    // 跳句后新句开头一两个字被 ASR 念走样（接 -> 今），跟随仍要越过被跳过的句。
+    final engine = AlignmentEngine('先简单做个自我介绍。中间这句话可以完全跳过去。接下来讲拍摄的技巧。');
+    expect(engine.updateCumulative('先简单做个自我介绍').readPrefix, 9);
+    expect(engine.updateCumulative('先简单做个自我介绍今下来讲拍摄的技巧').readPrefix, 30);
+  });
+
+  test('cumulative follow resumes after skipping two sentences with a misread start', () {
+    final engine = AlignmentEngine('先简单做个自我介绍。跳过第一句。跳过第二句。接下来讲拍摄的技巧。');
+    expect(engine.updateCumulative('先简单做个自我介绍').readPrefix, 9);
+    expect(engine.updateCumulative('先简单做个自我介绍今下来讲拍摄的技巧').readPrefix, 28);
+  });
+
+  test('cumulative follow resumes when reading starts mid-sentence after a skip', () {
+    // 直接从“讲”开始念第三句，句首“接下来”没念，跟随仍要越过被跳过的句。
+    final engine = AlignmentEngine('先简单做个自我介绍。中间这句话可以完全跳过去。接下来讲拍摄的技巧。');
+    expect(engine.updateCumulative('先简单做个自我介绍').readPrefix, 9);
+    expect(engine.updateCumulative('先简单做个自我介绍讲拍摄的技巧').readPrefix, 30);
+  });
+
   test('cumulative follow recovers from an off-script phrase in a long sentence', () {
     final engine = AlignmentEngine('大家好今天我们一起聊聊最近拍摄视频的几个小技巧');
     expect(engine.updateCumulative('大家好').readPrefix, 3);

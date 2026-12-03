@@ -34,7 +34,8 @@ class PromptRunnerPage extends StatefulWidget {
 class _PromptRunnerPageState extends State<PromptRunnerPage> {
   late final SelfiePromptController _controller;
   final _currentSentenceKey = GlobalKey();
-  int _lastScrolledSentence = 0;
+  // 上次已对齐到的句；-1 表示尚未对齐过，首句加载时也要走一次 alignTo 居中。
+  int _lastScrolledSentence = -1;
   String? _shownErrorKey;
   String? _previewError;
   String? _initError;
@@ -196,7 +197,9 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
       _syncPreviewError();
       if (!_settings.autoScroll || _controller.scroll.autoScrollPaused) return;
       final sentence = _controller.model.currentSegmentIndex;
-      if (sentence == _lastScrolledSentence) return;
+      // 重来后回到第 0 句、已读前缀归零时也要重新居中（_lastScrolledSentence 可能已是 0）。
+      final atStart = sentence == 0 && _controller.model.readPrefix == 0;
+      if (sentence == _lastScrolledSentence && !atStart) return;
       final row = _currentSentenceKey.currentContext?.findRenderObject();
       if (row == null) return;
       _lastScrolledSentence = sentence;
@@ -624,13 +627,20 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                       onTap: _closeSettings,
                       onVerticalDragStart: _controller.scroll.handleDragStart,
                       onVerticalDragEnd: _controller.scroll.handleDragEnd,
-                      child: SingleChildScrollView(
-                        controller: _controller.scroll.scrollController,
-                        child: PromptSentenceList(
-                          model: _controller.model,
-                          fontSize: fontSize,
-                          currentSentenceKey: _currentSentenceKey,
-                        ),
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          // 上下各留半个视口高，让第一行和最后一行也能居中。
+                          final centerPadding = constraints.maxHeight / 2;
+                          return SingleChildScrollView(
+                            controller: _controller.scroll.scrollController,
+                            child: PromptSentenceList(
+                              model: _controller.model,
+                              fontSize: fontSize,
+                              currentSentenceKey: _currentSentenceKey,
+                              centerPadding: centerPadding,
+                            ),
+                          );
+                        },
                       ),
                     ),
                   ),
@@ -1054,13 +1064,20 @@ class _PromptSheet extends StatelessWidget {
                 onTap: onBackgroundTap,
                 onVerticalDragStart: controller.scroll.handleDragStart,
                 onVerticalDragEnd: controller.scroll.handleDragEnd,
-                child: SingleChildScrollView(
-                  controller: controller.scroll.scrollController,
-                  child: PromptSentenceList(
-                    model: controller.model,
-                    fontSize: fontSize,
-                    currentSentenceKey: currentSentenceKey,
-                  ),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    // 上下各留半个视口高，让第一行和最后一行也能居中。
+                    final centerPadding = constraints.maxHeight / 2;
+                    return SingleChildScrollView(
+                      controller: controller.scroll.scrollController,
+                      child: PromptSentenceList(
+                        model: controller.model,
+                        fontSize: fontSize,
+                        currentSentenceKey: currentSentenceKey,
+                        centerPadding: centerPadding,
+                      ),
+                    );
+                  },
                 ),
               ),
             ),

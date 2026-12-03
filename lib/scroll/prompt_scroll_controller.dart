@@ -4,7 +4,7 @@ import 'package:flutter/rendering.dart';
 /// 提示词自动滚动控制器。
 ///
 /// 职责：
-/// - 按当前朗读索引驱动滚动，把当前句停在视口约 1/3 高度处；
+/// - 按当前朗读索引驱动滚动，把当前句整行停在视口正中间；
 /// - 用户手动拖动期间暂停自动滚动，松手后暂停 [pauseDuration]（默认 2.5 秒）
 ///   再对齐恢复，恢复时平滑滚动，不跳飞；
 /// - 暴露底层 [ScrollController] 供滚动视图绑定。
@@ -40,7 +40,7 @@ class PromptScrollController {
     _resumeAt = DateTime.now().add(pauseDuration);
   }
 
-  /// 按当前句的实际布局位置滚动。
+  /// 按当前句的实际布局位置滚动：把当前句整行停在视口正中间。
   void alignTo(RenderObject row) {
     if (autoScrollPaused) return;
     if (!scrollController.hasClients) return;
@@ -49,7 +49,11 @@ class PromptScrollController {
     final viewport = RenderAbstractViewport.maybeOf(row);
     if (viewport == null) return;
     final rowTop = viewport.getOffsetToReveal(row, 0).offset;
-    final target = rowTop - position.viewportDimension / 3;
+    // 行高取该行的实际渲染高度；目标 = 行顶偏移 - 视口一半 + 行高一半，
+    // 让当前句整行落在提词板正中间（字幕从中间往上滚）。
+    final rowHeight = row is RenderBox ? row.size.height : 0.0;
+    final target =
+        rowTop - position.viewportDimension / 2 + rowHeight / 2;
     final clamped = target.clamp(0.0, position.maxScrollExtent);
 
     if ((position.pixels - clamped).abs() < 1.0) return;

@@ -20,6 +20,9 @@ class PromptSentenceList extends StatelessWidget {
   final Color readColor;
   final Color currentColor;
 
+  /// 上下留白（各半个视口高），让第一行和最后一行也能居中；不传则为 0。
+  final double centerPadding;
+
   const PromptSentenceList({
     super.key,
     required this.model,
@@ -28,6 +31,7 @@ class PromptSentenceList extends StatelessWidget {
     this.unreadColor = Colors.white,
     this.readColor = const Color(0x66FFFFFF), // rgba(255,255,255,0.4)
     this.currentColor = Colors.white,
+    this.centerPadding = 0,
   });
 
   /// 单行高度（行距约 1.6 倍字号），供滚动控制器定位使用。
@@ -38,6 +42,8 @@ class PromptSentenceList extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // 上下各留半个视口高，让第一行和最后一行也能居中（配合滚动居中）。
+        if (centerPadding > 0) SizedBox(height: centerPadding),
         for (var i = 0; i < model.segments.length; i++)
           if (model.segments[i].text.trim().isEmpty)
             const SizedBox(height: 5)
@@ -53,6 +59,7 @@ class PromptSentenceList extends StatelessWidget {
               readColor: readColor,
               currentColor: currentColor,
             ),
+        if (centerPadding > 0) SizedBox(height: centerPadding),
       ],
     );
   }
