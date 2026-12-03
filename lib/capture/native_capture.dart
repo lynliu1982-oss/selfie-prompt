@@ -246,6 +246,24 @@ class NativeCaptureService {
   /// 开始录像（前置视频 + 麦克风音频，写 H.264/AAC mp4）。
   Future<void> startRecord() => _invokeVoid('startRecord');
 
+  /// 暂停录像：结束当前分段（不断开采集会话），继续时新起一段，
+  /// 停止时原生把各段拼成一个文件。
+  Future<void> pauseRecord() => _invokeVoid('pauseRecord');
+
+  /// 继续录像：新起一段。
+  Future<void> resumeRecord() => _invokeVoid('resumeRecord');
+
+  /// 暂停纯音频录制（分段录，同录像）。
+  Future<void> pauseAudioRecord() => _invokeVoid('pauseAudioRecord');
+
+  /// 继续纯音频录制：新起一段。
+  Future<void> resumeAudioRecord() => _invokeVoid('resumeAudioRecord');
+
+  /// 指定识别语种（BCP-47，如 'zh-CN'）；传 null 恢复跟随系统。
+  /// 下次启动识别（含重启）即按该语种建识别器。
+  Future<void> setRecognitionLocale(String? locale) =>
+      _invokeVoid('setRecognitionLocale', {'locale': locale});
+
   /// 停止录像，返回保存路径、时长与文件大小；相册此时尚未保存
   /// （用户在停止后的确认框点“保存”才调 [saveVideoToPhotos] 写相册）。
   Future<RecordedVideo> stopRecord() async {
@@ -301,7 +319,6 @@ class NativeCaptureService {
 
   /// 开始纯音频录制（只录麦克风，落盘 .m4a）。
   Future<void> startAudioRecord() => _invokeVoid('startAudioRecord');
-
   /// 停止纯音频录制，返回保存路径、时长与文件大小。
   Future<RecordedAudio> stopAudioRecord() async {
     final raw = await _invokeMap('stopAudioRecord');
@@ -357,7 +374,10 @@ class NativeCaptureService {
         : method == 'saveVideoToPhotos' || method == 'deleteFromAlbum'
             // 首次保存 / 删除会弹系统相册权限框，等用户点允许需要留足时间。
             ? const Duration(seconds: 60)
-            : method == 'getCurrentPlaceName'
+            : method == 'stopRecord' || method == 'stopAudioRecord'
+                // 暂停过要分段合并导出，长录像也可能多花几秒，留足时间。
+                ? const Duration(seconds: 60)
+                : method == 'getCurrentPlaceName'
                 // 首次取地名会弹定位权限框，等用户选择需要留足时间。
                 ? const Duration(seconds: 30)
                 : callTimeout;

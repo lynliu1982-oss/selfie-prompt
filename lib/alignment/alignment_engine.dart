@@ -169,15 +169,15 @@ class AlignmentEngine {
     }
 
     // 句尾误读用三字确认。跳过还没读完的句子时用四字确认。
+    // 向后扫后面全部段落：跳一整段（多句）也要能跟上，跳过的段因
+    // readPrefix 前移在界面上自动变灰。
     final matchLength =
         segment.length - _segOffset <= anchorLength ? anchorLength : 4;
-    var checkedSentences = 0;
     for (var nextSentence = _segIndex + 1;
-        nextSentence < _segments.length && checkedSentences < 2;
+        nextSentence < _segments.length;
         nextSentence++) {
       final next = _segments[nextSentence];
       if (next.isEmpty) continue;
-      checkedSentences++;
       if (next.length < matchLength) continue;
       for (var spoken = _speechOffset;
           spoken <= speech.length - matchLength;

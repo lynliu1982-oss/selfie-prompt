@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../capture/native_capture.dart';
 import '../diag/diag_log.dart';
+import '../i18n/app_strings.dart';
 import '../prompt/prompt_text_model.dart';
 import '../scroll/prompt_scroll_controller.dart';
 import '../speech/speech_service.dart';
@@ -43,6 +44,15 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
   /// 当前是否正在录像（原生已真正开录）。
   bool isRecording = false;
 
+  /// 录像是否已暂停（分段录：暂停结束当前段，继续新起一段）。
+  bool isPaused = false;
+
+  /// 录像已累计的暂停时长（计时冻结用）。
+  Duration _pausedTotal = Duration.zero;
+
+  /// 本次暂停的开始时刻；未暂停时为 null。
+  DateTime? _pauseStartedAt;
+
   /// 点击后、原生确认开录前的启动中态；按钮 / 横幅立即进入该态，不等通道回调。
   bool isStarting = false;
 
@@ -64,6 +74,15 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
 
   /// 当前是否正在录音（原生已真正开录，纯音频 .m4a）。
   bool isAudioRecording = false;
+
+  /// 录音是否已暂停（分段录）。
+  bool isAudioPaused = false;
+
+  /// 录音已累计的暂停时长（计时冻结用）。
+  Duration _audioPausedTotal = Duration.zero;
+
+  /// 本次录音暂停的开始时刻；未暂停时为 null。
+  DateTime? _audioPauseStartedAt;
 
   /// 点击录音后、原生确认开录前的启动中态。
   bool isAudioStarting = false;
@@ -93,10 +112,17 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
   int? recordedAudioSizeBytes;
   DateTime? _audioStartAt;
 
-  /// 录音已进行时长（秒）。
-  Duration get audioRecordElapsed => _audioStartAt == null
-      ? Duration.zero
-      : DateTime.now().difference(_audioStartAt!);
+  /// 录音已进行时长（秒），暂停期间冻结（不计暂停时间）。
+  Duration get audioRecordElapsed {
+    final start = _audioStartAt;
+    if (start == null) return Duration.zero;
+    var elapsed = DateTime.now().difference(start) - _audioPausedTotal;
+    final pauseStarted = _audioPauseStartedAt;
+    if (pauseStarted != null) {
+      elapsed -= DateTime.now().difference(pauseStarted);
+    }
+    return elapsed.isNegative ? Duration.zero : elapsed;
+  }
 
   /// 当前是否为后置镜头。
   bool isRearCamera = false;
@@ -112,6 +138,13 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
 
   /// 本次识别使用的语种与引擎类型（只来自原生回传，Dart 不猜语种）。
   RecognitionLocale? recognitionLocale;
+
+  /// 界面语言设置码（'system' 为跟随系统），由页面在设置变化时同步；
+  /// 只用于界面文案，识别语种走 [_recognitionLocaleOverride]。
+  String _languageSetting = 'system';
+
+  /// 传给原生的识别语种覆盖（BCP-47）；null 为跟随系统。
+  String? _recognitionLocaleOverride;
 
   /// 语种解析失败的错误码；成功 / 解析中为 null。
   String? localeErrorCode;
@@ -142,18 +175,26 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     return DateTime.now().difference(last).inSeconds >= SilencePolicy.silentHintSeconds;
   }
 
-  /// 录像已进行时长（秒）。
-  Duration get recordElapsed => _recordStartAt == null
-      ? Duration.zero
-      : DateTime.now().difference(_recordStartAt!);
+  /// 录像已进行时长（秒），暂停期间冻结（不计暂停时间）。
+  Duration get recordElapsed {
+    final start = _recordStartAt;
+    if (start == null) return Duration.zero;
+    var elapsed = DateTime.now().difference(start) - _pausedTotal;
+    final pauseStarted = _pauseStartedAt;
+    if (pauseStarted != null) {
+      elapsed -= DateTime.now().difference(pauseStarted);
+    }
+    return elapsed.isNegative ? Duration.zero : elapsed;
+  }
 
   /// 识别语种展示文案（原生回传的 displayName，如「中文（设备端）」）；未解析到时为 null。
   String? get localeLabel => recognitionLocale?.displayName;
 
-  /// 降级 / 完成模式左侧小按钮文案。
+  /// 降级 / 完成模式左侧小按钮文案（跟界面语言）。
   String get primaryButtonLabel {
-    if (_completed) return '再读一遍';
-    return '手动下一句';
+    final lang = AppStrings.resolve(_languageSetting);
+    if (_completed) return AppStrings.text(lang, 'readAgain');
+    return AppStrings.text(lang, 'manualNext');
   }
 
   /// 底部提示文案。
@@ -361,10 +402,126 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     }
   }
 
+  /// 同步界面语言设置：界面文案走该设置；识别语种同步给原生，
+  /// 正在监听时重启识别任务让新语种生效（朗读进度不重置）。
+  Future<void> setRecognitionLanguage(String code) async {
+    _languageSetting = code;
+    final bcp47 = AppStrings.recognitionLocale(code);
+    if (bcp47 == _recognitionLocaleOverride) {
+      notifyListeners();
+      return;
+    }
+    _recognitionLocaleOverride = bcp47;
+    try {
+      await capture.setRecognitionLocale(bcp47);
+    } on NativeCaptureException catch (e) {
+      lastError = e;
+      DiagLog.instance.log('recognition_locale_failed', {'code': e.code});
+      notifyListeners();
+      return;
+    }
+    DiagLog.instance.log('recognition_locale_set', {
+      'setting': code,
+      'locale': bcp47 ?? 'system',
+    });
+    if (speech.isListening && !_completed && !isFallback) {
+      _wantListening = true;
+      await speech.stop();
+      try {
+        await _startListening();
+      } on NativeCaptureException catch (e) {
+        DiagLog.instance.log('recognition_start_failed', {'code': e.code});
+      }
+    }
+    notifyListeners();
+  }
+
+  /// 清掉暂停态（停止 / 重来 / 取消 / 新开录时调用）。
+  void _resetPauseState() {
+    isPaused = false;
+    _pausedTotal = Duration.zero;
+    _pauseStartedAt = null;
+    isAudioPaused = false;
+    _audioPausedTotal = Duration.zero;
+    _audioPauseStartedAt = null;
+  }
+
+  /// 暂停录像：原生结束当前分段，计时冻结；继续时新起一段。
+  Future<void> pauseRecording() async {
+    if (!isRecording || isPaused) return;
+    try {
+      await capture.pauseRecord();
+    } catch (e) {
+      lastError = _wrapCaptureError(e);
+      notifyListeners();
+      rethrow;
+    }
+    isPaused = true;
+    _pauseStartedAt = DateTime.now();
+    DiagLog.instance.log('record_paused');
+    notifyListeners();
+  }
+
+  /// 继续录像：原生新起一段。
+  Future<void> resumeRecording() async {
+    if (!isRecording || !isPaused) return;
+    try {
+      await capture.resumeRecord();
+    } catch (e) {
+      lastError = _wrapCaptureError(e);
+      notifyListeners();
+      rethrow;
+    }
+    if (_pauseStartedAt != null) {
+      _pausedTotal += DateTime.now().difference(_pauseStartedAt!);
+      _pauseStartedAt = null;
+    }
+    isPaused = false;
+    DiagLog.instance.log('record_resumed');
+    notifyListeners();
+  }
+
+  /// 暂停录音（分段录，计时冻结）。
+  Future<void> pauseAudioRecording() async {
+    if (!isAudioRecording || isAudioPaused) return;
+    try {
+      await capture.pauseAudioRecord();
+    } catch (e) {
+      lastError = _wrapCaptureError(e);
+      notifyListeners();
+      rethrow;
+    }
+    isAudioPaused = true;
+    _audioPauseStartedAt = DateTime.now();
+    DiagLog.instance.log('audio_record_paused');
+    notifyListeners();
+  }
+
+  /// 继续录音：新起一段。
+  Future<void> resumeAudioRecording() async {
+    if (!isAudioRecording || !isAudioPaused) return;
+    try {
+      await capture.resumeAudioRecord();
+    } catch (e) {
+      lastError = _wrapCaptureError(e);
+      notifyListeners();
+      rethrow;
+    }
+    if (_audioPauseStartedAt != null) {
+      _audioPausedTotal +=
+          DateTime.now().difference(_audioPauseStartedAt!);
+      _audioPauseStartedAt = null;
+    }
+    isAudioPaused = false;
+    DiagLog.instance.log('audio_record_resumed');
+    notifyListeners();
+  }
+
   /// 开始录像（前置视频 + 麦克风音频）。失败抛出 [NativeCaptureException]。
   /// 按下瞬间先进入启动中态，不等原生回调；5 秒内没起录报可见错误。
   Future<void> startRecording() async {
     lastError = null;
+    _resetPauseState();
     recordedPath = null;
     recordedDuration = null;
     recordedSizeBytes = null;
@@ -431,6 +588,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
       isRecording = false;
       _recordTimer?.cancel();
       _recordStartAt = null;
+      _resetPauseState();
       recordedPath = video.path;
       recordedDuration = video.duration;
       recordedSizeBytes = video.fileSizeBytes;
@@ -488,6 +646,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
   /// 按下瞬间先进入启动中态，不等原生回调；5 秒内没起录报可见错误。
   Future<void> startAudioRecording() async {
     lastError = null;
+    _resetPauseState();
     recordedAudioPath = null;
     recordedAudioDuration = null;
     recordedAudioSizeBytes = null;
@@ -549,6 +708,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
       isAudioRecording = false;
       _audioTimer?.cancel();
       _audioStartAt = null;
+      _resetPauseState();
       recordedAudioPath = audio.path;
       recordedAudioDuration = audio.duration;
       recordedAudioSizeBytes = audio.fileSizeBytes;
@@ -643,6 +803,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     isStarting = false;
     isAudioRecording = false;
     isAudioStarting = false;
+    _resetPauseState();
     _recordTimer?.cancel();
     _recordStartWatchdog?.cancel();
     _recordStartAt = null;
@@ -690,6 +851,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
           _recordTimer?.cancel();
           _recordStartWatchdog?.cancel();
           _recordStartAt = null;
+          _resetPauseState();
           if (path != null && path.isNotEmpty) {
             recordedPath = path;
             recordedDuration = duration;
@@ -700,6 +862,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
           _audioTimer?.cancel();
           _audioStartWatchdog?.cancel();
           _audioStartAt = null;
+          _resetPauseState();
           if (path != null && path.isNotEmpty) {
             recordedAudioPath = path;
             recordedAudioDuration = duration;
@@ -712,6 +875,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
           isStarting = false;
           isAudioRecording = false;
           isAudioStarting = false;
+          _resetPauseState();
           _recordTimer?.cancel();
           _recordStartWatchdog?.cancel();
           _recordStartAt = null;

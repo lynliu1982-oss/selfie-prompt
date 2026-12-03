@@ -11,6 +11,13 @@ void main() {
     expect(engine.updateCumulative('先简单做个自我介绍接下来讲拍').readPrefix, 26);
   });
 
+  test('cumulative follow resumes after skipping a whole paragraph', () {
+    final engine = AlignmentEngine('先简单做个自我介绍。跳过第一句。跳过第二句。跳过第三句。最后讲拍摄的技巧。');
+    expect(engine.updateCumulative('先简单做个自我介绍').readPrefix, 9);
+    expect(engine.updateCumulative('先简单做个自我介绍最后讲').readPrefix, 9);
+    expect(engine.updateCumulative('先简单做个自我介绍最后讲拍摄').readPrefix, 29);
+  });
+
   test('cumulative follow recovers from an off-script phrase in a long sentence', () {
     final engine = AlignmentEngine('大家好今天我们一起聊聊最近拍摄视频的几个小技巧');
     expect(engine.updateCumulative('大家好').readPrefix, 3);

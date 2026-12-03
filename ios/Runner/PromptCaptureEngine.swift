@@ -130,7 +130,18 @@ final class PromptCaptureEngine: NSObject {
     private var recordStartDate: Date?
     private var outputURL: URL?
 
+    /// 分段录：暂停结束当前段、继续新起一段、停止时拼成一个文件。
+    /// 录像与录音互斥，分段状态共用一套。
+    private var paused = false
+    private var segmentURLs: [URL] = []
+    private var segmentDurations: [Double] = []
+    private var segmentStartDate: Date?
+    /// 录像开始时锁定的竖屏标志，续录建新 writer 时沿用。
+    private var recordPortrait = false
+
     private var recognizer: SFSpeechRecognizer?
+    /// Dart 侧指定的识别语种覆盖（BCP-47）；nil 为跟随系统。
+    private var localeOverride: String?
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
     private var recognitionRenewalTimer: Timer?
@@ -545,6 +556,11 @@ final class PromptCaptureEngine: NSObject {
             let (angle, portrait) = self.orientationAngle(for: orientation)
             self.applyConnectionRotation(angle: angle, orientation: orientation)
             _ = try makeWriter(portrait: portrait)
+            self.recordPortrait = portrait
+            self.segmentURLs = []
+            self.segmentDurations = []
+            self.paused = false
+            self.segmentStartDate = Date()
             let settings = self.videoWriterInput?.outputSettings as? [String: Any]
             self.emitDiag("record_orientation", [
                 "deviceOrientation": "\(orientation.rawValue)",
@@ -563,51 +579,280 @@ final class PromptCaptureEngine: NSObject {
     }
 
     /// 停止录像，回调里带保存路径、时长（秒）、文件大小与相册写入结果。
+    /// 暂停过则多段拼成一个文件返回；没暂停过单段直接返回，不重新编码。
     func stopRecord(completion: @escaping (Result<[String: Any], CaptureEngineError>) -> Void) {
         sessionQueue.async {
-            guard self.recording, let writer = self.writer, let url = self.outputURL else {
+            guard self.recording else {
                 completion(.failure(CaptureEngineError(code: "not_recording", message: "当前没有正在录制的视频")))
                 return
             }
             self.recording = false
-            let duration = self.recordStartDate.map { Date().timeIntervalSince($0) } ?? 0
-
-            self.videoWriterInput?.markAsFinished()
-            self.audioWriterInput?.markAsFinished()
-            writer.finishWriting {
-                if writer.status == .completed {
-                    let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber
-                    let fileSize = size?.int64Value ?? 0
-                    NSLog("[PromptCapture] writer completed: %@, size=%lld", url.lastPathComponent, fileSize)
-                    self.cleanupWriter()
-                    // 停止后不自动存相册：文件只留在沙盒，Dart 弹“保存 / 取消”，
-                    // 用户点保存后才调 saveVideoToPhotos 写相册；点取消则删文件。
-                    let result: [String: Any] = [
-                        "path": url.path,
-                        "duration": duration,
-                        "fileSizeBytes": fileSize,
-                        "album": ["saved": false],
-                    ]
-                    DispatchQueue.main.async {
-                        self.emit([
-                            "type": "recording",
-                            "status": "stopped",
-                            "path": url.path,
-                            "duration": duration,
-                        ])
-                        completion(.success(result))
+            if self.paused {
+                // 已暂停：没有当前 writer，直接收尾已有的段。
+                self.finishStopRecord(audioOnly: false, completion: completion)
+                return
+            }
+            self.finishCurrentSegment { outcome in
+                switch outcome {
+                case .success:
+                    self.finishStopRecord(audioOnly: false, completion: completion)
+                case .failure(let error):
+                    for url in self.segmentURLs {
+                        try? FileManager.default.removeItem(at: url)
                     }
+                    self.segmentURLs = []
+                    self.segmentDurations = []
+                    self.paused = false
+                    DispatchQueue.main.async { completion(.failure(error)) }
+                }
+            }
+        }
+    }
+
+    /// 收尾当前分段：写完的段进 segmentURLs，未开始写的直接取消。
+    /// 回调一律在 sessionQueue 上触发。
+    private func finishCurrentSegment(completion: @escaping (Result<Void, CaptureEngineError>) -> Void) {
+        guard let writer = writer, let url = outputURL else {
+            completion(.success(()))
+            return
+        }
+        if !writerStarted {
+            // 还没写进任何帧：取消即可，不留空段。
+            writer.cancelWriting()
+            cleanupWriter()
+            completion(.success(()))
+            return
+        }
+        let segDuration = segmentStartDate.map { Date().timeIntervalSince($0) } ?? 0
+        videoWriterInput?.markAsFinished()
+        audioWriterInput?.markAsFinished()
+        writer.finishWriting {
+            self.sessionQueue.async {
+                if writer.status == .completed {
+                    if segDuration >= 0.05 {
+                        self.segmentURLs.append(url)
+                        self.segmentDurations.append(segDuration)
+                    } else {
+                        try? FileManager.default.removeItem(at: url)
+                    }
+                    self.cleanupWriter()
+                    completion(.success(()))
                 } else {
                     let underlying = writer.error ?? NSError(domain: "PromptCapture", code: -1, userInfo: nil)
                     self.cleanupWriter()
                     try? FileManager.default.removeItem(at: url)
-                    DispatchQueue.main.async {
-                        completion(.failure(CaptureEngineError(
-                            code: "writer_finish_failed",
-                            message: "视频落盘失败：\(underlying.localizedDescription)",
-                        )))
-                    }
+                    completion(.failure(CaptureEngineError(
+                        code: "writer_finish_failed",
+                        message: "分段落盘失败：\(underlying.localizedDescription)",
+                    )))
                 }
+            }
+        }
+    }
+
+    /// 暂停录像：结束当前分段（采集会话不断），继续时新起一段。
+    func pauseRecord(completion: @escaping (Result<Void, CaptureEngineError>) -> Void) {
+        sessionQueue.async {
+            guard self.recording, !self.paused else {
+                completion(.failure(CaptureEngineError(code: "not_recording", message: "当前没有正在录制的视频")))
+                return
+            }
+            self.finishCurrentSegment { outcome in
+                switch outcome {
+                case .success:
+                    self.paused = true
+                    self.emitDiag("record_paused", ["segments": self.segmentURLs.count])
+                    DispatchQueue.main.async { completion(.success(())) }
+                case .failure(let error):
+                    DispatchQueue.main.async { completion(.failure(error)) }
+                }
+            }
+        }
+    }
+
+    /// 继续录像：新起一段（方向沿用开始时锁定的竖屏标志）。
+    func resumeRecord() throws {
+        try sessionQueue.sync {
+            guard self.recording, self.paused else {
+                throw CaptureEngineError(code: "not_paused", message: "当前录像没有暂停")
+            }
+            _ = try makeWriter(portrait: self.recordPortrait)
+            self.segmentStartDate = Date()
+            self.paused = false
+        }
+        emit(["type": "recording", "status": "recording"])
+    }
+
+    /// 暂停纯音频录制（分段录，同录像）。
+    func pauseAudioRecord(completion: @escaping (Result<Void, CaptureEngineError>) -> Void) {
+        sessionQueue.async {
+            guard self.audioRecording, !self.paused else {
+                completion(.failure(CaptureEngineError(code: "not_recording", message: "当前没有正在录制的音频")))
+                return
+            }
+            self.finishCurrentSegment { outcome in
+                switch outcome {
+                case .success:
+                    self.paused = true
+                    self.emitDiag("audio_record_paused", ["segments": self.segmentURLs.count])
+                    DispatchQueue.main.async { completion(.success(())) }
+                case .failure(let error):
+                    DispatchQueue.main.async { completion(.failure(error)) }
+                }
+            }
+        }
+    }
+
+    /// 继续纯音频录制：新起一段。
+    func resumeAudioRecord() throws {
+        try sessionQueue.sync {
+            guard self.audioRecording, self.paused else {
+                throw CaptureEngineError(code: "not_paused", message: "当前录音没有暂停")
+            }
+            _ = try makeWriter(audioOnly: true)
+            self.segmentStartDate = Date()
+            self.paused = false
+        }
+        emit(["type": "recording", "status": "audio_recording"])
+    }
+
+    /// 停止收尾：单段直接返回，多段拼成一个文件再返回；分段文件用完即删。
+    /// 停止后不自动存相册：文件只留在沙盒，Dart 弹“保存 / 取消”，
+    /// 用户点保存后才调 saveVideoToPhotos 写相册；点取消则删文件。
+    private func finishStopRecord(audioOnly: Bool, completion: @escaping (Result<[String: Any], CaptureEngineError>) -> Void) {
+        let total = segmentDurations.reduce(0, +)
+        let segments = segmentURLs
+        segmentURLs = []
+        segmentDurations = []
+        paused = false
+        segmentStartDate = nil
+        guard !segments.isEmpty else {
+            DispatchQueue.main.async {
+                completion(.failure(CaptureEngineError(code: "writer_finish_failed", message: "没有录到有效内容")))
+            }
+            return
+        }
+        if segments.count == 1 {
+            let url = segments[0]
+            let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber
+            let fileSize = size?.int64Value ?? 0
+            NSLog("[PromptCapture] writer completed: %@, size=%lld", url.lastPathComponent, fileSize)
+            let result: [String: Any] = audioOnly
+                ? ["path": url.path, "duration": total, "fileSizeBytes": fileSize]
+                : ["path": url.path, "duration": total, "fileSizeBytes": fileSize, "album": ["saved": false]]
+            DispatchQueue.main.async {
+                self.emit([
+                    "type": "recording",
+                    "status": audioOnly ? "audio_stopped" : "stopped",
+                    "path": url.path,
+                    "duration": total,
+                ])
+                completion(.success(result))
+            }
+            return
+        }
+        mergeSegments(segments, audioOnly: audioOnly) { outcome in
+            switch outcome {
+            case .success(let url):
+                let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber
+                let fileSize = size?.int64Value ?? 0
+                let result: [String: Any] = audioOnly
+                    ? ["path": url.path, "duration": total, "fileSizeBytes": fileSize]
+                    : ["path": url.path, "duration": total, "fileSizeBytes": fileSize, "album": ["saved": false]]
+                DispatchQueue.main.async {
+                    self.emit([
+                        "type": "recording",
+                        "status": audioOnly ? "audio_stopped" : "stopped",
+                        "path": url.path,
+                        "duration": total,
+                    ])
+                    completion(.success(result))
+                }
+            case .failure(let error):
+                DispatchQueue.main.async { completion(.failure(error)) }
+            }
+        }
+    }
+
+    /// 把多段按顺序拼成一个文件（视频 .mp4 / 音频 .m4a），分段用完即删。
+    private func mergeSegments(_ segments: [URL], audioOnly: Bool, completion: @escaping (Result<URL, CaptureEngineError>) -> Void) {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let stamp = DateFormatter()
+        stamp.dateFormat = "yyyyMMdd_HHmmss"
+        let outURL = docs.appendingPathComponent(
+            audioOnly
+                ? "prompt_audio_\(stamp.string(from: Date()))_merged.m4a"
+                : "prompt_capture_\(stamp.string(from: Date()))_merged.mp4"
+        )
+        let composition = AVMutableComposition()
+        guard let audioTrack = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+            completion(.failure(CaptureEngineError(code: "merge_failed", message: "分段合并失败：无法创建音频轨")))
+            return
+        }
+        var videoTrack: AVMutableCompositionTrack?
+        if !audioOnly {
+            videoTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
+            guard videoTrack != nil else {
+                completion(.failure(CaptureEngineError(code: "merge_failed", message: "分段合并失败：无法创建视频轨")))
+                return
+            }
+        }
+        var cursor = CMTime.zero
+        var firstVideoTransform: CGAffineTransform?
+        do {
+            for url in segments {
+                let asset = AVURLAsset(url: url)
+                let duration = asset.duration
+                guard duration.seconds > 0 else { continue }
+                if let vTrack = videoTrack,
+                   let source = asset.tracks(withMediaType: .video).first {
+                    if firstVideoTransform == nil {
+                        firstVideoTransform = source.preferredTransform
+                    }
+                    try vTrack.insertTimeRange(
+                        CMTimeRange(start: .zero, duration: duration),
+                        of: source,
+                        at: cursor,
+                    )
+                }
+                if let source = asset.tracks(withMediaType: .audio).first {
+                    try audioTrack.insertTimeRange(
+                        CMTimeRange(start: .zero, duration: duration),
+                        of: source,
+                        at: cursor,
+                    )
+                }
+                cursor = CMTimeAdd(cursor, duration)
+            }
+        } catch {
+            completion(.failure(CaptureEngineError(
+                code: "merge_failed",
+                message: "分段合并失败：\(error.localizedDescription)",
+            )))
+            return
+        }
+        if let transform = firstVideoTransform {
+            videoTrack?.preferredTransform = transform
+        }
+        let preset = audioOnly ? AVAssetExportPresetAppleM4A : AVAssetExportPresetHighestQuality
+        guard let exporter = AVAssetExportSession(asset: composition, presetName: preset) else {
+            completion(.failure(CaptureEngineError(code: "merge_failed", message: "分段合并失败：无法创建导出器")))
+            return
+        }
+        exporter.outputURL = outURL
+        exporter.outputFileType = audioOnly ? .m4a : .mp4
+        exporter.exportAsynchronously {
+            if exporter.status == .completed {
+                for url in segments {
+                    try? FileManager.default.removeItem(at: url)
+                }
+                NSLog("[PromptCapture] merged %d segments -> %@", segments.count, outURL.lastPathComponent)
+                completion(.success(outURL))
+            } else {
+                completion(.failure(CaptureEngineError(
+                    code: "merge_failed",
+                    message: "分段合并失败：\(exporter.error?.localizedDescription ?? "未知错误")",
+                )))
             }
         }
     }
@@ -627,6 +872,10 @@ final class PromptCaptureEngine: NSObject {
                 session.startRunning()
             }
             _ = try makeWriter(audioOnly: true)
+            self.segmentURLs = []
+            self.segmentDurations = []
+            self.paused = false
+            self.segmentStartDate = Date()
             audioRecording = true
             recordStartDate = Date()
         }
@@ -635,46 +884,30 @@ final class PromptCaptureEngine: NSObject {
     }
 
     /// 停止纯音频录制，回调里带保存路径、时长（秒）与文件大小；音频不进相册。
+    /// 暂停过则多段拼成一个文件返回；没暂停过单段直接返回。
     func stopAudioRecord(completion: @escaping (Result<[String: Any], CaptureEngineError>) -> Void) {
         sessionQueue.async {
-            guard self.audioRecording, let writer = self.writer, let url = self.outputURL else {
+            guard self.audioRecording else {
                 completion(.failure(CaptureEngineError(code: "not_recording", message: "当前没有正在录制的音频")))
                 return
             }
             self.audioRecording = false
-            let duration = self.recordStartDate.map { Date().timeIntervalSince($0) } ?? 0
-
-            self.audioWriterInput?.markAsFinished()
-            writer.finishWriting {
-                if writer.status == .completed {
-                    let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber
-                    let fileSize = size?.int64Value ?? 0
-                    NSLog("[PromptCapture] audio writer completed: %@, size=%lld", url.lastPathComponent, fileSize)
-                    self.cleanupWriter()
-                    let result: [String: Any] = [
-                        "path": url.path,
-                        "duration": duration,
-                        "fileSizeBytes": fileSize,
-                    ]
-                    DispatchQueue.main.async {
-                        self.emit([
-                            "type": "recording",
-                            "status": "audio_stopped",
-                            "path": url.path,
-                            "duration": duration,
-                        ])
-                        completion(.success(result))
+            if self.paused {
+                self.finishStopRecord(audioOnly: true, completion: completion)
+                return
+            }
+            self.finishCurrentSegment { outcome in
+                switch outcome {
+                case .success:
+                    self.finishStopRecord(audioOnly: true, completion: completion)
+                case .failure(let error):
+                    for url in self.segmentURLs {
+                        try? FileManager.default.removeItem(at: url)
                     }
-                } else {
-                    let underlying = writer.error ?? NSError(domain: "PromptCapture", code: -1, userInfo: nil)
-                    self.cleanupWriter()
-                    try? FileManager.default.removeItem(at: url)
-                    DispatchQueue.main.async {
-                        completion(.failure(CaptureEngineError(
-                            code: "writer_finish_failed",
-                            message: "音频落盘失败：\(underlying.localizedDescription)",
-                        )))
-                    }
+                    self.segmentURLs = []
+                    self.segmentDurations = []
+                    self.paused = false
+                    DispatchQueue.main.async { completion(.failure(error)) }
                 }
             }
         }
@@ -874,15 +1107,22 @@ final class PromptCaptureEngine: NSObject {
         }
     }
 
-    /// 取消录像并删除未落盘完成的文件。
+    /// 取消录像并删除未落盘完成的文件（含已暂停的分段）。
     func cancelRecord(completion: @escaping () -> Void) {
         sessionQueue.async {
             self.recording = false
             self.audioRecording = false
+            self.paused = false
             self.writer?.cancelWriting()
             if let url = self.outputURL {
                 try? FileManager.default.removeItem(at: url)
             }
+            for url in self.segmentURLs {
+                try? FileManager.default.removeItem(at: url)
+            }
+            self.segmentURLs = []
+            self.segmentDurations = []
+            self.segmentStartDate = nil
             self.cleanupWriter()
             DispatchQueue.main.async {
                 self.emit(["type": "recording", "status": "cancelled"])
@@ -965,7 +1205,7 @@ final class PromptCaptureEngine: NSObject {
                 guard SpeechTranscriber.isAvailable else {
                     throw CaptureEngineError(code: "fast_asr_unavailable", message: "这台设备不支持苹果快速语音识别")
                 }
-                let preferred = Locale.preferredLanguages.first ?? Locale.current.identifier
+                let preferred = self.localeOverride ?? Locale.preferredLanguages.first ?? Locale.current.identifier
                 guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: preferred)) else {
                     throw CaptureEngineError(code: "fast_asr_locale_unsupported", message: "苹果快速语音识别不支持当前语种：\(preferred)")
                 }
@@ -1345,8 +1585,10 @@ final class PromptCaptureEngine: NSObject {
     }
 
     private func resolveRecognizerLocale() throws -> ResolvedLocale {
-        let preferred = Locale.preferredLanguages
-        if cachedLocaleKey == preferred, let cached = cachedResolved { return cached }
+        // 指定语种优先：把它排在系统首选语言前面，走同一套匹配逻辑；
+        // 缓存键带上指定语种，改了设置就重新解析。
+        let candidates = (localeOverride.map { [$0] } ?? []) + Locale.preferredLanguages
+        if cachedLocaleKey == candidates, let cached = cachedResolved { return cached }
         let supported = supportedLocaleList()
         let supportedIds = supported.map { $0.identifier }
         let normalizedSupported = Set(supportedIds.map { Self.normalizeId($0) })
@@ -1356,19 +1598,19 @@ final class PromptCaptureEngine: NSObject {
         )
         var tried: [String] = []
 
-        for preferred in Locale.preferredLanguages {
+        for preferred in candidates {
             let forms = Self.candidateForms(preferred)
 
             // 1) 全等（忽略大小写与下划线/连字符）→ 2) 去掉 region 后互比。
             for form in forms {
                 tried.append(form)
                 if let hit = Self.match(form, in: supportedIds, normalized: normalizedSupported) {
-                    return try makeResolved(identifier: hit)
+                    return try makeResolved(identifier: hit, cacheKey: candidates)
                 }
                 let baseKey = Self.normalizeId(form)
                 if supportedBase.contains(baseKey),
                    let hit = supportedIds.first(where: { Self.stripRegion($0).map(Self.normalizeId) == baseKey }) {
-                    return try makeResolved(identifier: hit)
+                    return try makeResolved(identifier: hit, cacheKey: candidates)
                 }
             }
 
@@ -1378,7 +1620,7 @@ final class PromptCaptureEngine: NSObject {
                 if let mapped = Self.scriptRegionMap[key] {
                     tried.append(mapped)
                     if let hit = Self.match(mapped, in: supportedIds, normalized: normalizedSupported) {
-                        return try makeResolved(identifier: hit)
+                        return try makeResolved(identifier: hit, cacheKey: candidates)
                     }
                 }
             }
@@ -1391,7 +1633,20 @@ final class PromptCaptureEngine: NSObject {
         )
     }
 
-    private func makeResolved(identifier: String) throws -> ResolvedLocale {
+    /// Dart 侧指定识别语种覆盖（BCP-47，如 'zh-CN'）；传 nil 恢复跟随系统。
+    /// 只影响下次语种解析（localeInfo / startRecognition），不重启已在跑的识别；
+    /// Dart 侧在需要时自行重启监听。
+    func setRecognitionLocaleOverride(_ locale: String?) {
+        localeQueue.async {
+            let cleaned = locale?.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.localeOverride = (cleaned?.isEmpty == true) ? nil : cleaned
+            self.cachedResolved = nil
+            self.cachedLocaleKey = nil
+            self.emitDiag("recognition_locale_override", ["locale": locale ?? "system"])
+        }
+    }
+
+    private func makeResolved(identifier: String, cacheKey: [String]) throws -> ResolvedLocale {
         let locale = Locale(identifier: identifier)
         guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable else {
             throw CaptureEngineError(
@@ -1404,7 +1659,7 @@ final class PromptCaptureEngine: NSObject {
         let rawName = Locale.current.localizedString(forIdentifier: identifier) ?? identifier
         let displayName = "\(rawName)（\(onDevice ? "设备端" : "在线")）"
         let resolved = ResolvedLocale(identifier: identifier, onDevice: onDevice, displayName: displayName)
-        cachedLocaleKey = Locale.preferredLanguages
+        cachedLocaleKey = cacheKey
         cachedResolved = resolved
         return resolved
     }
@@ -1693,6 +1948,51 @@ final class PromptCaptureBridge: NSObject {
                 NSLog("[PromptCapture] startRecord failed unknown: %@", error.localizedDescription)
                 result(FlutterError(code: "unknown", message: error.localizedDescription, details: nil))
             }
+
+        case "pauseRecord":
+            engine.pauseRecord { outcome in
+                switch outcome {
+                case .success:
+                    result(["paused": true])
+                case .failure(let error):
+                    result(FlutterError(code: error.code, message: error.message, details: error.details))
+                }
+            }
+
+        case "resumeRecord":
+            do {
+                try engine.resumeRecord()
+                result(["resumed": true])
+            } catch let error as CaptureEngineError {
+                result(FlutterError(code: error.code, message: error.message, details: error.details))
+            } catch {
+                result(FlutterError(code: "unknown", message: error.localizedDescription, details: nil))
+            }
+
+        case "pauseAudioRecord":
+            engine.pauseAudioRecord { outcome in
+                switch outcome {
+                case .success:
+                    result(["paused": true])
+                case .failure(let error):
+                    result(FlutterError(code: error.code, message: error.message, details: error.details))
+                }
+            }
+
+        case "resumeAudioRecord":
+            do {
+                try engine.resumeAudioRecord()
+                result(["resumed": true])
+            } catch let error as CaptureEngineError {
+                result(FlutterError(code: error.code, message: error.message, details: error.details))
+            } catch {
+                result(FlutterError(code: "unknown", message: error.localizedDescription, details: nil))
+            }
+
+        case "setRecognitionLocale":
+            let locale = (call.arguments as? [String: Any])?["locale"] as? String
+            engine.setRecognitionLocaleOverride(locale)
+            result(["locale": locale ?? NSNull()])
 
         case "stopRecord":
             engine.stopRecord { outcome in

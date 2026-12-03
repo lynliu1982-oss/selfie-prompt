@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -12,6 +13,7 @@ import '../coordinator/selfie_prompt_controller.dart';
 import '../data/prompt_library.dart';
 import '../data/saved_recordings.dart';
 import '../diag/diag_log.dart';
+import '../i18n/app_strings.dart';
 import '../prompt/prompt_text_view.dart';
 
 /// 提词页：全屏前置相机（原生 PlatformView）+ 底部磨砂浮层提示词。
@@ -39,7 +41,54 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   bool _firstFrameLogged = false;
   Timer? _uiRefreshTimer;
 
+  /// 齿轮下拉面板是否展开；语言子列表是否展开。
+  bool _settingsOpen = false;
+  bool _languageOpen = false;
+
   AppSettings get _settings => widget.library.settings;
+
+  /// 当前界面文案语言码（设置跟随系统时按设备语言解析）。
+  String get _lang => AppStrings.resolve(_settings.language);
+
+  String _t(String key, [Map<String, String>? params]) =>
+      AppStrings.text(_lang, key, params);
+
+  void _toggleSettings() {
+    setState(() {
+      _settingsOpen = !_settingsOpen;
+      if (!_settingsOpen) _languageOpen = false;
+    });
+  }
+
+  void _closeSettings() {
+    if (!_settingsOpen && !_languageOpen) return;
+    setState(() {
+      _settingsOpen = false;
+      _languageOpen = false;
+    });
+  }
+
+  Widget _buildSettingsDropdown() {
+    return _SettingsDropdown(
+      settings: _settings,
+      lang: _lang,
+      isRearCamera: _controller.isRearCamera,
+      languageOpen: _languageOpen,
+      onFontSize: (size) =>
+          _updateSettings(_settings.copyWith(fontSize: size)),
+      onToggleMirror: _toggleMirror,
+      onToggleAutoScroll: () => _updateSettings(
+        _settings.copyWith(autoScroll: !_settings.autoScroll),
+      ),
+      onToggleCamera: _toggleCamera,
+      onToggleLanguageList: () =>
+          setState(() => _languageOpen = !_languageOpen),
+      onLanguage: (code) {
+        setState(() => _languageOpen = false);
+        _updateSettings(_settings.copyWith(language: code));
+      },
+    );
+  }
 
   @override
   void initState() {
@@ -50,6 +99,8 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     _controller.addListener(_onControllerChanged);
     try {
       _controller.setup();
+      // 界面语言同步给原生识别语种（跟随系统时不覆盖）。
+      unawaited(_controller.setRecognitionLanguage(_settings.language));
     } catch (e, stack) {
       _initError = '${e.runtimeType}: ${e.toString()}';
       DiagLog.instance.log('runner_setup_thrown', {
@@ -167,11 +218,11 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
+            child: Text(_t('cancel')),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('保存'),
+            child: Text(_t('save')),
           ),
         ],
       ),
@@ -190,14 +241,14 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   Future<void> _toggleRecord() async {
     if (_controller.isAudioStarting || _controller.isAudioRecording) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('正在录音，请先停止录音再录像')),
+        SnackBar(content: Text(_t('stopAudioFirst'))),
       );
       return;
     }
     // 启动中再点不是取消，只是还没起起来：提示等一下，不打断启动。
     if (_controller.isStarting) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('正在启动录像，请稍候')),
+        SnackBar(content: Text(_t('startingVideoWait'))),
       );
       return;
     }
@@ -208,9 +259,11 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
         if (video != null && mounted) {
           final size = formatFileSize(video.fileSizeBytes);
           final save = await _confirmSave(
-            title: '保存这次录像吗？',
-            content:
-                '时长 ${video.duration.toStringAsFixed(1)} 秒，$size。\n保存后存入相册，也会出现在首页“已保存”里；取消则不保留。',
+            title: _t('saveVideoTitle'),
+            content: _t('saveVideoContent', {
+              'd': video.duration.toStringAsFixed(1),
+              's': size,
+            }),
           );
           if (!mounted) return;
           if (save) {
@@ -234,8 +287,10 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                 SnackBar(
                   content: Text(
                     album.saved
-                        ? '视频已保存，可在首页“已保存”里查看，也已存入相册'
-                        : '视频已保存到“已保存”，但相册未保存：${album.errorMessage ?? album.errorCode ?? ''}',
+                        ? _t('videoSaved')
+                        : _t('videoSavedNoAlbum', {
+                            'e': album.errorMessage ?? album.errorCode ?? '',
+                          }),
                   ),
                 ),
               );
@@ -247,7 +302,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
             _controller.clearLastRecordingResult();
             if (!mounted) return;
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('已取消保存，视频未保留')),
+              SnackBar(content: Text(_t('saveCancelledVideo'))),
             );
           }
         }
@@ -265,7 +320,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   Future<void> _toggleAudioRecord() async {
     if (_controller.recordingActive) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('正在录像，请先停止录像再录音')),
+        SnackBar(content: Text(_t('stopVideoFirst'))),
       );
       return;
     }
@@ -273,7 +328,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     // 否则启动会被打断，看起来就像“要点两次才开始录”。
     if (_controller.isAudioStarting) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('正在启动录音，请稍候')),
+        SnackBar(content: Text(_t('startingAudioWait'))),
       );
       return;
     }
@@ -284,9 +339,11 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
         if (audio != null && mounted) {
           final size = formatFileSize(audio.fileSizeBytes);
           final save = await _confirmSave(
-            title: '保存这次录音吗？',
-            content:
-                '时长 ${audio.duration.toStringAsFixed(1)} 秒，$size。\n保存后会出现在首页“已保存”里，也可在“文件”App 里找到；取消则不保留。',
+            title: _t('saveAudioTitle'),
+            content: _t('saveAudioContent', {
+              'd': audio.duration.toStringAsFixed(1),
+              's': size,
+            }),
           );
           if (!mounted) return;
           if (save) {
@@ -304,8 +361,8 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
             ));
             if (!mounted) return;
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('音频已保存，可在首页“已保存”里查看，也可在“文件”App 里找到'),
+              SnackBar(
+                content: Text(_t('audioSaved')),
               ),
             );
           } else {
@@ -313,7 +370,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
             _controller.clearLastRecordingResult();
             if (!mounted) return;
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('已取消保存，音频未保留')),
+              SnackBar(content: Text(_t('saveCancelledAudio'))),
             );
           }
         }
@@ -334,7 +391,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   Future<void> _restartPrompt() async {
     if (_controller.isAudioStarting) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('正在启动录音，请稍候')),
+        SnackBar(content: Text(_t('startingAudioWait'))),
       );
       return;
     }
@@ -347,15 +404,41 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     if (!mounted) return;
     setState(() {});
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('已回到开头，可以重新开始录')),
+      SnackBar(content: Text(_t('backToStart'))),
     );
+  }
+
+  /// 暂停 / 继续录像（只在已在录时出现；启动中点它无动作）。
+  Future<void> _togglePause() async {
+    try {
+      if (_controller.isPaused) {
+        await _controller.resumeRecording();
+      } else {
+        await _controller.pauseRecording();
+      }
+    } on NativeCaptureException catch (e) {
+      _showError(e);
+    }
+  }
+
+  /// 暂停 / 继续录音。
+  Future<void> _toggleAudioPause() async {
+    try {
+      if (_controller.isAudioPaused) {
+        await _controller.resumeAudioRecording();
+      } else {
+        await _controller.pauseAudioRecording();
+      }
+    } on NativeCaptureException catch (e) {
+      _showError(e);
+    }
   }
 
   /// 切到录音页：只切换页面，不自动开录；到了录音页点录音才开始录。
   void _enterAudioMode() {
     if (_controller.recordingActive) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('正在录像，请先停止录像再切到录音')),
+        SnackBar(content: Text(_t('stopVideoBeforeAudio'))),
       );
       return;
     }
@@ -366,7 +449,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   void _exitAudioMode() {
     if (_controller.isAudioStarting || _controller.isAudioRecording) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('正在录音，请先停止录音再切到录像')),
+        SnackBar(content: Text(_t('stopAudioBeforeVideo'))),
       );
       return;
     }
@@ -378,7 +461,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
         _controller.isAudioStarting ||
         _controller.isAudioRecording) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('录制中不能切换镜头，请先停止')),
+        SnackBar(content: Text(_t('cannotSwitchWhileRecording'))),
       );
       return;
     }
@@ -391,6 +474,8 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
 
   Future<void> _updateSettings(AppSettings settings) async {
     await widget.library.updateSettings(settings);
+    // 语言变化同步给原生识别语种（正在监听时重启识别任务）。
+    unawaited(_controller.setRecognitionLanguage(settings.language));
     if (mounted) setState(() {});
   }
 
@@ -410,194 +495,181 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     final fontSize = (_settings.fontSize + 6).clamp(14.0, 34.0);
     return Scaffold(
       backgroundColor: Colors.black,
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.55),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 10,
-                          height: 10,
-                          decoration: BoxDecoration(
-                            color: _controller.isAudioRecording ||
-                                    _controller.isAudioStarting
-                                ? const Color(0xFFE53935)
-                                : Colors.white54,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          _controller.isAudioStarting
-                              ? '正在启动录音…'
-                              : _controller.isAudioRecording
-                                  ? '录音中 ${formatRecordElapsed(_controller.audioRecordElapsed)}'
-                                  : '录音 · 未开始',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Spacer(),
-                  ListenableBuilder(
-                    listenable: _controller,
-                    builder: (context, _) =>
-                        _LevelMeter(level: _controller.micLevel),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: GestureDetector(
-                  onVerticalDragStart: _controller.scroll.handleDragStart,
-                  onVerticalDragEnd: _controller.scroll.handleDragEnd,
-                  child: SingleChildScrollView(
-                    controller: _controller.scroll.scrollController,
-                    child: PromptSentenceList(
-                      model: _controller.model,
-                      fontSize: fontSize,
-                      currentSentenceKey: _currentSentenceKey,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-              child: Column(
-                children: [
-                  Row(
+      body: Stack(
+        children: [
+          SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+                  child: Row(
                     children: [
-                      GestureDetector(
-                        onTap: _restartPrompt,
-                        child: Container(
-                          width: 64,
-                          height: 64,
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.12),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.restart_alt,
-                                  color: Colors.white, size: 22),
-                              SizedBox(height: 4),
-                              Text(
-                                '重来',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
                         ),
-                      ),
-                      Expanded(
-                        child: Center(
-                          child: GestureDetector(
-                            onTap: _toggleAudioRecord,
-                            child: Container(
-                              width: 72,
-                              height: 72,
-                              decoration: const BoxDecoration(
-                                color: AppColors.danger,
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 10,
+                              height: 10,
+                              decoration: BoxDecoration(
+                                color: _controller.isAudioRecording ||
+                                        _controller.isAudioStarting
+                                    ? const Color(0xFFE53935)
+                                    : Colors.white54,
                                 shape: BoxShape.circle,
                               ),
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(
-                                    _controller.isAudioRecording ||
-                                            _controller.isAudioStarting
-                                        ? Icons.stop
-                                        : Icons.mic,
-                                    color: Colors.white,
-                                    size: 24,
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    _controller.isAudioRecording
-                                        ? formatRecordElapsed(
-                                            _controller.audioRecordElapsed)
-                                        : _controller.isAudioStarting
-                                            ? '启动中'
-                                            : '开始录音',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 11,
-                                    ),
-                                  ),
-                                ],
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              _controller.isAudioStarting
+                                  ? _t('startingAudio')
+                                  : _controller.isAudioRecording
+                                      ? _controller.isAudioPaused
+                                          ? '${_t('paused')} ${formatRecordElapsed(_controller.audioRecordElapsed)}'
+                                          : '${_t('audioRecording')} ${formatRecordElapsed(_controller.audioRecordElapsed)}'
+                                      : _t('audioNotStarted'),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
-                          ),
+                          ],
                         ),
                       ),
-                      GestureDetector(
-                        onTap: _exitAudioMode,
-                        child: Container(
-                          width: 64,
-                          height: 64,
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.12),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.videocam,
-                                  color: Colors.white, size: 22),
-                              SizedBox(height: 4),
-                              Text(
-                                '录像',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                      const Spacer(),
+                      ListenableBuilder(
+                        listenable: _controller,
+                        builder: (context, _) =>
+                            _LevelMeter(level: _controller.micLevel),
+                      ),
+                      const SizedBox(width: 8),
+                      _IconCircleButton(
+                        icon: Icons.settings,
+                        onTap: _toggleSettings,
                       ),
                     ],
                   ),
-                  const SizedBox(height: 10),
-                  Text(
-                    _controller.isAudioStarting
-                        ? '正在启动录音…'
-                        : _controller.isAudioRecording
-                            ? '录音中，点红色按钮停止'
-                            : '点红色按钮开始录音',
-                    style: const TextStyle(color: Colors.white54, fontSize: 12),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: GestureDetector(
+                      onTap: _closeSettings,
+                      onVerticalDragStart: _controller.scroll.handleDragStart,
+                      onVerticalDragEnd: _controller.scroll.handleDragEnd,
+                      child: SingleChildScrollView(
+                        controller: _controller.scroll.scrollController,
+                        child: PromptSentenceList(
+                          model: _controller.model,
+                          fontSize: fontSize,
+                          currentSentenceKey: _currentSentenceKey,
+                        ),
+                      ),
+                    ),
                   ),
-                ],
-              ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          _PanelRoundButton(
+                            label: _t('retake'),
+                            icon: Icons.restart_alt,
+                            onTap: _restartPrompt,
+                          ),
+                          Expanded(
+                            child: Center(
+                              child: SizedBox(
+                                width: 190,
+                                height: 84,
+                                child: Stack(
+                                  children: [
+                                    Align(
+                                      alignment: Alignment.topCenter,
+                                      child: _PanelRecordButton(
+                                        lang: _lang,
+                                        isAudio: true,
+                                        active: _controller.isAudioStarting ||
+                                            _controller.isAudioRecording,
+                                        starting:
+                                            _controller.isAudioStarting,
+                                        paused: _controller.isAudioPaused,
+                                        elapsed:
+                                            _controller.audioRecordElapsed,
+                                        onTap: _toggleAudioRecord,
+                                      ),
+                                    ),
+                                    Positioned(
+                                      left: 0,
+                                      top: 9,
+                                      child: AnimatedOpacity(
+                                        opacity: _controller.isAudioRecording
+                                            ? 1
+                                            : 0,
+                                        duration: const Duration(
+                                            milliseconds: 200),
+                                        child: IgnorePointer(
+                                          ignoring:
+                                              !_controller.isAudioRecording,
+                                          child: _PanelRoundButton(
+                                            label: _t(_controller.isAudioPaused
+                                                ? 'resume'
+                                                : 'pause'),
+                                            icon: _controller.isAudioPaused
+                                                ? Icons.play_arrow
+                                                : Icons.pause,
+                                            onTap: _toggleAudioPause,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          _PanelRoundButton(
+                            label: _t('video'),
+                            icon: Icons.videocam,
+                            onTap: _exitAudioMode,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        _controller.isAudioStarting
+                            ? _t('startingAudio')
+                            : _controller.isAudioRecording
+                                ? _t('audioStopHint')
+                                : _t('audioStartHint'),
+                        style: const TextStyle(
+                            color: Colors.white54, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+          if (_settingsOpen)
+            Positioned(
+              top: 64,
+              right: 16,
+              child: _buildSettingsDropdown(),
+            ),
+        ],
       ),
     );
   }
@@ -654,6 +726,21 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
             ),
           ),
 
+          // 设置下拉展开时，点预览区任意位置收起；返回键 / 齿轮 / 下拉面板
+          // 在它之上，不会被遮罩截获。
+          if (_settingsOpen)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: sheetHeight,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _closeSettings,
+                child: const SizedBox.expand(),
+              ),
+            ),
+
           Positioned(
             top: 0,
             left: 16,
@@ -684,44 +771,10 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                       builder: (context, _) =>
                           _LevelMeter(level: _controller.micLevel),
                     ),
-                    PopupMenuButton<double>(
-                      tooltip: '提示词字号',
-                      initialValue: _settings.fontSize,
-                      onSelected: (size) =>
-                          _updateSettings(_settings.copyWith(fontSize: size)),
-                      itemBuilder: (context) => [
-                        for (final size in const [
-                          14.0,
-                          16.0,
-                          18.0,
-                          20.0,
-                          22.0,
-                          24.0,
-                          26.0,
-                        ])
-                          PopupMenuItem(
-                            value: size,
-                            child: Text('${size.toInt()}'),
-                          ),
-                      ],
-                      child: const _ControlLabel(label: '提示词字号'),
-                    ),
-                    _ControlLabel(
-                      label: '镜像',
-                      selected: _settings.mirror,
-                      onTap: _toggleMirror,
-                    ),
-                    _ControlLabel(
-                      label: '自动滚动',
-                      selected: _settings.autoScroll,
-                      onTap: () => _updateSettings(
-                        _settings.copyWith(autoScroll: !_settings.autoScroll),
-                      ),
-                    ),
-                    _ControlLabel(
-                      label: _controller.isRearCamera ? '后置镜头' : '翻转镜头',
-                      selected: _controller.isRearCamera,
-                      onTap: _toggleCamera,
+                    const SizedBox(height: 8),
+                    _IconCircleButton(
+                      icon: Icons.settings,
+                      onTap: _toggleSettings,
                     ),
                   ],
                 ),
@@ -729,7 +782,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
             ),
           ),
 
-          // 录制状态横幅：启动中提示文案；已在录显示红点 + 大号读秒。
+          // 录制状态横幅：启动中提示文案；已在录显示红点 + 大号读秒；暂停显示已暂停。
           if (_controller.recordingActive)
             Positioned(
               top: 96,
@@ -746,9 +799,9 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: _controller.isStarting
-                      ? const Text(
-                          '正在启动录制…',
-                          style: TextStyle(
+                      ? Text(
+                          _t('startingVideo'),
+                          style: const TextStyle(
                             color: Colors.white,
                             fontSize: 16,
                             fontWeight: FontWeight.w600,
@@ -760,14 +813,18 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                             Container(
                               width: 12,
                               height: 12,
-                              decoration: const BoxDecoration(
-                                color: Color(0xFFE53935),
+                              decoration: BoxDecoration(
+                                color: _controller.isPaused
+                                    ? const Color(0xFFFFD60A)
+                                    : const Color(0xFFE53935),
                                 shape: BoxShape.circle,
                               ),
                             ),
                             const SizedBox(width: 10),
                             Text(
-                              '录制中 ${formatRecordElapsed(_controller.recordElapsed)}',
+                              _controller.isPaused
+                                  ? '${_t('paused')} ${formatRecordElapsed(_controller.recordElapsed)}'
+                                  : '${_t('recording')} ${formatRecordElapsed(_controller.recordElapsed)}',
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 20,
@@ -780,6 +837,13 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
               ),
             ),
 
+          if (_settingsOpen)
+            Positioned(
+              top: 104,
+              right: 16,
+              child: _buildSettingsDropdown(),
+            ),
+
           // 底部磨砂浮层。
           Positioned(
             left: 0,
@@ -790,9 +854,12 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
               controller: _controller,
               currentSentenceKey: _currentSentenceKey,
               fontSize: _settings.fontSize,
+              lang: _lang,
               onPrimary: _onPrimary,
               onRecord: _toggleRecord,
               onAudioRecord: _enterAudioMode,
+              onTogglePause: _togglePause,
+              onBackgroundTap: _closeSettings,
             ),
           ),
         ],
@@ -868,17 +935,23 @@ class _PromptSheet extends StatelessWidget {
   final SelfiePromptController controller;
   final GlobalKey currentSentenceKey;
   final double fontSize;
+  final String lang;
   final VoidCallback onPrimary;
   final VoidCallback onRecord;
   final VoidCallback onAudioRecord;
+  final VoidCallback onTogglePause;
+  final VoidCallback? onBackgroundTap;
 
   const _PromptSheet({
     required this.controller,
     required this.currentSentenceKey,
     required this.fontSize,
+    required this.lang,
     required this.onPrimary,
     required this.onRecord,
     required this.onAudioRecord,
+    required this.onTogglePause,
+    this.onBackgroundTap,
   });
 
   @override
@@ -893,6 +966,7 @@ class _PromptSheet extends StatelessWidget {
           children: [
             Expanded(
               child: GestureDetector(
+                onTap: onBackgroundTap,
                 onVerticalDragStart: controller.scroll.handleDragStart,
                 onVerticalDragEnd: controller.scroll.handleDragEnd,
                 child: SingleChildScrollView(
@@ -911,7 +985,10 @@ class _PromptSheet extends StatelessWidget {
                 child: Column(
                   children: [
                     Text(
-                      '已录时长 ${(controller.recordedDuration ?? 0).toStringAsFixed(1)} 秒',
+                      AppStrings.text(lang, 'recordedDuration', {
+                        'd': (controller.recordedDuration ?? 0)
+                            .toStringAsFixed(1),
+                      }),
                       style: const TextStyle(
                         color: Color(0xFF9BE39B),
                         fontSize: 12,
@@ -919,7 +996,9 @@ class _PromptSheet extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '文件大小 ${formatFileSize(controller.recordedSizeBytes)}',
+                      AppStrings.text(lang, 'recordedSize', {
+                        's': formatFileSize(controller.recordedSizeBytes),
+                      }),
                       style: const TextStyle(
                         color: Color(0xFF9BE39B),
                         fontSize: 12,
@@ -928,8 +1007,12 @@ class _PromptSheet extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       controller.albumSaved
-                          ? '已存入相册'
-                          : '相册未存：${controller.albumErrorMessage ?? controller.albumErrorCode ?? '未知原因'}',
+                          ? AppStrings.text(lang, 'albumSavedLabel')
+                          : AppStrings.text(lang, 'albumNotSaved', {
+                              'e': controller.albumErrorMessage ??
+                                  controller.albumErrorCode ??
+                                  '',
+                            }),
                       style: TextStyle(
                         color: controller.albumSaved
                             ? const Color(0xFF9BE39B)
@@ -942,11 +1025,46 @@ class _PromptSheet extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 16),
-            _ActionRow(
-              controller: controller,
-              onPrimary: onPrimary,
-              onRecord: onRecord,
-              onAudioRecord: onAudioRecord,
+            // 底部操作面板：整块磨砂（模糊 + 半透明深色底、圆角 24、
+            // 细白边、轻阴影），只这一块是新面板，上面排版不动。
+            Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(24),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.25),
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(24),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.25),
+                      ),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    child: _ActionRow(
+                      controller: controller,
+                      lang: lang,
+                      onPrimary: onPrimary,
+                      onRecord: onRecord,
+                      onAudioRecord: onAudioRecord,
+                      onTogglePause: onTogglePause,
+                    ),
+                  ),
+                ),
+              ),
             ),
             const SizedBox(height: 8),
             _ProgressBar(controller: controller),
@@ -978,15 +1096,19 @@ class _ProgressBar extends StatelessWidget {
 
 class _ActionRow extends StatelessWidget {
   final SelfiePromptController controller;
+  final String lang;
   final VoidCallback onPrimary;
   final VoidCallback onRecord;
   final VoidCallback onAudioRecord;
+  final VoidCallback onTogglePause;
 
   const _ActionRow({
     required this.controller,
+    required this.lang,
     required this.onPrimary,
     required this.onRecord,
     required this.onAudioRecord,
+    required this.onTogglePause,
   });
 
   @override
@@ -1000,10 +1122,9 @@ class _ActionRow extends StatelessWidget {
           width: leftWidth,
           child: Row(
             children: [
-              _RoundButton(
-                label: '重来',
+              _PanelRoundButton(
+                label: AppStrings.text(lang, 'retake'),
                 icon: Icons.refresh,
-                backgroundColor: AppColors.surface,
                 onTap: () {
                   ScaffoldMessenger.of(context).hideCurrentSnackBar();
                   controller.retakeRecording();
@@ -1018,11 +1139,47 @@ class _ActionRow extends StatelessWidget {
         ),
         Expanded(
           child: Center(
-            child: _RecordButton(
-              active: controller.recordingActive,
-              starting: controller.isStarting,
-              elapsed: controller.recordElapsed,
-              onTap: onRecord,
+            child: SizedBox(
+              width: 190,
+              height: 84,
+              child: Stack(
+                children: [
+                  Align(
+                    alignment: Alignment.topCenter,
+                    child: _PanelRecordButton(
+                      lang: lang,
+                      isAudio: false,
+                      active: controller.recordingActive,
+                      starting: controller.isStarting,
+                      paused: controller.isPaused,
+                      elapsed: controller.recordElapsed,
+                      onTap: onRecord,
+                    ),
+                  ),
+                  // 暂停键只在录制中出现，紧贴录制钮左侧；录制钮钉在正中央不动。
+                  Positioned(
+                    left: 0,
+                    top: 9,
+                    child: AnimatedOpacity(
+                      opacity: controller.isRecording ? 1 : 0,
+                      duration: const Duration(milliseconds: 200),
+                      child: IgnorePointer(
+                        ignoring: !controller.isRecording,
+                        child: _PanelRoundButton(
+                          label: AppStrings.text(
+                            lang,
+                            controller.isPaused ? 'resume' : 'pause',
+                          ),
+                          icon: controller.isPaused
+                              ? Icons.play_arrow
+                              : Icons.pause,
+                          onTap: onTogglePause,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -1030,10 +1187,9 @@ class _ActionRow extends StatelessWidget {
           width: leftWidth,
           child: Align(
             alignment: Alignment.centerRight,
-            child: _RoundButton(
-              label: '录音',
+            child: _PanelRoundButton(
+              label: AppStrings.text(lang, 'audioRecord'),
               icon: Icons.mic,
-              backgroundColor: AppColors.surface,
               onTap: onAudioRecord,
             ),
           ),
@@ -1043,16 +1199,15 @@ class _ActionRow extends StatelessWidget {
   }
 }
 
-class _RoundButton extends StatelessWidget {
+/// 面板里的小钮：50px 圆 + 下面一行描述字。
+class _PanelRoundButton extends StatelessWidget {
   final String label;
   final IconData icon;
-  final Color backgroundColor;
   final VoidCallback onTap;
 
-  const _RoundButton({
+  const _PanelRoundButton({
     required this.label,
     required this.icon,
-    required this.backgroundColor,
     required this.onTap,
   });
 
@@ -1060,24 +1215,142 @@ class _RoundButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onTap,
-      child: Container(
-        width: 64,
-        height: 64,
-        decoration: BoxDecoration(
-          color: backgroundColor,
-          shape: BoxShape.circle,
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, color: Colors.white, size: 22),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: const TextStyle(color: Colors.white, fontSize: 12),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 50,
+            height: 50,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.13),
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.24),
+              ),
             ),
-          ],
-        ),
+            child: Icon(icon, color: Colors.white, size: 22),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            label,
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.85),
+              fontSize: 11,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 面板里的录制钮：64px 红色渐变圆居中，里面放 ■ + 计时，
+/// 下面一行描述字（开始录像 / 录制中 / 已暂停 / 启动中）。
+class _PanelRecordButton extends StatelessWidget {
+  final String lang;
+  final bool isAudio;
+  final bool active;
+  final bool starting;
+  final bool paused;
+  final Duration elapsed;
+  final VoidCallback onTap;
+
+  const _PanelRecordButton({
+    required this.lang,
+    required this.isAudio,
+    required this.active,
+    required this.starting,
+    required this.paused,
+    required this.elapsed,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final label = !active
+        ? AppStrings.text(
+            lang, isAudio ? 'startAudioRecording' : 'startRecording')
+        : starting
+            ? AppStrings.text(lang, 'starting')
+            : paused
+                ? AppStrings.text(lang, 'paused')
+                : AppStrings.text(
+                    lang, isAudio ? 'audioRecording' : 'recording');
+    return GestureDetector(
+      onTap: onTap,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 64,
+            height: 64,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: active
+                  ? const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0xFFFF4D6A), Color(0xFFFF2D55)],
+                    )
+                  : null,
+              color: active
+                  ? null
+                  : AppColors.danger.withValues(alpha: 0.25),
+              border: active
+                  ? Border.all(
+                      color: Colors.white.withValues(alpha: 0.92),
+                      width: 2.5,
+                    )
+                  : Border.all(color: AppColors.danger, width: 2),
+              boxShadow: active
+                  ? [
+                      BoxShadow(
+                        color: const Color(0xFFFF2D55).withValues(alpha: 0.25),
+                        spreadRadius: 4,
+                      ),
+                      const BoxShadow(
+                        color: Colors.black26,
+                        blurRadius: 12,
+                        offset: Offset(0, 4),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  active
+                      ? Icons.stop
+                      : (isAudio ? Icons.mic : Icons.videocam),
+                  color: Colors.white,
+                  size: 22,
+                ),
+                if (active) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    formatRecordElapsed(elapsed),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            label,
+            style: TextStyle(
+              color: paused
+                  ? const Color(0xFFFFD60A)
+                  : Colors.white.withValues(alpha: 0.85),
+              fontSize: 11,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1121,52 +1394,288 @@ class _PrimaryPill extends StatelessWidget {
   }
 }
 
-/// 录像按钮：按下瞬间即切停止态（红底白色方点）；启动中显示「启动中」，录制中显示计时。
-class _RecordButton extends StatelessWidget {
-  final bool active;
-  final bool starting;
-  final Duration elapsed;
-  final VoidCallback onTap;
+/// 齿轮下拉面板：提示词字号、镜像、自动滚动、翻转镜头、语言；磨砂底。
+class _SettingsDropdown extends StatelessWidget {
+  final AppSettings settings;
+  final String lang;
+  final bool isRearCamera;
+  final bool languageOpen;
+  final ValueChanged<double> onFontSize;
+  final VoidCallback onToggleMirror;
+  final VoidCallback onToggleAutoScroll;
+  final VoidCallback onToggleCamera;
+  final VoidCallback onToggleLanguageList;
+  final ValueChanged<String> onLanguage;
 
-  const _RecordButton({
-    required this.active,
-    required this.starting,
-    required this.elapsed,
-    required this.onTap,
+  const _SettingsDropdown({
+    required this.settings,
+    required this.lang,
+    required this.isRearCamera,
+    required this.languageOpen,
+    required this.onFontSize,
+    required this.onToggleMirror,
+    required this.onToggleAutoScroll,
+    required this.onToggleCamera,
+    required this.onToggleLanguageList,
+    required this.onLanguage,
   });
 
-  String get _timerText => formatRecordElapsed(elapsed);
+  @override
+  Widget build(BuildContext context) {
+    String t(String key) => AppStrings.text(lang, key);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(16),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+        child: Container(
+          width: 268,
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.72),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _DropdownRow(
+                label: t('fontSize'),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _StepButton(
+                      icon: Icons.remove,
+                      onTap: () => onFontSize(
+                        (settings.fontSize - 2).clamp(14.0, 26.0),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 30,
+                      child: Text(
+                        settings.fontSize.toInt().toString(),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ),
+                    _StepButton(
+                      icon: Icons.add,
+                      onTap: () => onFontSize(
+                        (settings.fontSize + 2).clamp(14.0, 26.0),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const _DropdownDivider(),
+              _DropdownRow(
+                label: t('mirror'),
+                child: _MiniSwitch(
+                  value: settings.mirror,
+                  onChanged: (_) => onToggleMirror(),
+                ),
+              ),
+              const _DropdownDivider(),
+              _DropdownRow(
+                label: t('autoScroll'),
+                child: _MiniSwitch(
+                  value: settings.autoScroll,
+                  onChanged: (_) => onToggleAutoScroll(),
+                ),
+              ),
+              const _DropdownDivider(),
+              _DropdownRow(
+                label: t('flipCamera'),
+                onTap: onToggleCamera,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      isRearCamera ? t('rearCamera') : t('frontCamera'),
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    const Icon(
+                      Icons.cameraswitch,
+                      color: Colors.white70,
+                      size: 18,
+                    ),
+                  ],
+                ),
+              ),
+              const _DropdownDivider(),
+              _DropdownRow(
+                label: t('language'),
+                onTap: onToggleLanguageList,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      settings.language == AppStrings.systemCode
+                          ? t('followSystem')
+                          : AppStrings.languageOptions[settings.language] ??
+                              settings.language,
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 13,
+                      ),
+                    ),
+                    Icon(
+                      languageOpen
+                          ? Icons.keyboard_arrow_up
+                          : Icons.keyboard_arrow_down,
+                      color: Colors.white70,
+                      size: 18,
+                    ),
+                  ],
+                ),
+              ),
+              if (languageOpen) ...[
+                const _DropdownDivider(),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 220),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: AppStrings.languageOptions.entries.map((entry) {
+                        final selected = settings.language == entry.key;
+                        return GestureDetector(
+                          onTap: () => onLanguage(entry.key),
+                          behavior: HitTestBehavior.opaque,
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 10,
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    entry.value,
+                                    style: TextStyle(
+                                      color: selected
+                                          ? const Color(0xFFFFD60A)
+                                          : Colors.white,
+                                      fontSize: 14,
+                                      fontWeight: selected
+                                          ? FontWeight.w600
+                                          : FontWeight.normal,
+                                    ),
+                                  ),
+                                ),
+                                if (selected)
+                                  const Icon(
+                                    Icons.check,
+                                    color: Color(0xFFFFD60A),
+                                    size: 18,
+                                  ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DropdownRow extends StatelessWidget {
+  final String label;
+  final Widget child;
+  final VoidCallback? onTap;
+
+  const _DropdownRow({
+    required this.label,
+    required this.child,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(color: Colors.white, fontSize: 14),
+            ),
+          ),
+          child,
+        ],
+      ),
+    );
+    if (onTap == null) return row;
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: row,
+    );
+  }
+}
+
+class _DropdownDivider extends StatelessWidget {
+  const _DropdownDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 1,
+      color: Colors.white.withValues(alpha: 0.12),
+    );
+  }
+}
+
+class _StepButton extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback onTap;
+
+  const _StepButton({required this.icon, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: 72,
-        height: 72,
+        width: 28,
+        height: 28,
         decoration: BoxDecoration(
-          color: active
-              ? AppColors.danger
-              : AppColors.danger.withValues(alpha: 0.25),
-          shape: BoxShape.circle,
-          border: active ? null : Border.all(color: AppColors.danger, width: 2),
+          color: Colors.white.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
         ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              active ? Icons.stop : Icons.videocam,
-              color: Colors.white,
-              size: 24,
-            ),
-            const SizedBox(height: 4),
-            Text(
-              active ? (starting ? '启动中' : _timerText) : '开始录像',
-              style: const TextStyle(color: Colors.white, fontSize: 11),
-            ),
-          ],
-        ),
+        child: Icon(icon, color: Colors.white, size: 16),
       ),
+    );
+  }
+}
+
+class _MiniSwitch extends StatelessWidget {
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  const _MiniSwitch({required this.value, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    return Switch(
+      value: value,
+      onChanged: onChanged,
+      activeColor: const Color(0xFFFFD60A),
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
     );
   }
 }
@@ -1202,33 +1711,6 @@ class _LevelMeter extends StatelessWidget {
             ),
           );
         }),
-      ),
-    );
-  }
-}
-
-class _ControlLabel extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback? onTap;
-
-  const _ControlLabel({required this.label, this.selected = false, this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 6),
-      child: Material(
-        color: selected ? AppColors.accent : const Color(0x73000000),
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Text(label, style: const TextStyle(color: Colors.white)),
-          ),
-        ),
       ),
     );
   }

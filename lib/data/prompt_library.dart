@@ -62,29 +62,42 @@ class AppSettings {
   /// 自动滚动跟随。
   final bool autoScroll;
 
+  /// 界面与识别语言：'system' 为跟随系统，其余为语言码
+  /// （zh-Hans / zh-Hant / en / ja / ko / es / fr / de / pt / ru / ar）。
+  final String language;
+
   const AppSettings({
     this.fontSize = 18,
     this.mirror = true,
     this.autoScroll = true,
+    this.language = 'system',
   });
 
-  AppSettings copyWith({double? fontSize, bool? mirror, bool? autoScroll}) =>
+  AppSettings copyWith({
+    double? fontSize,
+    bool? mirror,
+    bool? autoScroll,
+    String? language,
+  }) =>
       AppSettings(
         fontSize: fontSize ?? this.fontSize,
         mirror: mirror ?? this.mirror,
         autoScroll: autoScroll ?? this.autoScroll,
+        language: language ?? this.language,
       );
 
   Map<String, dynamic> toJson() => {
         'fontSize': fontSize,
         'mirror': mirror,
         'autoScroll': autoScroll,
+        'language': language,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
         fontSize: (json['fontSize'] as num?)?.toDouble() ?? 18,
         mirror: json['mirror'] as bool? ?? true,
         autoScroll: json['autoScroll'] as bool? ?? true,
+        language: json['language'] as String? ?? 'system',
       );
 }
 
