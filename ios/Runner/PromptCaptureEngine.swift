@@ -1992,7 +1992,11 @@ final class PromptCaptureBridge: NSObject {
         case "setRecognitionLocale":
             let locale = (call.arguments as? [String: Any])?["locale"] as? String
             engine.setRecognitionLocaleOverride(locale)
-            result(["locale": locale ?? NSNull()])
+            if let locale = locale {
+                result(["locale": locale])
+            } else {
+                result(["locale": NSNull()])
+            }
 
         case "stopRecord":
             engine.stopRecord { outcome in
