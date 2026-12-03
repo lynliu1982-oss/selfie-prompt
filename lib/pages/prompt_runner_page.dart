@@ -1158,10 +1158,13 @@ class _ProgressBar extends StatelessWidget {
 /// 填充是半透明白渐变（上约 72%、下约 52%，比面板的 50% 白略实一点才分得清）
 /// ＋12 模糊的磨砂底，顶部亮、底部暗是内高光；1px 淡黑描边＋柔和投影勾出圈边；
 /// 里面是 26px 深色细线条图标；描述字 11px 深色在圆圈下面。
+/// 录制钮用红色版（red: true）：红色描边圆环＋同样的半透明底，圈内图标也用红色；
+/// 不能用实心红底，否则红色图标糊在红底上看不见。
 class _CircleButton extends StatelessWidget {
   final Widget icon;
+  final bool red;
 
-  const _CircleButton({required this.icon});
+  const _CircleButton({required this.icon, this.red = false});
 
   @override
   Widget build(BuildContext context) {
@@ -1171,8 +1174,10 @@ class _CircleButton extends StatelessWidget {
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         border: Border.all(
-          color: Colors.black.withValues(alpha: 0.10),
-          width: 1,
+          color: red
+              ? AppColors.danger
+              : Colors.black.withValues(alpha: 0.10),
+          width: red ? 1.5 : 1,
         ),
         boxShadow: [
           BoxShadow(
@@ -1273,7 +1278,8 @@ class _TriangleOutlinePainter extends CustomPainter {
 
 /// 底部工具栏四个钮：重来 / 暂停 / 录制 / 切模式（视频与纯音频页共用）。
 /// 每个钮是 26px 深色细线条图标套在 52px 半透明小白圈里（半透明白渐变＋磨砂＋投影＋顶部高光），
-/// 下面一行 11px 深色描述字；面板是浅色磨砂（半透明白 50%＋模糊），白圈比面板略实才分得清。
+/// 下面一行 11px 深色描述字；录制钮例外用红色版圆圈＋红色图标，与另外三颗区分开。
+/// 面板是浅色磨砂（半透明白 50%＋模糊），白圈比面板略实才分得清。
 /// 重来与暂停之间留 20 间距、不挨着；左右两侧等宽，保证录制钮视觉正中；
 /// 暂停只在录制中出现（平时占位不移位）。
 class _ToolbarRow extends StatelessWidget {
@@ -1412,9 +1418,10 @@ class _ToolbarIconButton extends StatelessWidget {
   }
 }
 
-/// 工具栏录制钮：与其他钮一样大（52px 半透明小白圈 + 11px 描述字）。
-/// 没录时圈里是深色细线条摄像机（纯音频页是麦克风）；录制中圈里变红色方块，
-/// 下面显示计时（红色）；暂停时计时变琥珀黄；启动中显示红色方块 +「启动中」。
+/// 工具栏录制钮：与其他钮一样大（52px 半透明圈 + 11px 描述字），但用红色版圆圈
+/// 和红色图标，与另外三颗区分开。没录时红圈里是红色细线条摄像机（纯音频页是麦克风）；
+/// 录制中圈里变红色方块，下面显示计时（红色）；暂停时计时变琥珀黄；
+/// 启动中显示红色方块 +「启动中」。
 class _RecordButton extends StatelessWidget {
   final String lang;
   final bool isAudio;
@@ -1454,6 +1461,7 @@ class _RecordButton extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             _CircleButton(
+              red: true,
               icon: active
                   ? Container(
                       width: 15,
@@ -1467,7 +1475,7 @@ class _RecordButton extends StatelessWidget {
                       isAudio
                           ? Icons.mic_none_outlined
                           : Icons.videocam_outlined,
-                      color: const Color(0xFF1C1C1E),
+                      color: AppColors.danger,
                       size: 26,
                     ),
             ),
