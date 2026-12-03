@@ -2,7 +2,7 @@ name: Sign Alert Me TestFlight update
 on:
   push:
     branches: [codex/alert-me-release]
-    paths: ['alert-me-release/input/**', '.github/workflows/alert-me-release.yml']
+    paths: ['alert-me-release/input/47008570024/**']
 permissions:
   contents: write
   statuses: write
@@ -53,15 +53,18 @@ jobs:
           assert any(hashlib.sha1(c).hexdigest().upper()==sys.argv[2].upper() for c in p['DeveloperCertificates'])
           PY
           mkdir "$work/compiled"
-          cat alert-me-release/input/46881564174/part-* | base64 -D > "$work/compiled.zip"
+          cat alert-me-release/input/47008570024/part-* | base64 -D > "$work/compiled.zip"
           ditto -x -k "$work/compiled.zip" "$work/compiled"
           target="$work/compiled/App.app"
           [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$target/Info.plist") == com.lennywang1331.elertme ]]
-          [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$target/Info.plist") == 46881564174 ]]
+          [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$target/Info.plist") == 47008570024 ]]
           grep -Fq 'function englishSchedule' "$target/public/index.html"
           grep -Fq 'NO_WRITABLE_CALENDAR' "$target/public/index.html"
           grep -Fq 'background:#ffe3a6' "$target/public/index.html"
           [[ -s "$target/Assets.car" && -s "$target/AppIcon60x60@2x.png" ]]
+          grep -Fq 'speech.start({ locale })' "$target/public/index.html"
+          grep -Fq './index.html#subscribe' "$target/public/onboarding.html"
+          test "$(wc -c < "$target/public/onboarding.html")" -gt 4000000
           cp "$app/embedded.mobileprovision" "$target/embedded.mobileprovision"
           rm -rf "$work/Payload/App.app"
           mv "$target" "$work/Payload/App.app"
