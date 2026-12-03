@@ -649,7 +649,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                 // + 间隔 8 + 进度条 3 = 35）；提示文字已删，不再显示。
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 12, 20, 35),
-                  child: _DarkGlass(
+                  child: _LightGlass(
                     borderRadius: BorderRadius.circular(24),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
@@ -963,48 +963,6 @@ class _LightGlass extends StatelessWidget {
   }
 }
 
-/// 深色磨砂玻璃容器：黑色半透明底 + 模糊 + 细白边 + 轻阴影。
-/// 只给工具栏面板用：钮是白圈白图标白字，浅色板上看不清，必须配深色底。
-/// 齿轮下拉的药丸和语言列表仍用 _LightGlass（50% 白浅色），不动。
-class _DarkGlass extends StatelessWidget {
-  final BorderRadiusGeometry borderRadius;
-  final Widget child;
-
-  const _DarkGlass({required this.borderRadius, required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: borderRadius,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.25),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: borderRadius,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
-          child: Container(
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.45),
-              borderRadius: borderRadius,
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.18),
-              ),
-            ),
-            child: child,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _IconCircleButton extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
@@ -1127,9 +1085,9 @@ class _PromptSheet extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 16),
-            // 底部操作面板：深色磨砂玻璃（黑半透明底 + 模糊）：钮是白圈白图标白字，
-            // 浅色板上看不清；降级 / 完成模式的小胶囊放面板内、操作行上方。
-            _DarkGlass(
+            // 底部操作面板：浅色磨砂玻璃（半透明白 50% + 模糊），和齿轮下拉一个路子；
+            // 降级 / 完成模式的小胶囊放面板内、操作行上方。
+            _LightGlass(
               borderRadius: BorderRadius.circular(24),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
@@ -1196,8 +1154,10 @@ class _ProgressBar extends StatelessWidget {
   }
 }
 
-/// 工具栏圆钮：52px 白圈——1.5px 白色描边圆环＋半透明白渐变填充（上亮下暗是顶部内高光）
-/// ＋柔和投影，里面是 26px 白色细线条图标；描述字 11px 白色在圆圈下面。
+/// 工具栏圆钮：52px 半透明小白圈（磨砂玻璃感，和面板一个路子，不是实心白圈）。
+/// 填充是半透明白渐变（上约 72%、下约 52%，比面板的 50% 白略实一点才分得清）
+/// ＋12 模糊的磨砂底，顶部亮、底部暗是内高光；1px 淡黑描边＋柔和投影勾出圈边；
+/// 里面是 26px 深色细线条图标；描述字 11px 深色在圆圈下面。
 class _CircleButton extends StatelessWidget {
   final Widget icon;
 
@@ -1210,29 +1170,42 @@ class _CircleButton extends StatelessWidget {
       height: 52,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Color(0x59FFFFFF), // 白 35%：顶部内高光
-            Color(0x14FFFFFF), // 白 8%：底部
-          ],
+        border: Border.all(
+          color: Colors.black.withValues(alpha: 0.10),
+          width: 1,
         ),
-        border: Border.all(color: Colors.white, width: 1.5),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.25),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
+            color: Colors.black.withValues(alpha: 0.22),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
-      child: Center(child: icon),
+      child: ClipOval(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+          child: Container(
+            decoration: const BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Color(0xB8FFFFFF), // 白 72%：顶部内高光
+                  Color(0x85FFFFFF), // 白 52%：底部，和面板持平
+                ],
+              ),
+            ),
+            child: Center(child: icon),
+          ),
+        ),
+      ),
     );
   }
 }
 
-/// 暂停 glyph：两根白色细竖条（细线条风格；实心的 Icons.pause 在白圈里太沉）。
+/// 暂停 glyph：两根深色细竖条（细线条风格；实心的 Icons.pause 在圈里太沉）。
 class _PauseGlyph extends StatelessWidget {
   const _PauseGlyph();
 
@@ -1245,7 +1218,7 @@ class _PauseGlyph extends StatelessWidget {
           width: 4,
           height: 18,
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: const Color(0xFF1C1C1E),
             borderRadius: BorderRadius.circular(2),
           ),
         ),
@@ -1254,7 +1227,7 @@ class _PauseGlyph extends StatelessWidget {
           width: 4,
           height: 18,
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: const Color(0xFF1C1C1E),
             borderRadius: BorderRadius.circular(2),
           ),
         ),
@@ -1263,7 +1236,7 @@ class _PauseGlyph extends StatelessWidget {
   }
 }
 
-/// 继续 glyph：白色细线三角描边（细线条风格；实心的 Icons.play_arrow 在白圈里太沉）。
+/// 继续 glyph：深色细线三角描边（细线条风格；实心的 Icons.play_arrow 在圈里太沉）。
 class _PlayGlyph extends StatelessWidget {
   const _PlayGlyph();
 
@@ -1282,7 +1255,7 @@ class _TriangleOutlinePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = Colors.white
+      ..color = const Color(0xFF1C1C1E)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2
       ..strokeJoin = StrokeJoin.round;
@@ -1299,8 +1272,8 @@ class _TriangleOutlinePainter extends CustomPainter {
 }
 
 /// 底部工具栏四个钮：重来 / 暂停 / 录制 / 切模式（视频与纯音频页共用）。
-/// 每个钮是 26px 白色细线条图标套在 52px 白圈里（1.5px 白描边＋半透明白渐变＋投影＋顶部高光），
-/// 下面一行 11px 白色描述字；面板是深色磨砂（黑半透明＋模糊），白圈白字才看得清。
+/// 每个钮是 26px 深色细线条图标套在 52px 半透明小白圈里（半透明白渐变＋磨砂＋投影＋顶部高光），
+/// 下面一行 11px 深色描述字；面板是浅色磨砂（半透明白 50%＋模糊），白圈比面板略实才分得清。
 /// 重来与暂停之间留 20 间距、不挨着；左右两侧等宽，保证录制钮视觉正中；
 /// 暂停只在录制中出现（平时占位不移位）。
 class _ToolbarRow extends StatelessWidget {
@@ -1342,7 +1315,11 @@ class _ToolbarRow extends StatelessWidget {
             children: [
               _ToolbarIconButton(
                 label: AppStrings.text(lang, 'retake'),
-                icon: const Icon(Icons.refresh, color: Colors.white, size: 26),
+                icon: const Icon(
+                  Icons.refresh,
+                  color: Color(0xFF1C1C1E),
+                  size: 26,
+                ),
                 onTap: onRetake,
               ),
               const SizedBox(width: 20),
@@ -1384,7 +1361,7 @@ class _ToolbarRow extends StatelessWidget {
                 isAudio
                     ? Icons.videocam_outlined
                     : Icons.mic_none_outlined,
-                color: Colors.white,
+                color: const Color(0xFF1C1C1E),
                 size: 26,
               ),
               onTap: onSwitchMode,
@@ -1396,7 +1373,7 @@ class _ToolbarRow extends StatelessWidget {
   }
 }
 
-/// 工具栏小钮：26px 白色细线条图标套在 52px 白圈里，下面一行 11px 白色描述字。
+/// 工具栏小钮：26px 深色细线条图标套在 52px 半透明小白圈里，下面一行 11px 深色描述字。
 class _ToolbarIconButton extends StatelessWidget {
   final String label;
   final Widget icon;
@@ -1424,7 +1401,7 @@ class _ToolbarIconButton extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                color: Colors.white,
+                color: Color(0xCC1C1C1E),
                 fontSize: 11,
               ),
             ),
@@ -1435,8 +1412,8 @@ class _ToolbarIconButton extends StatelessWidget {
   }
 }
 
-/// 工具栏录制钮：与其他钮一样大（52px 白圈 + 11px 描述字）。
-/// 没录时白圈里是白色细线条摄像机（纯音频页是麦克风）；录制中白圈里变红色方块，
+/// 工具栏录制钮：与其他钮一样大（52px 半透明小白圈 + 11px 描述字）。
+/// 没录时圈里是深色细线条摄像机（纯音频页是麦克风）；录制中圈里变红色方块，
 /// 下面显示计时（红色）；暂停时计时变琥珀黄；启动中显示红色方块 +「启动中」。
 class _RecordButton extends StatelessWidget {
   final String lang;
@@ -1465,7 +1442,7 @@ class _RecordButton extends StatelessWidget {
             ? AppStrings.text(lang, 'starting')
             : formatRecordElapsed(elapsed);
     final labelColor = !active
-        ? Colors.white
+        ? const Color(0xCC1C1C1E)
         : paused
             ? const Color(0xFFD97706)
             : AppColors.danger;
@@ -1490,7 +1467,7 @@ class _RecordButton extends StatelessWidget {
                       isAudio
                           ? Icons.mic_none_outlined
                           : Icons.videocam_outlined,
-                      color: Colors.white,
+                      color: const Color(0xFF1C1C1E),
                       size: 26,
                     ),
             ),
