@@ -1651,8 +1651,9 @@ class _ToolbarIconButton extends StatelessWidget {
 /// 工具栏录制钮：和两边一样大的 52px 同心圆——外圈约 2px 方向光照圆环
 /// （右上、左下亮，其余渐隐），内圈红色实心圆（AppColors.danger），
 /// 两圈同心、中间留一圈间隙透出面板底；
-/// 没录时里面是白色图标（录像页摄像机、录音页麦克风），下面是白色描述字“录像”/“录音”；
-/// 录制中红圆中央变白色方块（停止指示），下面显示计时（白色）；暂停时计时仍为白色；
+/// 没录时里面是白色图标（录像页摄像机、录音页麦克风），下面不写字
+/// （录像/录音由右侧两个固定钮标着，中间再写会重复）；
+/// 录制中红圆中央变白色方块（停止指示），下面显示计时（黑色）；暂停时计时仍为黑色；
 /// 启动中显示白色方块 +「启动中」。
 class _RecordButton extends StatelessWidget {
   final String lang;
@@ -1675,8 +1676,10 @@ class _RecordButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 没在录时下面不写字：录像/录音已经由右侧两个固定钮标着了，
+    // 中间再写一个会重复（录音页出现两个“录音”）；录制中显示计时，启动中显示“启动中”。
     final label = !active
-        ? AppStrings.text(lang, isAudio ? 'audioRecord' : 'video')
+        ? ''
         : starting
             ? AppStrings.text(lang, 'starting')
             : formatRecordElapsed(elapsed);
