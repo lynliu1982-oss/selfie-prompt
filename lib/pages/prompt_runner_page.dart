@@ -1374,9 +1374,8 @@ class _ProgressBar extends StatelessWidget {
 /// 录制钮不用这个（它是 52px 白圈套红圈的同心圆，见 _RecordButton）。
 class _CircleButton extends StatelessWidget {
   final Widget icon;
-  final bool selected;
 
-  const _CircleButton({required this.icon, this.selected = false});
+  const _CircleButton({required this.icon});
 
   @override
   Widget build(BuildContext context) {
@@ -1402,10 +1401,8 @@ class _CircleButton extends StatelessWidget {
             child: Container(
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                // 选中态白底实心圆；平时暗底（黑 45%），白图标在黄色面板上才看得清。
-                color: selected
-                    ? Colors.white
-                    : Colors.black.withValues(alpha: 0.45),
+                // 暗底（黑 45%），白图标在黄色面板上才看得清。
+                color: Colors.black.withValues(alpha: 0.45),
               ),
               child: Center(child: icon),
             ),
@@ -1554,50 +1551,38 @@ class _ToolbarRow extends StatelessWidget {
             ],
           ),
         ),
+        // 中间：录像钮。录像模式时是红圈，点它录制 / 停止；
+        // 录音模式时是正常颜色，点它切回录像。
         Expanded(
           child: Center(
             child: _RecordButton(
               lang: lang,
-              isAudio: isAudio,
-              active: active,
-              starting: starting,
-              paused: paused,
-              elapsed: elapsed,
-              onTap: onRecord,
+              modeIcon: Icons.videocam,
+              modeLabel: AppStrings.text(lang, 'video'),
+              isCurrentMode: !isAudio,
+              active: isAudio ? false : active,
+              starting: isAudio ? false : starting,
+              elapsed: isAudio ? Duration.zero : elapsed,
+              onTap: isAudio ? onSelectVideo : onRecord,
             ),
           ),
         ),
-        // 右侧：录像 / 录音两个固定钮，各待原位、永不换位：
-        // 摄像机永远在左、麦克风永远在右，当前模式那个亮底（白底黑图标），
-        // 另一个暗底（暗底白图标）；点已在的模式什么都不做。
+        // 右侧：录音钮，只一个。录音模式时是红圈，点它录制 / 停止；
+        // 录像模式时是正常颜色，点它切到录音。位置永远在右、不动。
         SizedBox(
           width: sideWidth,
-          child: Row(
-            children: [
-              _ToolbarIconButton(
-                label: AppStrings.text(lang, 'video'),
-                icon: Icon(
-                  Icons.videocam_outlined,
-                  color:
-                      isAudio ? Colors.white : const Color(0xFF1C1C1E),
-                  size: 26,
-                ),
-                selected: !isAudio,
-                onTap: onSelectVideo,
-              ),
-              const SizedBox(width: 20),
-              _ToolbarIconButton(
-                label: AppStrings.text(lang, 'audioRecord'),
-                icon: Icon(
-                  Icons.mic_none_outlined,
-                  color:
-                      isAudio ? const Color(0xFF1C1C1E) : Colors.white,
-                  size: 26,
-                ),
-                selected: isAudio,
-                onTap: onSelectAudio,
-              ),
-            ],
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: _RecordButton(
+              lang: lang,
+              modeIcon: Icons.mic,
+              modeLabel: AppStrings.text(lang, 'audioRecord'),
+              isCurrentMode: isAudio,
+              active: isAudio ? active : false,
+              starting: isAudio ? starting : false,
+              elapsed: isAudio ? elapsed : Duration.zero,
+              onTap: isAudio ? onRecord : onSelectAudio,
+            ),
           ),
         ),
       ],
@@ -1607,17 +1592,14 @@ class _ToolbarRow extends StatelessWidget {
 
 /// 工具栏小钮：26px 图标套在 52px 圆圈里（方向光照圈边），
 /// 下面一行 11px 黑色描述字（面板已改黄色，白字看不清）。
-/// 选中态（当前模式）：白底实心圆 + 黑图标；未选中：暗底圆 + 白图标。
 class _ToolbarIconButton extends StatelessWidget {
   final String label;
   final Widget icon;
-  final bool selected;
   final VoidCallback onTap;
 
   const _ToolbarIconButton({
     required this.label,
     required this.icon,
-    this.selected = false,
     required this.onTap,
   });
 
@@ -1630,7 +1612,7 @@ class _ToolbarIconButton extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _CircleButton(icon: icon, selected: selected),
+            _CircleButton(icon: icon),
             const SizedBox(height: 5),
             Text(
               label,
@@ -1648,38 +1630,36 @@ class _ToolbarIconButton extends StatelessWidget {
   }
 }
 
-/// 工具栏录制钮：和两边一样大的 52px 同心圆——外圈约 2px 方向光照圆环
-/// （右上、左下亮，其余渐隐），内圈红色实心圆（AppColors.danger），
-/// 两圈同心、中间留一圈间隙透出面板底；
-/// 没录时里面是白色图标（录像页摄像机、录音页麦克风），下面不写字
-/// （录像/录音由右侧两个固定钮标着，中间再写会重复）；
-/// 录制中红圆中央变白色方块（停止指示），下面显示计时（黑色）；暂停时计时仍为黑色；
-/// 启动中显示白色方块 +「启动中」。
+/// 模式录制钮：录像 / 录音各一个，各待原位、永不换位。
+/// 当前模式的钮是红圈（38px 红实心圆 + 白图标，没录时白图标、在录/启动中白方块），
+/// 点它就是录制 / 停止；另一个模式的钮是正常颜色（暗底圆 + 白图标），
+/// 点它就切过去、它变红圈。下面一行黑色描述字：在录显示计时，启动中显示“启动中”，
+/// 平时显示模式名（录像 / 录音）。
 class _RecordButton extends StatelessWidget {
   final String lang;
-  final bool isAudio;
+  final IconData modeIcon;
+  final String modeLabel;
+  final bool isCurrentMode;
   final bool active;
   final bool starting;
-  final bool paused;
   final Duration elapsed;
   final VoidCallback onTap;
 
   const _RecordButton({
     required this.lang,
-    required this.isAudio,
+    required this.modeIcon,
+    required this.modeLabel,
+    required this.isCurrentMode,
     required this.active,
     required this.starting,
-    required this.paused,
     required this.elapsed,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    // 没在录时下面不写字：录像/录音已经由右侧两个固定钮标着了，
-    // 中间再写一个会重复（录音页出现两个“录音”）；录制中显示计时，启动中显示“启动中”。
     final label = !active
-        ? ''
+        ? modeLabel
         : starting
             ? AppStrings.text(lang, 'starting')
             : formatRecordElapsed(elapsed);
@@ -1690,55 +1670,60 @@ class _RecordButton extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // 方向光照外圈：右上、左下亮，其余渐隐；画在填充上面。
-            CustomPaint(
-              foregroundPainter: const _LightEdgePainter(strokeWidth: 2),
-              child: Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.25),
-                      blurRadius: 10,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                // 内圈红色实心圆（38px，与白环之间留约 5px 间隙透出深色面板底）；
-                // 没录时红圆中央是白色图标（录像页摄像机、录音页麦克风）；
-                // 录制中 / 启动中红圆中央画白色方块（停止指示）。
-                child: Center(
-                  child: Container(
-                    width: 38,
-                    height: 38,
-                    decoration: const BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: AppColors.danger,
-                    ),
-                    child: active
-                        ? Center(
-                            child: Container(
-                              width: 18,
-                              height: 18,
-                              decoration: BoxDecoration(
+            if (isCurrentMode)
+              // 红圈：方向光照外圈（右上、左下亮）+ 红实心圆。
+              CustomPaint(
+                foregroundPainter: const _LightEdgePainter(strokeWidth: 2),
+                child: Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.25),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  // 内圈红色实心圆（38px，与白环之间留约 5px 间隙透出面板底）；
+                  // 没录时红圆中央是白色模式图标；录制中 / 启动中红圆中央画白色方块（停止指示）。
+                  child: Center(
+                    child: Container(
+                      width: 38,
+                      height: 38,
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: AppColors.danger,
+                      ),
+                      child: active
+                          ? Center(
+                              child: Container(
+                                width: 18,
+                                height: 18,
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(3),
+                                ),
+                              ),
+                            )
+                          : Center(
+                              child: Icon(
+                                modeIcon,
                                 color: Colors.white,
-                                borderRadius: BorderRadius.circular(3),
+                                size: 20,
                               ),
                             ),
-                          )
-                        : Center(
-                            child: Icon(
-                              isAudio ? Icons.mic : Icons.videocam,
-                              color: Colors.white,
-                              size: 20,
-                            ),
-                          ),
+                    ),
                   ),
                 ),
+              )
+            else
+              // 正常颜色：暗底圆 + 白图标（和重来 / 暂停同款）。
+              _CircleButton(
+                icon: Icon(modeIcon, color: Colors.white, size: 26),
               ),
-            ),
             const SizedBox(height: 5),
             Text(
               label,
