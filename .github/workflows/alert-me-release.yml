@@ -2,9 +2,9 @@ name: Sign Alert Me TestFlight update
 on:
   push:
     branches: [codex/alert-me-release]
-    paths: ['alert-me-release/input/47077940416/**']
+    paths: ['alert-me-release/input/47240755497-encrypted/**']
 permissions:
-  contents: write
+  contents: read
   statuses: write
 jobs:
   sign:
@@ -53,14 +53,19 @@ jobs:
           assert any(hashlib.sha1(c).hexdigest().upper()==sys.argv[2].upper() for c in p['DeveloperCertificates'])
           PY
           mkdir "$work/compiled"
-          cat alert-me-release/input/47077940416/part-* | base64 -D > "$work/compiled.zip"
+          cat alert-me-release/input/47240755497-encrypted/part-* | base64 -D > "$work/compiled.cms"
+          openssl pkcs12 -in "$work/cert.p12" -passin env:CERT_PASSWORD -nocerts -nodes -out "$work/decrypt.key"
+          openssl pkcs12 -in "$work/cert.p12" -passin env:CERT_PASSWORD -clcerts -nokeys | openssl x509 -out "$work/decrypt.pem"
+          openssl cms -decrypt -binary -inform DER -in "$work/compiled.cms" -recip "$work/decrypt.pem" -inkey "$work/decrypt.key" -out "$work/compiled.zip"
+          [[ $(shasum -a 256 "$work/compiled.zip" | cut -d ' ' -f 1) == 9c4ef3089f4052a6ead168e224ca4c353e6100e6def7ea77936f4358cd463893 ]]
+          rm -f "$work/decrypt.key"
           ditto -x -k "$work/compiled.zip" "$work/compiled"
           target="$work/compiled/App.app"
           [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$target/Info.plist") == com.lennywang1331.elertme ]]
-          [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$target/Info.plist") == 47077940416 ]]
+          [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$target/Info.plist") == 47240755497 ]]
           grep -Fq 'function englishSchedule' "$target/public/index.html"
           grep -Fq 'NO_WRITABLE_CALENDAR' "$target/public/index.html"
-          grep -Fq 'background:#ffe3a6' "$target/public/index.html"
+          grep -Fq 'data-theme-option="wheat"' "$target/public/index.html"
           [[ -s "$target/Assets.car" && -s "$target/AppIcon60x60@2x.png" ]]
           grep -Fq 'speech.start({ locale })' "$target/public/index.html"
           grep -Fq './index.html#subscribe' "$target/public/onboarding.html"
@@ -73,20 +78,17 @@ jobs:
           done
           [[ -f "$app/public/index.html" ]]
           /usr/libexec/PlistBuddy -c "Set CFBundleVersion $GITHUB_RUN_ID" "$app/Info.plist"
-          /usr/libexec/PlistBuddy -c "Set AlterMeDisplayVersion $(TZ=Asia/Shanghai date '+v%Y%m%d-%H%M')" "$app/Info.plist"
+          [[ $(/usr/libexec/PlistBuddy -c 'Print AlterMeDisplayVersion' "$app/Info.plist") == v20261204-0908 ]]
           codesign --force --sign "$identity" --keychain "$kc" --entitlements "$work/entitlements.plist" "$app"
           codesign --verify --deep --strict "$app"
           (cd "$work" && ditto -c -k --keepParent Payload AlertMe.ipa)
-          mkdir -p alert-me-release/output
-          mkdir -p "alert-me-release/output/$GITHUB_RUN_ID"
-          base64 -i "$work/AlertMe.ipa" | split -b 600000 -a 3 - "alert-me-release/output/$GITHUB_RUN_ID/part-"
-          shasum -a 256 "$work/AlertMe.ipa" | cut -d " " -f 1 > "alert-me-release/output/$GITHUB_RUN_ID/sha256"
-          printf '%s\n' "$GITHUB_RUN_ID" > alert-me-release/output/build-number
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add alert-me-release/output
-          git commit -m "Prepare signed Alert Me build $GITHUB_RUN_ID"
-          git push origin HEAD:codex/alert-me-release
+          openssl cms -encrypt -binary -aes256 -in "$work/AlertMe.ipa" -outform DER -out "$RUNNER_TEMP/AlertMe-signed.cms" alert-me-release/input/47240755497-encrypted/receive.pem
+      - uses: actions/upload-artifact@v4
+        with:
+          name: alert-me-signed-encrypted
+          path: ${{ runner.temp }}/AlertMe-signed.cms
+          if-no-files-found: error
+          retention-days: 1
       - name: Report calendar build signing
         if: always()
         env:
