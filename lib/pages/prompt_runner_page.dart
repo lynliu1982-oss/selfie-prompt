@@ -1012,6 +1012,51 @@ class _LightGlass extends StatelessWidget {
   }
 }
 
+/// 深色磨砂玻璃容器：深灰半透明底 + 模糊 + 细浅边 + 轻阴影。
+/// 只给底部控制面板用（照参考图抄的深色横条样式）；齿轮、设置药丸、
+/// 语言列表、回退按钮仍用浅色 _LightGlass，不动。
+class _DarkGlass extends StatelessWidget {
+  final BorderRadiusGeometry borderRadius;
+  final Widget child;
+
+  const _DarkGlass({
+    required this.borderRadius,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: borderRadius,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.25),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: borderRadius,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
+          child: Container(
+            decoration: BoxDecoration(
+              color: const Color(0xFF2C2C2E).withValues(alpha: 0.55),
+              borderRadius: borderRadius,
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.25),
+              ),
+            ),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _IconCircleButton extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
@@ -1134,9 +1179,9 @@ class _PromptSheet extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 16),
-            // 底部操作面板：浅色磨砂玻璃（半透明白 50% + 模糊），和齿轮下拉一个路子；
+            // 底部操作面板：深色磨砂玻璃（半透明深灰 + 模糊，圆角横条），照参考图抄；
             // 降级 / 完成模式的小胶囊放面板内、操作行上方。
-            _LightGlass(
+            _DarkGlass(
               borderRadius: BorderRadius.circular(24),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
@@ -1212,11 +1257,10 @@ class _ProgressBar extends StatelessWidget {
   }
 }
 
-/// 工具栏圆钮：52px 黄色实心圆圈，不透明。
-/// 填充是琥珀黄（AppColors.accent #F59E0B，与首页“新建提示词”按钮一致）；柔和投影勾出圈边；
-/// 里面是 26px 白色细线条图标；描述字 11px 白色在圆圈下面。
-/// 录制钮同样黄底，圈内图标和描述字用红色（AppColors.danger）区分；
-/// 不能用实心红底，否则红色图标糊在红底上看不见。
+/// 工具栏圆钮：52px 深色半透明圆圈 + 细浅色圈边，照参考图抄。
+/// 填充是深灰半透明（白 12% 盖在磨砂上，比面板略亮一档）+ 12 模糊；
+/// 圈边是 1px 白 45%；里面是 26px 白色细线条图标；描述字 11px 白色在圆圈下面。
+/// 录制钮不用这个（它是大一圈的纯红实心圆，见 _RecordButton）。
 class _CircleButton extends StatelessWidget {
   final Widget icon;
 
@@ -1229,8 +1273,11 @@ class _CircleButton extends StatelessWidget {
       height: 52,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        // 全部按钮都不要描边：录制钮的红圈也去掉，只靠红图标＋红字区分。
-        border: null,
+        // 细浅色圈边：面板里的圆钮都要，像参考图那样。
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.45),
+          width: 1,
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.22),
@@ -1243,10 +1290,10 @@ class _CircleButton extends StatelessWidget {
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
           child: Container(
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               shape: BoxShape.circle,
-              // 黄圈：琥珀黄实心填充、不透明；录制钮也一样黄底，只用红图标＋红字区分。
-              color: AppColors.accent,
+              // 深色半透明填充：白 12% 透出底下的磨砂面板。
+              color: Colors.white.withValues(alpha: 0.12),
             ),
             child: Center(child: icon),
           ),
@@ -1323,9 +1370,9 @@ class _TriangleOutlinePainter extends CustomPainter {
 }
 
 /// 底部工具栏四个钮：重来 / 暂停 / 录制 / 切模式（视频与纯音频页共用）。
-/// 每个钮是 26px 白色细线条图标套在 52px 琥珀黄实心圆圈里，下面一行 11px 白色描述字；
-/// 录制钮例外用红色图标＋红色描述字，与另外三颗区分开。
-/// 面板是浅色磨砂（半透明白 50%＋模糊），黄圈比面板实才分得清。
+/// 每个钮是 26px 白色细线条图标套在 52px 深色半透明圆圈里（细浅色圈边），
+/// 下面一行 11px 白色描述字；录制钮例外：比两边大一圈的 64px 纯红实心圆，
+/// 里面不放图标，下面是白色描述字。面板是深色磨砂（半透明深灰＋模糊），照参考图抄。
 /// 重来与暂停之间留 20 间距、不挨着；左右两侧等宽，保证录制钮视觉正中；
 /// 暂停只在录制中出现（平时占位不移位）。
 class _ToolbarRow extends StatelessWidget {
@@ -1425,7 +1472,8 @@ class _ToolbarRow extends StatelessWidget {
   }
 }
 
-/// 工具栏小钮：26px 纯白细线条图标套在 52px 琥珀黄实心圆圈里，下面一行 11px 纯白描述字。
+/// 工具栏小钮：26px 纯白细线条图标套在 52px 深色半透明圆圈里（细浅色圈边），
+/// 下面一行 11px 纯白描述字。
 class _ToolbarIconButton extends StatelessWidget {
   final String label;
   final Widget icon;
@@ -1464,10 +1512,10 @@ class _ToolbarIconButton extends StatelessWidget {
   }
 }
 
-/// 工具栏录制钮：与其他钮一样大（52px 琥珀黄圈 + 11px 描述字），但图标和描述字用红色，
-/// 与另外三颗区分开。没录时黄圈里是红色细线条摄像机（纯音频页是麦克风）；
-/// 录制中圈里变红色方块，下面显示计时（红色）；暂停时计时仍为红色；
-/// 启动中显示红色方块 +「启动中」。
+/// 工具栏录制钮：比两边大一圈的 64px 纯红实心圆（AppColors.danger），无圈边，
+/// 照参考图抄；没录时里面不放图标，下面是白色描述字“录像”/“录音”；
+/// 录制中圆里变白色方块（停止指示），下面显示计时（白色）；暂停时计时仍为白色；
+/// 启动中显示白色方块 +「启动中」。
 class _RecordButton extends StatelessWidget {
   final String lang;
   final bool isAudio;
@@ -1494,39 +1542,48 @@ class _RecordButton extends StatelessWidget {
         : starting
             ? AppStrings.text(lang, 'starting')
             : formatRecordElapsed(elapsed);
-    // 录制钮描述字始终红色（暂停态也不用琥珀黄，琥珀黄在黄底上看不见）。
-    const labelColor = AppColors.danger;
     return GestureDetector(
       onTap: onTap,
       child: SizedBox(
-        width: 52,
+        width: 64,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _CircleButton(
-              icon: active
-                  ? Container(
-                      width: 15,
-                      height: 15,
-                      decoration: BoxDecoration(
-                        color: AppColors.danger,
-                        borderRadius: BorderRadius.circular(3),
+            Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                // 纯红实心圆，不透明、无圈边；柔和投影勾出圈边。
+                color: AppColors.danger,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.25),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              // 没录时圆里空着；录制中 / 启动中圆中央画白色方块（停止指示）。
+              child: active
+                  ? Center(
+                      child: Container(
+                        width: 18,
+                        height: 18,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(3),
+                        ),
                       ),
                     )
-                  : Icon(
-                      isAudio
-                          ? Icons.mic_none_outlined
-                          : Icons.videocam_outlined,
-                      color: AppColors.danger,
-                      size: 26,
-                    ),
+                  : null,
             ),
             const SizedBox(height: 5),
             Text(
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: labelColor, fontSize: 11),
+              style: const TextStyle(color: Colors.white, fontSize: 11),
             ),
           ],
         ),
