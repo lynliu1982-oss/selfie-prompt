@@ -616,6 +616,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                       // 收音条已移到控制面板下面，顶栏只剩状态文字＋齿轮。
                       _IconCircleButton(
                         icon: Icons.settings,
+                        yellowBackground: true,
                         onTap: _toggleSettings,
                       ),
                     ],
@@ -656,6 +657,9 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                     children: [
                       _LightGlass(
                       borderRadius: BorderRadius.circular(24),
+                      // 录音页控制面板同样改黄色。
+                      fillColor: AppColors.accent,
+                      opacity: 0.55,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 14,
@@ -673,7 +677,8 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                           onRetake: _restartPrompt,
                           onPause: _toggleAudioPause,
                           onRecord: _toggleAudioRecord,
-                          onSwitchMode: _exitAudioMode,
+                          onSelectVideo: _exitAudioMode,
+                          onSelectAudio: () {},
                         ),
                       ),
                   ),
@@ -794,6 +799,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                 // 收音条已移到控制面板下面，这里只剩齿轮。
                 child: _IconCircleButton(
                   icon: Icons.settings,
+                  yellowBackground: true,
                   onTap: _toggleSettings,
                 ),
               ),
@@ -967,6 +973,7 @@ class _LightGlass extends StatelessWidget {
   final double? height;
   final BorderRadiusGeometry borderRadius;
   final double opacity;
+  final Color fillColor;
   final Widget child;
 
   const _LightGlass({
@@ -974,6 +981,7 @@ class _LightGlass extends StatelessWidget {
     this.height,
     required this.borderRadius,
     this.opacity = 0.5,
+    this.fillColor = Colors.white,
     required this.child,
   });
 
@@ -998,7 +1006,7 @@ class _LightGlass extends StatelessWidget {
           filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
           child: Container(
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: opacity),
+              color: fillColor.withValues(alpha: opacity),
               borderRadius: borderRadius,
               border: Border.all(
                 color: Colors.white.withValues(alpha: 0.55),
@@ -1124,7 +1132,9 @@ class _DarkGlass extends StatelessWidget {
             ),
             child: Container(
               decoration: BoxDecoration(
-                color: const Color(0xFF2C2C2E).withValues(alpha: 0.28),
+                // 控制面板改黄色（AppColors.accent #F59E0B），55% 填充，
+                // 镜头画面还能透出来一点。
+                color: AppColors.accent.withValues(alpha: 0.55),
                 borderRadius: borderRadius,
               ),
               child: child,
@@ -1138,12 +1148,32 @@ class _DarkGlass extends StatelessWidget {
 
 class _IconCircleButton extends StatelessWidget {
   final IconData icon;
+  final bool yellowBackground;
   final VoidCallback onTap;
 
-  const _IconCircleButton({required this.icon, required this.onTap});
+  const _IconCircleButton({
+    required this.icon,
+    this.yellowBackground = false,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
+    if (yellowBackground) {
+      // 黄底实心圆 + 黑图标（右上角齿轮用）。
+      return GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 44,
+          height: 44,
+          decoration: const BoxDecoration(
+            color: AppColors.accent,
+            shape: BoxShape.circle,
+          ),
+          child: Icon(icon, color: const Color(0xFF1C1C1E), size: 20),
+        ),
+      );
+    }
     return GestureDetector(
       onTap: onTap,
       child: _LightGlass(
@@ -1185,7 +1215,8 @@ class _PromptSheet extends StatelessWidget {
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       child: Container(
-        color: Colors.black.withValues(alpha: 0.25),
+        // 浮层底色黑 10%：比原来 25% 更透，镜头画面能透出来。
+        color: Colors.black.withValues(alpha: 0.10),
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 6),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1293,7 +1324,8 @@ class _PromptSheet extends StatelessWidget {
                       },
                       onPause: onTogglePause,
                       onRecord: onRecord,
-                      onSwitchMode: onAudioRecord,
+                      onSelectVideo: () {},
+                      onSelectAudio: onAudioRecord,
                     ),
                   ],
                 ),
@@ -1342,8 +1374,9 @@ class _ProgressBar extends StatelessWidget {
 /// 录制钮不用这个（它是 52px 白圈套红圈的同心圆，见 _RecordButton）。
 class _CircleButton extends StatelessWidget {
   final Widget icon;
+  final bool selected;
 
-  const _CircleButton({required this.icon});
+  const _CircleButton({required this.icon, this.selected = false});
 
   @override
   Widget build(BuildContext context) {
@@ -1369,8 +1402,10 @@ class _CircleButton extends StatelessWidget {
             child: Container(
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                // 深色半透明填充：白 12% 透出底下的磨砂面板。
-                color: Colors.white.withValues(alpha: 0.12),
+                // 选中态白底实心圆；平时暗底（黑 45%），白图标在黄色面板上才看得清。
+                color: selected
+                    ? Colors.white
+                    : Colors.black.withValues(alpha: 0.45),
               ),
               child: Center(child: icon),
             ),
@@ -1464,7 +1499,8 @@ class _ToolbarRow extends StatelessWidget {
   final VoidCallback onRetake;
   final VoidCallback onPause;
   final VoidCallback onRecord;
-  final VoidCallback onSwitchMode;
+  final VoidCallback onSelectVideo;
+  final VoidCallback onSelectAudio;
 
   const _ToolbarRow({
     required this.lang,
@@ -1477,7 +1513,8 @@ class _ToolbarRow extends StatelessWidget {
     required this.onRetake,
     required this.onPause,
     required this.onRecord,
-    required this.onSwitchMode,
+    required this.onSelectVideo,
+    required this.onSelectAudio,
   });
 
   @override
@@ -1530,21 +1567,37 @@ class _ToolbarRow extends StatelessWidget {
             ),
           ),
         ),
+        // 右侧：录像 / 录音两个固定钮，各待原位、永不换位：
+        // 摄像机永远在左、麦克风永远在右，当前模式那个亮底（白底黑图标），
+        // 另一个暗底（暗底白图标）；点已在的模式什么都不做。
         SizedBox(
           width: sideWidth,
-          child: Align(
-            alignment: Alignment.centerRight,
-            child: _ToolbarIconButton(
-              label: AppStrings.text(lang, isAudio ? 'video' : 'audioRecord'),
-              icon: Icon(
-                isAudio
-                    ? Icons.videocam_outlined
-                    : Icons.mic_none_outlined,
-                color: Colors.white,
-                size: 26,
+          child: Row(
+            children: [
+              _ToolbarIconButton(
+                label: AppStrings.text(lang, 'video'),
+                icon: Icon(
+                  Icons.videocam_outlined,
+                  color:
+                      isAudio ? Colors.white : const Color(0xFF1C1C1E),
+                  size: 26,
+                ),
+                selected: !isAudio,
+                onTap: onSelectVideo,
               ),
-              onTap: onSwitchMode,
-            ),
+              const SizedBox(width: 20),
+              _ToolbarIconButton(
+                label: AppStrings.text(lang, 'audioRecord'),
+                icon: Icon(
+                  Icons.mic_none_outlined,
+                  color:
+                      isAudio ? const Color(0xFF1C1C1E) : Colors.white,
+                  size: 26,
+                ),
+                selected: isAudio,
+                onTap: onSelectAudio,
+              ),
+            ],
           ),
         ),
       ],
@@ -1552,16 +1605,19 @@ class _ToolbarRow extends StatelessWidget {
   }
 }
 
-/// 工具栏小钮：26px 纯白细线条图标套在 52px 深色半透明圆圈里（方向光照圈边），
-/// 下面一行 11px 纯白描述字。
+/// 工具栏小钮：26px 图标套在 52px 圆圈里（方向光照圈边），
+/// 下面一行 11px 黑色描述字（面板已改黄色，白字看不清）。
+/// 选中态（当前模式）：白底实心圆 + 黑图标；未选中：暗底圆 + 白图标。
 class _ToolbarIconButton extends StatelessWidget {
   final String label;
   final Widget icon;
+  final bool selected;
   final VoidCallback onTap;
 
   const _ToolbarIconButton({
     required this.label,
     required this.icon,
+    this.selected = false,
     required this.onTap,
   });
 
@@ -1574,14 +1630,14 @@ class _ToolbarIconButton extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _CircleButton(icon: icon),
+            _CircleButton(icon: icon, selected: selected),
             const SizedBox(height: 5),
             Text(
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                color: Colors.white,
+                color: Color(0xFF1C1C1E),
                 fontSize: 11,
               ),
             ),
@@ -1685,7 +1741,11 @@ class _RecordButton extends StatelessWidget {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 11),
+              // 面板已改黄色，描述字改黑色才看得清。
+              style: const TextStyle(
+                color: Color(0xFF1C1C1E),
+                fontSize: 11,
+              ),
             ),
           ],
         ),
