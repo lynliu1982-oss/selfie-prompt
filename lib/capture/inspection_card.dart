@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../app/app_theme.dart';
 import 'recognition_inspector.dart';
 
 /// 提词页「识别实时内容（验证用）」卡片：只展示识别事件流结果，不发起识别；
@@ -59,7 +60,7 @@ class InspectionCard extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               inspector.outcomeTitle!,
-              style: const TextStyle(color: Color(0xFFFFD60A), fontSize: 13),
+              style: const TextStyle(color: AppColors.accent, fontSize: 13),
             ),
             Text(
               inspector.outcomeDetail,

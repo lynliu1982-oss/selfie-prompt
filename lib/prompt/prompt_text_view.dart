@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 import '../alignment/text_normalizer.dart';
 import 'prompt_text_model.dart';
 
-/// 强调黄：当前行左侧竖带（UI 规格 #FFD60A）。
-const Color kAccentYellow = Color(0xFFFFD60A);
+/// 强调黄：当前行左侧竖带（全 App 统一 #F59E0B，与首页“新建提示词”按钮一致）。
+const Color kAccentYellow = Color(0xFFF59E0B);
 
 /// 提示词句列表：按句切割渲染三态。
 ///

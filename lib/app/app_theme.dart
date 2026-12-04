@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 
-/// 全局视觉规范（深色 + 强调黄：琥珀 #F59E0B；亮黄 #FFD60A 用于竖带 / 进度条）。
+/// 全局视觉规范（深色 + 强调黄：全 App 统一用琥珀 #F59E0B，与首页“新建提示词”按钮一致）。
 class AppColors {
   static const background = Color(0xFF1C1C1E);
   static const surface = Color(0xFF2C2C2E);
   static const surfaceHigh = Color(0xFF3A3A3C);
   static const accent = Color(0xFFF59E0B);
-  static const accentYellow = Color(0xFFFFD60A);
+  static const accentYellow = Color(0xFFF59E0B);
   static const textPrimary = Colors.white;
   static const textSecondary = Color(0xB3FFFFFF);
   static const textTertiary = Color(0x66FFFFFF);
