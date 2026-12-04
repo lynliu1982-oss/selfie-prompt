@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +10,7 @@ import '../app/app_theme.dart';
 import '../capture/native_capture.dart';
 import '../capture/record_format.dart';
 import '../coordinator/selfie_prompt_controller.dart';
+import '../data/local_file.dart';
 import '../data/prompt_library.dart';
 import '../data/saved_recordings.dart';
 import '../diag/diag_log.dart';
@@ -282,11 +283,8 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   }
 
   Future<void> _deleteFile(String path) async {
-    try {
-      await File(path).delete();
-    } catch (_) {
-      // 文件已不在了也算删完。
-    }
+    // 网页预览没有本地文件，localFileDelete 在 web 上为空操作。
+    await localFileDelete(path);
   }
 
   Future<void> _toggleRecord() async {
@@ -692,6 +690,8 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   }
 
   Widget _buildPreview() {
+    // 网页预览：没有原生相机，UiKitView 在 web 上会抛错，改用占位画面。
+    if (kIsWeb) return const _WebPreviewPlaceholder();
     // 平台预览失败时展示可见兜底占位（含失败原因），避免白屏 / 黑屏。
     if (_previewError != null) {
       return _PreviewPlaceholder(lang: _lang, message: _previewError!);
@@ -866,6 +866,47 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 网页预览专用相机占位：深色渐变 + 相机图标 + 提示文字，不调用原生相机。
+/// 只在 kIsWeb 时由 _buildPreview 使用，iOS 不走这里。
+class _WebPreviewPlaceholder extends StatelessWidget {
+  const _WebPreviewPlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF2E2E33), Color(0xFF101012)],
+        ),
+      ),
+      child: const Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.videocam_outlined,
+              color: Colors.white54,
+              size: 40,
+            ),
+            SizedBox(height: 12),
+            Text(
+              '相机预览',
+              style: TextStyle(color: Colors.white70, fontSize: 15),
+            ),
+            SizedBox(height: 6),
+            Text(
+              '网页预览占位 · 不调用相机',
+              style: TextStyle(color: Colors.white38, fontSize: 12),
+            ),
+          ],
+        ),
       ),
     );
   }

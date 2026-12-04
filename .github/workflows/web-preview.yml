@@ -1,0 +1,61 @@
+# 网页预览：把自拍提词 App 编成纯 UI 的 Flutter Web，部署到 GitHub Pages，
+# 只给用户快速确认 UI 改动用。不发版、不升构建号、不碰 iOS 打包（ios.yml）。
+name: Web preview
+
+on:
+  workflow_dispatch:
+
+# 部署 Pages 需要的权限（Actions 部署方式）。
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          # 与 iOS 打包（ios-build-public 默认值）同一版，避免 SDK 口径漂移。
+          flutter-version: '3.47.9'
+          channel: stable
+
+      - name: Flutter version
+        run: flutter --version
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Build web (preview entry, no native features)
+        run: >
+          flutter build web --release
+          --target lib/main_web.dart
+          --base-href /selfie-prompt/
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

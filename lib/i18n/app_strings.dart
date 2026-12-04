@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:ui' show PlatformDispatcher;
 
 /// 提词页界面文案本地化表（小表，只覆盖提词页主要文案）。
 ///
@@ -48,7 +48,9 @@ class AppStrings {
     if (setting != systemCode) {
       return _table.containsKey(setting) ? setting : 'en';
     }
-    final raw = Platform.localeName.toLowerCase().replaceAll('_', '-');
+    // 设备语言：Platform.localeName 与 PlatformDispatcher.locale 含义相同，
+    // 后者 iOS / 网页都可用（toLanguageTag 如 "zh-CN"，小写后与旧口径一致）。
+    final raw = PlatformDispatcher.instance.locale.toLanguageTag().toLowerCase();
     if (raw.startsWith('zh-tw') ||
         raw.startsWith('zh-hk') ||
         raw.startsWith('zh-mo') ||

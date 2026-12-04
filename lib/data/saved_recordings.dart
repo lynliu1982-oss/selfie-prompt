@@ -1,7 +1,8 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'local_file.dart';
 
 /// 已保存的录制（视频 mp4 / 音频 m4a）：只记台账，文件本身留在沙盒 Documents。
 /// 视频另有一份在系统相册（保存时写入）；从文件夹删除时，相册副本也一起删
@@ -123,7 +124,7 @@ class SavedRecordings {
     }
     final kept = <SavedItem>[];
     for (final item in items) {
-      if (await File(item.path).exists()) kept.add(item);
+      if (await localFileExists(item.path)) kept.add(item);
     }
     kept.sort((a, b) => b.createdAtMs.compareTo(a.createdAtMs));
     _items = kept;
@@ -179,11 +180,7 @@ class SavedRecordings {
     if (index < 0) return;
     final item = _items.removeAt(index);
     await _persist();
-    try {
-      await File(item.path).delete();
-    } catch (_) {
-      // 文件已不在了也算删完。
-    }
+    await localFileDelete(item.path);
   }
 
   Future<void> _persist() async {
