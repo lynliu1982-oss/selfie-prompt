@@ -885,8 +885,8 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   }
 }
 
-/// 网页预览专用相机占位：鲜艳分区底色（天蓝 / 橘红 / 绿 + 黄太阳 + 紫圆），
-/// 专门用来验面板透不透——透了就能在面板后看到底色，不透就看不到。
+/// 网页预览专用相机占位：用一张客厅实拍感图片当底（assets/preview-bg.jpg），
+/// 专门用来验面板透不透——透了就能在面板后看到沙发、植物、窗户，不透就看不到。
 /// 只在 kIsWeb 时由 _buildPreview 使用，iOS 不走这里。
 class _WebPreviewPlaceholder extends StatelessWidget {
   const _WebPreviewPlaceholder();
@@ -896,45 +896,9 @@ class _WebPreviewPlaceholder extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        Column(
-          children: [
-            Expanded(
-              flex: 4,
-              child: Container(color: const Color(0xFF29B6F6)),
-            ),
-            Expanded(
-              flex: 3,
-              child: Container(color: const Color(0xFFFF7043)),
-            ),
-            Expanded(
-              flex: 3,
-              child: Container(color: const Color(0xFF66BB6A)),
-            ),
-          ],
-        ),
-        Positioned(
-          top: 60,
-          right: 40,
-          child: Container(
-            width: 120,
-            height: 120,
-            decoration: const BoxDecoration(
-              color: Color(0xFFFFEE58),
-              shape: BoxShape.circle,
-            ),
-          ),
-        ),
-        Positioned(
-          top: 220,
-          left: 30,
-          child: Container(
-            width: 90,
-            height: 90,
-            decoration: const BoxDecoration(
-              color: Color(0xFFAB47BC),
-              shape: BoxShape.circle,
-            ),
-          ),
+        Image.asset(
+          'assets/preview-bg.jpg',
+          fit: BoxFit.cover,
         ),
         const Center(
           child: Column(
@@ -952,12 +916,27 @@ class _WebPreviewPlaceholder extends StatelessWidget {
                   color: Colors.white,
                   fontSize: 15,
                   fontWeight: FontWeight.w700,
+                  shadows: [
+                    Shadow(
+                      color: Colors.black54,
+                      blurRadius: 6,
+                    ),
+                  ],
                 ),
               ),
               SizedBox(height: 6),
               Text(
                 '网页预览占位 · 不调用相机',
-                style: TextStyle(color: Colors.white70, fontSize: 12),
+                style: TextStyle(
+                  color: Colors.white70,
+                  fontSize: 12,
+                  shadows: [
+                    Shadow(
+                      color: Colors.black54,
+                      blurRadius: 6,
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
