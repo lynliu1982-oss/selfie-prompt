@@ -1204,8 +1204,8 @@ class _ProgressBar extends StatelessWidget {
   }
 }
 
-/// 工具栏圆钮：52px 浅灰半透明圆圈（磨砂玻璃感，和面板一个路子，不是实心圈）。
-/// 填充是浅灰 30% 透明度（#D3D3D3 alpha 0.30）＋12 模糊的磨砂底；
+/// 工具栏圆钮：52px 白色半透明圆圈（磨砂玻璃感，和面板一个路子，不是实心圈）。
+/// 填充是白渐变上 72%、下 52%（0xB8FFFFFF → 0x85FFFFFF）＋12 模糊的磨砂底；
 /// 1px 淡黑描边＋柔和投影勾出圈边；里面是 26px 纯黑细线条图标；描述字 11px 纯黑在圆圈下面。
 /// 录制钮用红色版（red: true）：红色描边圆环＋淡淡的红色底（danger alpha 0.12），圈内图标也用红色；
 /// 不能用实心红底，否则红色图标糊在红底上看不见。
@@ -1242,10 +1242,21 @@ class _CircleButton extends StatelessWidget {
           child: Container(
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              // 浅灰 30% 透明度；红色版用淡淡的红色底（danger alpha 0.12）。
+              // 白圈：回到构建 43 的做法，白渐变上 72%、下 52%（加 12 模糊磨砂底）；
+              // 红色版保持淡淡的红色底（danger alpha 0.12）。
+              gradient: red
+                  ? null
+                  : const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0xB8FFFFFF), // 白 72%：顶部内高光
+                        Color(0x85FFFFFF), // 白 52%：底部，和面板持平
+                      ],
+                    ),
               color: red
                   ? AppColors.danger.withValues(alpha: 0.12)
-                  : const Color(0x4DD3D3D3),
+                  : null,
             ),
             child: Center(child: icon),
           ),
