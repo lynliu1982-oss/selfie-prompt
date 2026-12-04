@@ -1646,7 +1646,8 @@ class _RecordButton extends StatelessWidget {
                   ],
                 ),
                 // 内圈红色实心圆（38px，与白环之间留约 5px 间隙透出深色面板底）；
-                // 没录时圆里空着；录制中 / 启动中红圆中央画白色方块（停止指示）。
+                // 没录时录像页红圆中央是白色摄像机图标（录音页仍空着）；
+                // 录制中 / 启动中红圆中央画白色方块（停止指示）。
                 child: Center(
                   child: Container(
                     width: 38,
@@ -1666,7 +1667,15 @@ class _RecordButton extends StatelessWidget {
                               ),
                             ),
                           )
-                        : null,
+                        : !isAudio
+                            ? const Center(
+                                child: Icon(
+                                  Icons.videocam,
+                                  color: Colors.white,
+                                  size: 20,
+                                ),
+                              )
+                            : null,
                   ),
                 ),
               ),
