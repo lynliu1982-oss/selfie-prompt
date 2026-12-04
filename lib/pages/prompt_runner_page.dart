@@ -885,43 +885,84 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   }
 }
 
-/// 网页预览专用相机占位：深色渐变 + 相机图标 + 提示文字，不调用原生相机。
+/// 网页预览专用相机占位：鲜艳分区底色（天蓝 / 橘红 / 绿 + 黄太阳 + 紫圆），
+/// 专门用来验面板透不透——透了就能在面板后看到底色，不透就看不到。
 /// 只在 kIsWeb 时由 _buildPreview 使用，iOS 不走这里。
 class _WebPreviewPlaceholder extends StatelessWidget {
   const _WebPreviewPlaceholder();
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFF2E2E33), Color(0xFF101012)],
-        ),
-      ),
-      child: const Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Column(
           children: [
-            Icon(
-              Icons.videocam_outlined,
-              color: Colors.white54,
-              size: 40,
+            Expanded(
+              flex: 4,
+              child: Container(color: const Color(0xFF29B6F6)),
             ),
-            SizedBox(height: 12),
-            Text(
-              '相机预览',
-              style: TextStyle(color: Colors.white70, fontSize: 15),
+            Expanded(
+              flex: 3,
+              child: Container(color: const Color(0xFFFF7043)),
             ),
-            SizedBox(height: 6),
-            Text(
-              '网页预览占位 · 不调用相机',
-              style: TextStyle(color: Colors.white38, fontSize: 12),
+            Expanded(
+              flex: 3,
+              child: Container(color: const Color(0xFF66BB6A)),
             ),
           ],
         ),
-      ),
+        Positioned(
+          top: 60,
+          right: 40,
+          child: Container(
+            width: 120,
+            height: 120,
+            decoration: const BoxDecoration(
+              color: Color(0xFFFFEE58),
+              shape: BoxShape.circle,
+            ),
+          ),
+        ),
+        Positioned(
+          top: 220,
+          left: 30,
+          child: Container(
+            width: 90,
+            height: 90,
+            decoration: const BoxDecoration(
+              color: Color(0xFFAB47BC),
+              shape: BoxShape.circle,
+            ),
+          ),
+        ),
+        const Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.videocam_outlined,
+                color: Colors.white,
+                size: 40,
+              ),
+              SizedBox(height: 12),
+              Text(
+                '相机预览',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              SizedBox(height: 6),
+              Text(
+                '网页预览占位 · 不调用相机',
+                style: TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
