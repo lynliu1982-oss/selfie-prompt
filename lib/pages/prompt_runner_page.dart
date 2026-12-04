@@ -666,7 +666,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                           isAudio: true,
                           active: _controller.isAudioStarting ||
                               _controller.isAudioRecording,
-                          pauseVisible: _controller.isAudioRecording,
+                          pauseEnabled: _controller.isAudioRecording,
                           starting: _controller.isAudioStarting,
                           paused: _controller.isAudioPaused,
                           elapsed: _controller.audioRecordElapsed,
@@ -1283,7 +1283,7 @@ class _PromptSheet extends StatelessWidget {
                       lang: lang,
                       isAudio: false,
                       active: controller.recordingActive,
-                      pauseVisible: controller.isRecording,
+                      pauseEnabled: controller.isRecording,
                       starting: controller.isStarting,
                       paused: controller.isPaused,
                       elapsed: controller.recordElapsed,
@@ -1457,7 +1457,7 @@ class _ToolbarRow extends StatelessWidget {
   final String lang;
   final bool isAudio;
   final bool active;
-  final bool pauseVisible;
+  final bool pauseEnabled;
   final bool starting;
   final bool paused;
   final Duration elapsed;
@@ -1470,7 +1470,7 @@ class _ToolbarRow extends StatelessWidget {
     required this.lang,
     required this.isAudio,
     required this.active,
-    required this.pauseVisible,
+    required this.pauseEnabled,
     required this.starting,
     required this.paused,
     required this.elapsed,
@@ -1500,11 +1500,13 @@ class _ToolbarRow extends StatelessWidget {
                 onTap: onRetake,
               ),
               const SizedBox(width: 20),
-              AnimatedOpacity(
-                opacity: pauseVisible ? 1 : 0,
-                duration: const Duration(milliseconds: 200),
+              // 暂停钮常驻占位：未在录时置灰（35% 不透明度）且不可点，
+              // 在录时正常可点，点一下暂停、再点继续（图标在暂停/继续之间换）；
+              // 不再出现/消失，不挤动其它按钮。
+              Opacity(
+                opacity: pauseEnabled ? 1.0 : 0.35,
                 child: IgnorePointer(
-                  ignoring: !pauseVisible,
+                  ignoring: !pauseEnabled,
                   child: _ToolbarIconButton(
                     label: AppStrings.text(lang, paused ? 'resume' : 'pause'),
                     icon: paused ? const _PlayGlyph() : const _PauseGlyph(),
@@ -1593,7 +1595,7 @@ class _ToolbarIconButton extends StatelessWidget {
 /// 工具栏录制钮：和两边一样大的 52px 同心圆——外圈约 2px 方向光照圆环
 /// （右上、左下亮，其余渐隐），内圈红色实心圆（AppColors.danger），
 /// 两圈同心、中间留一圈间隙透出面板底；
-/// 没录时里面不放图标，下面是白色描述字“录像”/“录音”；
+/// 没录时里面是白色图标（录像页摄像机、录音页麦克风），下面是白色描述字“录像”/“录音”；
 /// 录制中红圆中央变白色方块（停止指示），下面显示计时（白色）；暂停时计时仍为白色；
 /// 启动中显示白色方块 +「启动中」。
 class _RecordButton extends StatelessWidget {
@@ -1646,7 +1648,7 @@ class _RecordButton extends StatelessWidget {
                   ],
                 ),
                 // 内圈红色实心圆（38px，与白环之间留约 5px 间隙透出深色面板底）；
-                // 没录时录像页红圆中央是白色摄像机图标（录音页仍空着）；
+                // 没录时红圆中央是白色图标（录像页摄像机、录音页麦克风）；
                 // 录制中 / 启动中红圆中央画白色方块（停止指示）。
                 child: Center(
                   child: Container(
@@ -1667,15 +1669,13 @@ class _RecordButton extends StatelessWidget {
                               ),
                             ),
                           )
-                        : !isAudio
-                            ? const Center(
-                                child: Icon(
-                                  Icons.videocam,
-                                  color: Colors.white,
-                                  size: 20,
-                                ),
-                              )
-                            : null,
+                        : Center(
+                            child: Icon(
+                              isAudio ? Icons.mic : Icons.videocam,
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                          ),
                   ),
                 ),
               ),
