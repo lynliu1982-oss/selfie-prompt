@@ -66,12 +66,20 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     final entry = OverlayEntry(
       builder: (context) {
         final top = _controller.audioActive ? 64.0 : 104.0;
+        // 下拉总高（约 444）比齿轮到提词板的距离长，短屏上底部会被视口裁掉、
+        // 看着像被提词板压住；限高＋可滚，正常屏上一点不变。
+        final maxHeight = MediaQuery.of(context).size.height - top - 16;
         return Positioned(
           top: top,
           right: 16,
           child: Material(
             type: MaterialType.transparency,
-            child: _buildSettingsDropdown(),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: maxHeight),
+              child: SingleChildScrollView(
+                child: _buildSettingsDropdown(),
+              ),
+            ),
           ),
         );
       },
@@ -1205,8 +1213,8 @@ class _ProgressBar extends StatelessWidget {
 }
 
 /// 工具栏圆钮：52px 白色实心圆圈，不透明。
-/// 填充是纯白（Colors.white）；1px 淡黑描边＋柔和投影勾出圈边；里面是 26px 纯黑细线条图标；描述字 11px 纯黑在圆圈下面。
-/// 录制钮用红色版（red: true）：同样白底，红色描边圆环，圈内图标和描述字也用红色；
+/// 填充是纯白（Colors.white）；柔和投影勾出圈边；里面是 26px 纯黑细线条图标；描述字 11px 纯黑在圆圈下面。
+/// 录制钮用红色版（red: true）：同样白底、无描边，圈内图标和描述字用红色；
 /// 不能用实心红底，否则红色图标糊在红底上看不见。
 class _CircleButton extends StatelessWidget {
   final Widget icon;
@@ -1221,13 +1229,8 @@ class _CircleButton extends StatelessWidget {
       height: 52,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        // 普通钮不要描边；只有录制钮保留 1.5px 红描边圆环。
-        border: red
-            ? Border.all(
-                color: AppColors.danger,
-                width: 1.5,
-              )
-            : null,
+        // 全部按钮都不要描边：录制钮的红圈也去掉，只靠红图标＋红字区分。
+        border: null,
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.22),
@@ -1242,7 +1245,7 @@ class _CircleButton extends StatelessWidget {
           child: Container(
             decoration: const BoxDecoration(
               shape: BoxShape.circle,
-              // 白圈：纯白实心填充、不透明；红色版也一样白底，只用红描边圆环区分。
+              // 白圈：纯白实心填充、不透明；录制钮也一样白底，只用红图标＋红字区分。
               color: Colors.white,
             ),
             child: Center(child: icon),
@@ -1769,59 +1772,67 @@ class _SettingsDropdownState extends State<_SettingsDropdown>
       ),
     );
     // 语言列表（三列，盖在提词上面）。
+    // 实心白底：宫格下半截落在提词板区域内，半透明磨砂会让提词白字透出来、
+    // 看着像被提词板压住；改实心白底后宫格就是一张浮在提词板上面的白卡。
+    // 外层 GestureDetector 吸住宫格内的点按（格间缝隙/边距）：没有它时，
+    // 点到缝隙会落到提词板的 onBackgroundTap 上、把下拉收起，看着像“点不到”。
     if (widget.languageOpen) {
       pills.add(
-        _LightGlass(
-          width: 252,
-          borderRadius: BorderRadius.circular(20),
-          opacity: 0.5,
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              gridDelegate:
-                  const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 3,
-                mainAxisSpacing: 6,
-                crossAxisSpacing: 6,
-                childAspectRatio: 2.1,
-              ),
-              itemCount: AppStrings.languageOptions.length,
-              itemBuilder: (context, i) {
-                final entry =
-                    AppStrings.languageOptions.entries.elementAt(i);
-                final selected = s.language == entry.key;
-                return GestureDetector(
-                  onTap: () => widget.onLanguage(entry.key),
-                  child: Container(
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: selected
-                          ? AppColors.accent.withValues(alpha: 0.28)
-                          : Colors.black.withValues(alpha: 0.06),
-                      borderRadius: BorderRadius.circular(17),
-                      border: Border.all(
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {},
+          child: _LightGlass(
+            width: 252,
+            borderRadius: BorderRadius.circular(20),
+            opacity: 1.0,
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate:
+                    const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3,
+                  mainAxisSpacing: 6,
+                  crossAxisSpacing: 6,
+                  childAspectRatio: 2.1,
+                ),
+                itemCount: AppStrings.languageOptions.length,
+                itemBuilder: (context, i) {
+                  final entry =
+                      AppStrings.languageOptions.entries.elementAt(i);
+                  final selected = s.language == entry.key;
+                  return GestureDetector(
+                    onTap: () => widget.onLanguage(entry.key),
+                    child: Container(
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
                         color: selected
-                            ? AppColors.accent
-                            : Colors.black.withValues(alpha: 0.08),
+                            ? AppColors.accent.withValues(alpha: 0.28)
+                            : Colors.black.withValues(alpha: 0.06),
+                        borderRadius: BorderRadius.circular(17),
+                        border: Border.all(
+                          color: selected
+                              ? AppColors.accent
+                              : Colors.black.withValues(alpha: 0.08),
+                        ),
+                      ),
+                      child: Text(
+                        entry.value,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: const Color(0xFF1C1C1E),
+                          fontSize: 12,
+                          fontWeight: selected
+                              ? FontWeight.w600
+                              : FontWeight.normal,
+                        ),
                       ),
                     ),
-                    child: Text(
-                      entry.value,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: const Color(0xFF1C1C1E),
-                        fontSize: 12,
-                        fontWeight: selected
-                            ? FontWeight.w600
-                            : FontWeight.normal,
-                      ),
-                    ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
           ),
         ),
