@@ -57,10 +57,14 @@ class PromptScrollController {
     final clamped = target.clamp(0.0, position.maxScrollExtent);
 
     if ((position.pixels - clamped).abs() < 1.0) return;
+    // 平滑跟进：900ms + 两头缓（easeInOut），起步慢、落点慢，
+    // 不像 500ms easeOut 那样起步就冲、像一下切到下一行。
+    // 新调用打断进行中的动画时，animateTo 从当前位置重新起步，
+    // 不抖、不回弹；逐句触发，不做连续进度跟进（无词级进度可接）。
     scrollController.animateTo(
       clamped,
-      duration: const Duration(milliseconds: 500),
-      curve: Curves.easeOut,
+      duration: const Duration(milliseconds: 900),
+      curve: Curves.easeInOut,
     );
   }
 

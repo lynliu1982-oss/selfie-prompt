@@ -1124,7 +1124,7 @@ class _DarkGlass extends StatelessWidget {
             ),
             child: Container(
               decoration: BoxDecoration(
-                color: const Color(0xFF2C2C2E).withValues(alpha: 0.55),
+                color: const Color(0xFF2C2C2E).withValues(alpha: 0.28),
                 borderRadius: borderRadius,
               ),
               child: child,
