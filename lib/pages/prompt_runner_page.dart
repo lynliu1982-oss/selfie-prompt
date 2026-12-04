@@ -607,12 +607,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                         ),
                       ),
                       const Spacer(),
-                      ListenableBuilder(
-                        listenable: _controller,
-                        builder: (context, _) =>
-                            _LevelMeter(level: _controller.micLevel),
-                      ),
-                      const SizedBox(width: 8),
+                      // 收音条已移到控制面板下面，顶栏只剩状态文字＋齿轮。
                       _IconCircleButton(
                         icon: Icons.settings,
                         onTap: _toggleSettings,
@@ -645,32 +640,47 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                     ),
                   ),
                 ),
-                // 工具栏底边到屏幕底边 35，和录像页一致（录像页：浮层底 padding 24
-                // + 间隔 8 + 进度条 3 = 35）；提示文字已删，不再显示。
+                // 工具栏底边到屏幕底边 47，两页一致（录像页：面板→6→收音条 26→6→进度条 3→底 padding 6；
+                // 录音页：面板→6→收音条 26→底 padding 15）；提示文字已删，不再显示。
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 35),
-                  child: _LightGlass(
-                    borderRadius: BorderRadius.circular(24),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 15),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _LightGlass(
+                      borderRadius: BorderRadius.circular(24),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        child: _ToolbarRow(
+                          lang: _lang,
+                          isAudio: true,
+                          active: _controller.isAudioStarting ||
+                              _controller.isAudioRecording,
+                          pauseVisible: _controller.isAudioRecording,
+                          starting: _controller.isAudioStarting,
+                          paused: _controller.isAudioPaused,
+                          elapsed: _controller.audioRecordElapsed,
+                          onRetake: _restartPrompt,
+                          onPause: _toggleAudioPause,
+                          onRecord: _toggleAudioRecord,
+                          onSwitchMode: _exitAudioMode,
+                        ),
                       ),
-                      child: _ToolbarRow(
-                        lang: _lang,
-                        isAudio: true,
-                        active: _controller.isAudioStarting ||
-                            _controller.isAudioRecording,
-                        pauseVisible: _controller.isAudioRecording,
-                        starting: _controller.isAudioStarting,
-                        paused: _controller.isAudioPaused,
-                        elapsed: _controller.audioRecordElapsed,
-                        onRetake: _restartPrompt,
-                        onPause: _toggleAudioPause,
-                        onRecord: _toggleAudioRecord,
-                        onSwitchMode: _exitAudioMode,
+                  ),
+                      // 收音条：从顶栏移到控制面板下面、水平居中。
+                      const SizedBox(height: 6),
+                      Center(
+                        child: ListenableBuilder(
+                          listenable: _controller,
+                          builder: (context, _) =>
+                              _LevelMeter(level: _controller.micLevel),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                 ),
               ],
@@ -773,20 +783,10 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
               bottom: false,
               child: Padding(
                 padding: const EdgeInsets.only(top: 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    ListenableBuilder(
-                      listenable: _controller,
-                      builder: (context, _) =>
-                          _LevelMeter(level: _controller.micLevel),
-                    ),
-                    const SizedBox(height: 8),
-                    _IconCircleButton(
-                      icon: Icons.settings,
-                      onTap: _toggleSettings,
-                    ),
-                  ],
+                // 收音条已移到控制面板下面，这里只剩齿轮。
+                child: _IconCircleButton(
+                  icon: Icons.settings,
+                  onTap: _toggleSettings,
                 ),
               ),
             ),
@@ -1013,7 +1013,7 @@ class _PromptSheet extends StatelessWidget {
       borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       child: Container(
         color: Colors.black.withValues(alpha: 0.25),
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 6),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1126,7 +1126,16 @@ class _PromptSheet extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
+            // 收音条：从右上角移到控制面板下面、水平居中；进度条在它下面。
+            Center(
+              child: ListenableBuilder(
+                listenable: controller,
+                builder: (context, _) =>
+                    _LevelMeter(level: controller.micLevel),
+              ),
+            ),
+            const SizedBox(height: 6),
             _ProgressBar(controller: controller),
           ],
         ),
@@ -1154,11 +1163,10 @@ class _ProgressBar extends StatelessWidget {
   }
 }
 
-/// 工具栏圆钮：52px 半透明小白圈（磨砂玻璃感，和面板一个路子，不是实心白圈）。
-/// 填充是半透明白渐变（上约 72%、下约 52%，比面板的 50% 白略实一点才分得清）
-/// ＋12 模糊的磨砂底，顶部亮、底部暗是内高光；1px 淡黑描边＋柔和投影勾出圈边；
-/// 里面是 26px 深色细线条图标；描述字 11px 深色在圆圈下面。
-/// 录制钮用红色版（red: true）：红色描边圆环＋同样的半透明底，圈内图标也用红色；
+/// 工具栏圆钮：52px 浅灰半透明圆圈（磨砂玻璃感，和面板一个路子，不是实心圈）。
+/// 填充是浅灰 30% 透明度（#D3D3D3 alpha 0.30）＋12 模糊的磨砂底；
+/// 1px 淡黑描边＋柔和投影勾出圈边；里面是 26px 纯黑细线条图标；描述字 11px 纯黑在圆圈下面。
+/// 录制钮用红色版（red: true）：红色描边圆环＋淡淡的红色底（danger alpha 0.12），圈内图标也用红色；
 /// 不能用实心红底，否则红色图标糊在红底上看不见。
 class _CircleButton extends StatelessWidget {
   final Widget icon;
@@ -1191,16 +1199,12 @@ class _CircleButton extends StatelessWidget {
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
           child: Container(
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               shape: BoxShape.circle,
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Color(0xB8FFFFFF), // 白 72%：顶部内高光
-                  Color(0x85FFFFFF), // 白 52%：底部，和面板持平
-                ],
-              ),
+              // 浅灰 30% 透明度；红色版用淡淡的红色底（danger alpha 0.12）。
+              color: red
+                  ? AppColors.danger.withValues(alpha: 0.12)
+                  : const Color(0x4DD3D3D3),
             ),
             child: Center(child: icon),
           ),
@@ -1210,7 +1214,7 @@ class _CircleButton extends StatelessWidget {
   }
 }
 
-/// 暂停 glyph：两根深色细竖条（细线条风格；实心的 Icons.pause 在圈里太沉）。
+/// 暂停 glyph：两根纯黑细竖条（细线条风格；实心的 Icons.pause 在圈里太沉）。
 class _PauseGlyph extends StatelessWidget {
   const _PauseGlyph();
 
@@ -1223,7 +1227,7 @@ class _PauseGlyph extends StatelessWidget {
           width: 4,
           height: 18,
           decoration: BoxDecoration(
-            color: const Color(0xFF1C1C1E),
+            color: Colors.black,
             borderRadius: BorderRadius.circular(2),
           ),
         ),
@@ -1232,7 +1236,7 @@ class _PauseGlyph extends StatelessWidget {
           width: 4,
           height: 18,
           decoration: BoxDecoration(
-            color: const Color(0xFF1C1C1E),
+            color: Colors.black,
             borderRadius: BorderRadius.circular(2),
           ),
         ),
@@ -1241,7 +1245,7 @@ class _PauseGlyph extends StatelessWidget {
   }
 }
 
-/// 继续 glyph：深色细线三角描边（细线条风格；实心的 Icons.play_arrow 在圈里太沉）。
+/// 继续 glyph：纯黑细线三角描边（细线条风格；实心的 Icons.play_arrow 在圈里太沉）。
 class _PlayGlyph extends StatelessWidget {
   const _PlayGlyph();
 
@@ -1260,7 +1264,7 @@ class _TriangleOutlinePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = const Color(0xFF1C1C1E)
+      ..color = Colors.black
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2
       ..strokeJoin = StrokeJoin.round;
@@ -1323,7 +1327,7 @@ class _ToolbarRow extends StatelessWidget {
                 label: AppStrings.text(lang, 'retake'),
                 icon: const Icon(
                   Icons.refresh,
-                  color: Color(0xFF1C1C1E),
+                  color: Colors.black,
                   size: 26,
                 ),
                 onTap: onRetake,
@@ -1367,7 +1371,7 @@ class _ToolbarRow extends StatelessWidget {
                 isAudio
                     ? Icons.videocam_outlined
                     : Icons.mic_none_outlined,
-                color: const Color(0xFF1C1C1E),
+                color: Colors.black,
                 size: 26,
               ),
               onTap: onSwitchMode,
@@ -1379,7 +1383,7 @@ class _ToolbarRow extends StatelessWidget {
   }
 }
 
-/// 工具栏小钮：26px 深色细线条图标套在 52px 半透明小白圈里，下面一行 11px 深色描述字。
+/// 工具栏小钮：26px 纯黑细线条图标套在 52px 浅灰半透明圆圈里，下面一行 11px 纯黑描述字。
 class _ToolbarIconButton extends StatelessWidget {
   final String label;
   final Widget icon;
@@ -1407,7 +1411,7 @@ class _ToolbarIconButton extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                color: Color(0xCC1C1C1E),
+                color: Colors.black,
                 fontSize: 11,
               ),
             ),
@@ -1449,7 +1453,7 @@ class _RecordButton extends StatelessWidget {
             ? AppStrings.text(lang, 'starting')
             : formatRecordElapsed(elapsed);
     final labelColor = !active
-        ? const Color(0xCC1C1C1E)
+        ? AppColors.danger
         : paused
             ? const Color(0xFFD97706)
             : AppColors.danger;
