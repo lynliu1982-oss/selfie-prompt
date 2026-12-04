@@ -1,0 +1,107 @@
+name: Sign Alert Me with WeatherKit
+on:
+  push:
+    branches: [codex/alert-me-release]
+    paths: ['alert-me-release/input/47262591874-weather-encrypted/**']
+permissions:
+  contents: read
+  statuses: write
+jobs:
+  sign:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - name: Report signing started
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=pending -f context=alert-me/weather-signing -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null
+      - uses: actions/checkout@v4
+      - name: Reuse verified distribution identity and App Store profile
+        env:
+          CERT_P12: ${{ secrets.ADHOC_CERT_P12 }}
+          CERT_PASSWORD: ${{ secrets.ADHOC_CERT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$RUNNER_TEMP/alert-me"
+          mkdir -p "$work"
+          trap 'rm -rf "$work"' EXIT
+          printf '%s' "$CERT_P12" | base64 -D > "$work/cert.p12"
+          kc="$work/sign.keychain-db"
+          pw="$(openssl rand -hex 24)"
+          security create-keychain -p "$pw" "$kc"
+          security unlock-keychain -p "$pw" "$kc"
+          security import "$work/cert.p12" -k "$kc" -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$pw" "$kc"
+          security list-keychains -d user -s "$kc"
+          base64 -D -i alert-me-release/input/prior.ipa.b64 -o "$work/prior.ipa"
+          ditto -x -k "$work/prior.ipa" "$work"
+          app="$work/Payload/App.app"
+          [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist") == com.lennywang1331.elertme ]]
+          codesign --verify --deep --strict "$app"
+          codesign -d --entitlements :- "$app" > "$work/entitlements.plist"
+          profile=alert-me-release/input/47262591874-weather-encrypted/Weather.mobileprovision
+          security cms -D -i "$profile" > "$work/profile.plist"
+          /usr/libexec/PlistBuddy -c 'Add :com.apple.developer.weatherkit bool true' "$work/entitlements.plist"
+          identity=$(security find-identity -v -p codesigning "$kc" | awk '/Apple Distribution|iPhone Distribution/{print $2; exit}')
+          [[ -n "$identity" ]]
+          python3 - "$work/profile.plist" "$identity" <<'PY'
+          import hashlib, plistlib, sys, datetime
+          p=plistlib.load(open(sys.argv[1],'rb'))
+          assert p['Entitlements']['application-identifier'].endswith('.com.lennywang1331.elertme')
+          assert p['ExpirationDate'] > datetime.datetime.utcnow()
+          assert p['Entitlements']['com.apple.developer.weatherkit'] is True
+          assert not p.get('ProvisionedDevices') and not p.get('ProvisionsAllDevices')
+          assert any(hashlib.sha1(c).hexdigest().upper()==sys.argv[2].upper() for c in p['DeveloperCertificates'])
+          PY
+          mkdir "$work/compiled"
+          cat alert-me-release/input/47262591874-weather-encrypted/part-* > "$work/compiled.cms"
+          openssl pkcs12 -in "$work/cert.p12" -passin env:CERT_PASSWORD -nocerts -nodes -out "$work/decrypt.key"
+          openssl pkcs12 -in "$work/cert.p12" -passin env:CERT_PASSWORD -clcerts -nokeys | openssl x509 -out "$work/decrypt.pem"
+          openssl cms -decrypt -binary -inform DER -in "$work/compiled.cms" -recip "$work/decrypt.pem" -inkey "$work/decrypt.key" -out "$work/compiled.zip"
+          [[ $(shasum -a 256 "$work/compiled.zip" | cut -d ' ' -f 1) == 5b21ffd4bac0d1dce351276aaca32aa1983a09349a380bf92b28b4e45c5dedd0 ]]
+          rm -f "$work/decrypt.key"
+          ditto -x -k "$work/compiled.zip" "$work/compiled"
+          target="$work/compiled/App.app"
+          [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$target/Info.plist") == com.lennywang1331.elertme ]]
+          [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$target/Info.plist") == 47262591874 ]]
+          grep -Fq 'function englishSchedule' "$target/public/index.html"
+          grep -Fq 'NO_WRITABLE_CALENDAR' "$target/public/index.html"
+          grep -Fq 'data-theme-option="wheat"' "$target/public/index.html"
+          [[ -s "$target/Assets.car" && -s "$target/AppIcon60x60@2x.png" ]]
+          grep -Fq 'speech.start({ locale })' "$target/public/index.html"
+          grep -Fq 'id="weather-permission"' "$target/public/index.html"
+          grep -Fq 'object-fit:contain; transform:translateX(-50%)' "$target/public/onboarding.html"
+          test -s "$target/public/paywall.html"
+          test "$(wc -c < "$target/public/onboarding.html")" -gt 4000000
+          cp "$profile" "$target/embedded.mobileprovision"
+          rm -rf "$work/Payload/App.app"
+          mv "$target" "$work/Payload/App.app"
+          for framework in "$app"/Frameworks/*.framework; do
+            codesign --force --sign "$identity" --keychain "$kc" "$framework"
+          done
+          [[ -f "$app/public/index.html" ]]
+          /usr/libexec/PlistBuddy -c "Set CFBundleVersion $GITHUB_RUN_ID" "$app/Info.plist"
+          [[ $(/usr/libexec/PlistBuddy -c 'Print AlterMeDisplayVersion' "$app/Info.plist") == v20261204-1154 ]]
+          codesign --force --sign "$identity" --keychain "$kc" --entitlements "$work/entitlements.plist" "$app"
+          codesign --verify --deep --strict "$app"
+          codesign -d --entitlements :- "$app" > "$work/signed-entitlements.plist"
+          [[ $(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.weatherkit' "$work/signed-entitlements.plist") == true ]]
+          (cd "$work" && ditto -c -k --keepParent Payload AlertMe.ipa)
+          "$(brew --prefix openssl@3)/bin/openssl" cms -encrypt -binary -aes256 -in "$work/AlertMe.ipa" -outform DER -out "$RUNNER_TEMP/AlertMe-signed.cms" alert-me-release/input/47262591874-weather-encrypted/receive.pem
+      - uses: actions/upload-artifact@v4
+        with:
+          name: alert-me-signed-encrypted
+          path: ${{ runner.temp }}/AlertMe-signed.cms
+          if-no-files-found: error
+          retention-days: 1
+      - name: Report review build signing
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ job.status }}
+        run: |
+          state=failure
+          if [[ "$RESULT" == success ]]; then state=success; fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state="$state" -f context=alert-me/weather-signing -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null
