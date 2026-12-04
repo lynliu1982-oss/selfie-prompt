@@ -1221,12 +1221,13 @@ class _CircleButton extends StatelessWidget {
       height: 52,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        border: Border.all(
-          color: red
-              ? AppColors.danger
-              : Colors.black.withValues(alpha: 0.10),
-          width: red ? 1.5 : 1,
-        ),
+        // 普通钮不要描边；只有录制钮保留 1.5px 红描边圆环。
+        border: red
+            ? Border.all(
+                color: AppColors.danger,
+                width: 1.5,
+              )
+            : null,
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.22),
