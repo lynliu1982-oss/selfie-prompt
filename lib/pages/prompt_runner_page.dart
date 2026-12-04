@@ -1012,7 +1012,57 @@ class _LightGlass extends StatelessWidget {
   }
 }
 
-/// 深色磨砂玻璃容器：深灰半透明底 + 模糊 + 细浅边 + 轻阴影。
+/// 方向光照边线：右上（315°）与左下（135°）两处白色最亮，其余位置渐隐到透明，
+/// 像光打在边上的感觉。SweepGradient 从 3 点钟方向顺时针扫，
+/// stops 0.375 = 135°（左下）、0.875 = 315°（右上）；首尾都是透明，首尾相接不断。
+/// radius 为空画圆环，否则画圆角矩形边线。
+class _LightEdgePainter extends CustomPainter {
+  final double strokeWidth;
+  final BorderRadius? radius;
+
+  const _LightEdgePainter({required this.strokeWidth, this.radius});
+
+  static const _lightGradient = SweepGradient(
+    colors: [
+      Color.fromRGBO(255, 255, 255, 0),
+      Color.fromRGBO(255, 255, 255, 0.35),
+      Color.fromRGBO(255, 255, 255, 1),
+      Color.fromRGBO(255, 255, 255, 0.35),
+      Color.fromRGBO(255, 255, 255, 0),
+      Color.fromRGBO(255, 255, 255, 0.35),
+      Color.fromRGBO(255, 255, 255, 1),
+      Color.fromRGBO(255, 255, 255, 0),
+    ],
+    stops: [0.0, 0.2, 0.375, 0.55, 0.7, 0.8, 0.875, 1.0],
+  );
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..shader = _lightGradient.createShader(rect);
+    if (radius == null) {
+      canvas.drawCircle(
+        rect.center,
+        (size.shortestSide - strokeWidth) / 2,
+        paint,
+      );
+    } else {
+      canvas.drawRRect(
+        radius!.toRRect(rect.deflate(strokeWidth / 2)),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _LightEdgePainter oldDelegate) =>
+      strokeWidth != oldDelegate.strokeWidth || radius != oldDelegate.radius;
+}
+
+/// 深色磨砂玻璃容器：深灰半透明底 + 模糊 + 方向光照细边 + 轻阴影。
 /// 只给底部控制面板用（照参考图抄的深色横条样式）；齿轮、设置药丸、
 /// 语言列表、回退按钮仍用浅色 _LightGlass，不动。
 class _DarkGlass extends StatelessWidget {
@@ -1041,15 +1091,19 @@ class _DarkGlass extends StatelessWidget {
         borderRadius: borderRadius,
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
-          child: Container(
-            decoration: BoxDecoration(
-              color: const Color(0xFF2C2C2E).withValues(alpha: 0.55),
-              borderRadius: borderRadius,
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.25),
-              ),
+          child: CustomPaint(
+            // 方向光照细边：右上、左下亮，其余渐隐；画在填充上面、圆角裁切内侧。
+            foregroundPainter: _LightEdgePainter(
+              strokeWidth: 1,
+              radius: borderRadius.resolve(TextDirection.ltr),
             ),
-            child: child,
+            child: Container(
+              decoration: BoxDecoration(
+                color: const Color(0xFF2C2C2E).withValues(alpha: 0.55),
+                borderRadius: borderRadius,
+              ),
+              child: child,
+            ),
           ),
         ),
       ),
@@ -1257,7 +1311,7 @@ class _ProgressBar extends StatelessWidget {
   }
 }
 
-/// 工具栏圆钮：52px 深色半透明圆圈 + 细浅色圈边，照参考图抄。
+/// 工具栏圆钮：52px 深色半透明圆圈 + 方向光照圈边（右上、左下亮，其余渐隐），照参考图抄。
 /// 填充是深灰半透明（白 12% 盖在磨砂上，比面板略亮一档）+ 12 模糊；
 /// 圈边是 1px 白 45%；里面是 26px 白色细线条图标；描述字 11px 白色在圆圈下面。
 /// 录制钮不用这个（它是 52px 白圈套红圈的同心圆，见 _RecordButton）。
@@ -1268,34 +1322,33 @@ class _CircleButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 52,
-      height: 52,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        // 细浅色圈边：面板里的圆钮都要，像参考图那样。
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.45),
-          width: 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.22),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: ClipOval(
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-          child: Container(
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              // 深色半透明填充：白 12% 透出底下的磨砂面板。
-              color: Colors.white.withValues(alpha: 0.12),
+    // 方向光照圈边：右上、左下亮，其余渐隐；画在填充上面。
+    return CustomPaint(
+      foregroundPainter: const _LightEdgePainter(strokeWidth: 1),
+      child: Container(
+        width: 52,
+        height: 52,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.22),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
             ),
-            child: Center(child: icon),
+          ],
+        ),
+        child: ClipOval(
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+            child: Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                // 深色半透明填充：白 12% 透出底下的磨砂面板。
+                color: Colors.white.withValues(alpha: 0.12),
+              ),
+              child: Center(child: icon),
+            ),
           ),
         ),
       ),
@@ -1370,7 +1423,7 @@ class _TriangleOutlinePainter extends CustomPainter {
 }
 
 /// 底部工具栏四个钮：重来 / 暂停 / 录制 / 切模式（视频与纯音频页共用）。
-/// 每个钮是 26px 白色细线条图标套在 52px 深色半透明圆圈里（细浅色圈边），
+/// 每个钮是 26px 白色细线条图标套在 52px 深色半透明圆圈里（方向光照圈边），
 /// 下面一行 11px 白色描述字；录制钮例外：和两边一样大的 52px 白圈套红圈同心圆，
 /// 里面不放图标，下面是白色描述字。面板是深色磨砂（半透明深灰＋模糊），照参考图抄。
 /// 重来与暂停之间留 20 间距、不挨着；左右两侧等宽，保证录制钮视觉正中；
@@ -1472,7 +1525,7 @@ class _ToolbarRow extends StatelessWidget {
   }
 }
 
-/// 工具栏小钮：26px 纯白细线条图标套在 52px 深色半透明圆圈里（细浅色圈边），
+/// 工具栏小钮：26px 纯白细线条图标套在 52px 深色半透明圆圈里（方向光照圈边），
 /// 下面一行 11px 纯白描述字。
 class _ToolbarIconButton extends StatelessWidget {
   final String label;
@@ -1512,8 +1565,9 @@ class _ToolbarIconButton extends StatelessWidget {
   }
 }
 
-/// 工具栏录制钮：和两边一样大的 52px 同心圆——外圈约 2px 白描边圆环，
-/// 内圈红色实心圆（AppColors.danger），两圈同心、中间留一圈间隙透出面板底；
+/// 工具栏录制钮：和两边一样大的 52px 同心圆——外圈约 2px 方向光照圆环
+/// （右上、左下亮，其余渐隐），内圈红色实心圆（AppColors.danger），
+/// 两圈同心、中间留一圈间隙透出面板底；
 /// 没录时里面不放图标，下面是白色描述字“录像”/“录音”；
 /// 录制中红圆中央变白色方块（停止指示），下面显示计时（白色）；暂停时计时仍为白色；
 /// 启动中显示白色方块 +「启动中」。
@@ -1550,44 +1604,45 @@ class _RecordButton extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 52,
-              height: 52,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                // 外圈约 2px 白描边圆环；圆心内 38px 红色实心圆同心，
-                // 红圆与白环之间留约 5px 间隙透出深色面板底。
-                border: Border.all(color: Colors.white, width: 2),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.25),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              // 内圈红色实心圆；没录时圆里空着；
-              // 录制中 / 启动中红圆中央画白色方块（停止指示）。
-              child: Center(
-                child: Container(
-                  width: 38,
-                  height: 38,
-                  decoration: const BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: AppColors.danger,
-                  ),
-                  child: active
-                      ? Center(
-                          child: Container(
-                            width: 18,
-                            height: 18,
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(3),
+            // 方向光照外圈：右上、左下亮，其余渐隐；画在填充上面。
+            CustomPaint(
+              foregroundPainter: const _LightEdgePainter(strokeWidth: 2),
+              child: Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.25),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                // 内圈红色实心圆（38px，与白环之间留约 5px 间隙透出深色面板底）；
+                // 没录时圆里空着；录制中 / 启动中红圆中央画白色方块（停止指示）。
+                child: Center(
+                  child: Container(
+                    width: 38,
+                    height: 38,
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: AppColors.danger,
+                    ),
+                    child: active
+                        ? Center(
+                            child: Container(
+                              width: 18,
+                              height: 18,
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(3),
+                              ),
                             ),
-                          ),
-                        )
-                      : null,
+                          )
+                        : null,
+                  ),
                 ),
               ),
             ),
