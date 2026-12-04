@@ -1260,7 +1260,7 @@ class _ProgressBar extends StatelessWidget {
 /// 工具栏圆钮：52px 深色半透明圆圈 + 细浅色圈边，照参考图抄。
 /// 填充是深灰半透明（白 12% 盖在磨砂上，比面板略亮一档）+ 12 模糊；
 /// 圈边是 1px 白 45%；里面是 26px 白色细线条图标；描述字 11px 白色在圆圈下面。
-/// 录制钮不用这个（它是大一圈的纯红实心圆，见 _RecordButton）。
+/// 录制钮不用这个（它是 52px 白圈套红圈的同心圆，见 _RecordButton）。
 class _CircleButton extends StatelessWidget {
   final Widget icon;
 
@@ -1371,7 +1371,7 @@ class _TriangleOutlinePainter extends CustomPainter {
 
 /// 底部工具栏四个钮：重来 / 暂停 / 录制 / 切模式（视频与纯音频页共用）。
 /// 每个钮是 26px 白色细线条图标套在 52px 深色半透明圆圈里（细浅色圈边），
-/// 下面一行 11px 白色描述字；录制钮例外：比两边大一圈的 64px 纯红实心圆，
+/// 下面一行 11px 白色描述字；录制钮例外：和两边一样大的 52px 白圈套红圈同心圆，
 /// 里面不放图标，下面是白色描述字。面板是深色磨砂（半透明深灰＋模糊），照参考图抄。
 /// 重来与暂停之间留 20 间距、不挨着；左右两侧等宽，保证录制钮视觉正中；
 /// 暂停只在录制中出现（平时占位不移位）。
@@ -1512,9 +1512,10 @@ class _ToolbarIconButton extends StatelessWidget {
   }
 }
 
-/// 工具栏录制钮：比两边大一圈的 64px 纯红实心圆（AppColors.danger），无圈边，
-/// 照参考图抄；没录时里面不放图标，下面是白色描述字“录像”/“录音”；
-/// 录制中圆里变白色方块（停止指示），下面显示计时（白色）；暂停时计时仍为白色；
+/// 工具栏录制钮：和两边一样大的 52px 同心圆——外圈约 2px 白描边圆环，
+/// 内圈红色实心圆（AppColors.danger），两圈同心、中间留一圈间隙透出面板底；
+/// 没录时里面不放图标，下面是白色描述字“录像”/“录音”；
+/// 录制中红圆中央变白色方块（停止指示），下面显示计时（白色）；暂停时计时仍为白色；
 /// 启动中显示白色方块 +「启动中」。
 class _RecordButton extends StatelessWidget {
   final String lang;
@@ -1545,17 +1546,18 @@ class _RecordButton extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: SizedBox(
-        width: 64,
+        width: 52,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 64,
-              height: 64,
+              width: 52,
+              height: 52,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                // 纯红实心圆，不透明、无圈边；柔和投影勾出圈边。
-                color: AppColors.danger,
+                // 外圈约 2px 白描边圆环；圆心内 38px 红色实心圆同心，
+                // 红圆与白环之间留约 5px 间隙透出深色面板底。
+                border: Border.all(color: Colors.white, width: 2),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.25),
@@ -1564,19 +1566,30 @@ class _RecordButton extends StatelessWidget {
                   ),
                 ],
               ),
-              // 没录时圆里空着；录制中 / 启动中圆中央画白色方块（停止指示）。
-              child: active
-                  ? Center(
-                      child: Container(
-                        width: 18,
-                        height: 18,
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(3),
-                        ),
-                      ),
-                    )
-                  : null,
+              // 内圈红色实心圆；没录时圆里空着；
+              // 录制中 / 启动中红圆中央画白色方块（停止指示）。
+              child: Center(
+                child: Container(
+                  width: 38,
+                  height: 38,
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: AppColors.danger,
+                  ),
+                  child: active
+                      ? Center(
+                          child: Container(
+                            width: 18,
+                            height: 18,
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(3),
+                            ),
+                          ),
+                        )
+                      : null,
+                ),
+              ),
             ),
             const SizedBox(height: 5),
             Text(
