@@ -1012,9 +1012,14 @@ class _LightGlass extends StatelessWidget {
   }
 }
 
-/// 方向光照边线：右上（315°）与左下（135°）两处白色最亮，其余位置渐隐到透明，
-/// 像光打在边上的感觉。SweepGradient 从 3 点钟方向顺时针扫，
-/// stops 0.375 = 135°（左下）、0.875 = 315°（右上）；首尾都是透明，首尾相接不断。
+/// 方向光照边线：右上与左下两处白色最亮，其余位置渐隐到透明，
+/// 像光打在边上的感觉。
+/// 圆环用 SweepGradient：从 3 点钟方向顺时针扫，stops 0.375 = 135°（左下）、
+/// 0.875 = 315°（右上）；首尾都是透明，首尾相接不断。
+/// 圆角矩形不能用同一个 Sweep：扫掠渐变是按中心角度算的，宽面板上 315°/135°
+/// 方向只打到上下边的中段（离中心半个高度处），亮区落在边中段、右上角反而暗，
+/// 看着像方向反了；所以矩形改用对角线 LinearGradient（左下→右上），
+/// 亮峰正好落在右上、左下两个角上，与宽高比无关，其余两角和中心落在 0.5 处透明。
 /// radius 为空画圆环，否则画圆角矩形边线。
 class _LightEdgePainter extends CustomPainter {
   final double strokeWidth;
@@ -1036,20 +1041,40 @@ class _LightEdgePainter extends CustomPainter {
     stops: [0.0, 0.2, 0.375, 0.55, 0.7, 0.8, 0.875, 1.0],
   );
 
+  // 矩形边线专用：左下（0.0）与右上（1.0）亮峰，其余两角和中心（0.5）透明；
+  // 亮峰到 0.35 的衰减距离与圆环版一致。
+  static const _cornerLightGradient = LinearGradient(
+    begin: Alignment.bottomLeft,
+    end: Alignment.topRight,
+    colors: [
+      Color.fromRGBO(255, 255, 255, 1),
+      Color.fromRGBO(255, 255, 255, 0.35),
+      Color.fromRGBO(255, 255, 255, 0),
+      Color.fromRGBO(255, 255, 255, 0),
+      Color.fromRGBO(255, 255, 255, 0.35),
+      Color.fromRGBO(255, 255, 255, 1),
+    ],
+    stops: [0.0, 0.175, 0.35, 0.65, 0.825, 1.0],
+  );
+
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
-      ..shader = _lightGradient.createShader(rect);
     if (radius == null) {
+      final paint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = strokeWidth
+        ..shader = _lightGradient.createShader(rect);
       canvas.drawCircle(
         rect.center,
         (size.shortestSide - strokeWidth) / 2,
         paint,
       );
     } else {
+      final paint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = strokeWidth
+        ..shader = _cornerLightGradient.createShader(rect);
       canvas.drawRRect(
         radius!.toRRect(rect.deflate(strokeWidth / 2)),
         paint,
