@@ -657,9 +657,10 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                     children: [
                       _LightGlass(
                       borderRadius: BorderRadius.circular(24),
-                      // 录音页控制面板同样改黄色。
+                      // 录音页控制面板同样改黄色，同样降填充、降模糊，照片透出来。
                       fillColor: AppColors.accent,
-                      opacity: 0.55,
+                      opacity: 0.28,
+                      blur: 6,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 14,
@@ -993,6 +994,7 @@ class _LightGlass extends StatelessWidget {
   final double? height;
   final BorderRadiusGeometry borderRadius;
   final double opacity;
+  final double blur;
   final Color fillColor;
   final Widget child;
 
@@ -1001,6 +1003,7 @@ class _LightGlass extends StatelessWidget {
     this.height,
     required this.borderRadius,
     this.opacity = 0.5,
+    this.blur = 26,
     this.fillColor = Colors.white,
     required this.child,
   });
@@ -1023,7 +1026,7 @@ class _LightGlass extends StatelessWidget {
       child: ClipRRect(
         borderRadius: borderRadius,
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
+          filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
           child: Container(
             decoration: BoxDecoration(
               color: fillColor.withValues(alpha: opacity),
@@ -1143,7 +1146,9 @@ class _DarkGlass extends StatelessWidget {
       child: ClipRRect(
         borderRadius: borderRadius,
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
+          // 模糊降到 6：以前 26 把背后照片糊成一片纯色，看着像不透明；
+          // 轻模糊 + 低填充，照片细节才能透出来。
+          filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
           child: CustomPaint(
             // 方向光照细边：右上、左下亮，其余渐隐；画在填充上面、圆角裁切内侧。
             foregroundPainter: _LightEdgePainter(
@@ -1152,9 +1157,9 @@ class _DarkGlass extends StatelessWidget {
             ),
             child: Container(
               decoration: BoxDecoration(
-                // 控制面板改黄色（AppColors.accent #F59E0B），55% 填充，
-                // 镜头画面还能透出来一点。
-                color: AppColors.accent.withValues(alpha: 0.55),
+                // 控制面板改黄色（AppColors.accent #F59E0B），28% 填充，
+                // 照片能清楚透出来。
+                color: AppColors.accent.withValues(alpha: 0.28),
                 borderRadius: borderRadius,
               ),
               child: child,
