@@ -655,34 +655,30 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _LightGlass(
-                      borderRadius: BorderRadius.circular(24),
-                      // 录音页控制面板同样改黄色，同样降填充、降模糊，照片透出来。
-                      fillColor: AppColors.accent,
-                      opacity: 0.28,
-                      blur: 6,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 10,
-                        ),
-                        child: _ToolbarRow(
-                          lang: _lang,
-                          isAudio: true,
-                          active: _controller.isAudioStarting ||
-                              _controller.isAudioRecording,
-                          pauseEnabled: _controller.isAudioRecording,
-                          starting: _controller.isAudioStarting,
-                          paused: _controller.isAudioPaused,
-                          elapsed: _controller.audioRecordElapsed,
-                          onRetake: _restartPrompt,
-                          onPause: _toggleAudioPause,
-                          onRecord: _toggleAudioRecord,
-                          onSelectVideo: _exitAudioMode,
-                          onSelectAudio: () {},
+                      _DarkGlass(
+                        child: Padding(
+                          // 保留旧边框占用的 1 个逻辑像素，按钮坐标与原来一致。
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 15,
+                            vertical: 11,
+                          ),
+                          child: _ToolbarRow(
+                            lang: _lang,
+                            isAudio: true,
+                            active: _controller.isAudioStarting ||
+                                _controller.isAudioRecording,
+                            pauseEnabled: _controller.isAudioRecording,
+                            starting: _controller.isAudioStarting,
+                            paused: _controller.isAudioPaused,
+                            elapsed: _controller.audioRecordElapsed,
+                            onRetake: _restartPrompt,
+                            onPause: _toggleAudioPause,
+                            onRecord: _toggleAudioRecord,
+                            onSelectVideo: _exitAudioMode,
+                            onSelectAudio: () {},
+                          ),
                         ),
                       ),
-                  ),
                       // 收音条：从顶栏移到控制面板下面、水平居中。
                       const SizedBox(height: 6),
                       Center(
@@ -988,7 +984,7 @@ class _PreviewPlaceholder extends StatelessWidget {
 }
 
 /// 浅色磨砂玻璃容器：50% 白底 + 模糊 + 细白边 + 轻阴影。
-/// 底下控制板、齿轮、设置药丸、语言列表、回退按钮共用；绝对不用深色 / 黑色底。
+/// 齿轮、设置药丸、语言列表和回退按钮共用。
 class _LightGlass extends StatelessWidget {
   final double? width;
   final double? height;
@@ -1118,49 +1114,43 @@ class _LightEdgePainter extends CustomPainter {
       strokeWidth != oldDelegate.strokeWidth || radius != oldDelegate.radius;
 }
 
-/// 深色磨砂玻璃容器：深灰半透明底 + 模糊 + 方向光照细边 + 轻阴影。
-/// 只给底部控制面板用（照参考图抄的深色横条样式）；齿轮、设置药丸、
-/// 语言列表、回退按钮仍用浅色 _LightGlass，不动。
+/// 录像和录音控制面板共用的深灰磨砂底板。
 class _DarkGlass extends StatelessWidget {
-  final BorderRadiusGeometry borderRadius;
   final Widget child;
 
-  const _DarkGlass({
-    required this.borderRadius,
-    required this.child,
-  });
+  const _DarkGlass({required this.child});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: borderRadius,
+    const radius = BorderRadius.all(Radius.circular(28));
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        borderRadius: radius,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.25),
+            color: Color(0x29000000),
             blurRadius: 16,
-            offset: const Offset(0, 6),
+            offset: Offset(0, 6),
           ),
         ],
       ),
       child: ClipRRect(
-        borderRadius: borderRadius,
+        borderRadius: radius,
         child: BackdropFilter(
-          // 模糊降到 6：以前 26 把背后照片糊成一片纯色，看着像不透明；
-          // 轻模糊 + 低填充，照片细节才能透出来。
-          filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
           child: CustomPaint(
-            // 方向光照细边：右上、左下亮，其余渐隐；画在填充上面、圆角裁切内侧。
-            foregroundPainter: _LightEdgePainter(
-              strokeWidth: 1,
-              radius: borderRadius.resolve(TextDirection.ltr),
+            foregroundPainter: const _LightEdgePainter(
+              strokeWidth: 0.8,
+              radius: radius,
             ),
-            child: Container(
-              decoration: BoxDecoration(
-                // 控制面板改黄色（AppColors.accent #F59E0B），28% 填充，
-                // 照片能清楚透出来。
-                color: AppColors.accent.withValues(alpha: 0.28),
-                borderRadius: borderRadius,
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                borderRadius: radius,
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0x702E3038), Color(0x88222630)],
+                ),
               ),
               child: child,
             ),
@@ -1314,10 +1304,8 @@ class _PromptSheet extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 16),
-            // 底部操作面板：深色磨砂玻璃（半透明深灰 + 模糊，圆角横条），照参考图抄；
-            // 降级 / 完成模式的小胶囊放面板内、操作行上方。
+            // 降级 / 完成模式的小胶囊放在面板内的操作行上方。
             _DarkGlass(
-              borderRadius: BorderRadius.circular(24),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
