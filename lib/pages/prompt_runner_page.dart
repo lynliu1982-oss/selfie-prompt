@@ -990,8 +990,6 @@ class _LightGlass extends StatelessWidget {
   final double? height;
   final BorderRadiusGeometry borderRadius;
   final double opacity;
-  final double blur;
-  final Color fillColor;
   final Widget child;
 
   const _LightGlass({
@@ -999,8 +997,6 @@ class _LightGlass extends StatelessWidget {
     this.height,
     required this.borderRadius,
     this.opacity = 0.5,
-    this.blur = 26,
-    this.fillColor = Colors.white,
     required this.child,
   });
 
@@ -1022,10 +1018,10 @@ class _LightGlass extends StatelessWidget {
       child: ClipRRect(
         borderRadius: borderRadius,
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+          filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
           child: Container(
             decoration: BoxDecoration(
-              color: fillColor.withValues(alpha: opacity),
+              color: Colors.white.withValues(alpha: opacity),
               borderRadius: borderRadius,
               border: Border.all(
                 color: Colors.white.withValues(alpha: 0.55),
