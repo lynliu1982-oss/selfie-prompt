@@ -1492,12 +1492,7 @@ class _TriangleOutlinePainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-/// 底部工具栏四个钮：重来 / 暂停 / 录制 / 切模式（视频与纯音频页共用）。
-/// 每个钮是 26px 白色细线条图标套在 52px 深色半透明圆圈里（方向光照圈边），
-/// 下面一行 11px 白色描述字；录制钮例外：和两边一样大的 52px 白圈套红圈同心圆，
-/// 里面不放图标，下面是白色描述字。面板是深色磨砂（半透明深灰＋模糊），照参考图抄。
-/// 重来与暂停之间留 20 间距、不挨着；左右两侧等宽，保证录制钮视觉正中；
-/// 暂停只在录制中出现（平时占位不移位）。
+/// 录像和录音共用的底部工具栏。暂停钮始终占位，录制时可用。
 class _ToolbarRow extends StatelessWidget {
   final String lang;
   final bool isAudio;
@@ -1532,10 +1527,12 @@ class _ToolbarRow extends StatelessWidget {
     // 左侧放重来 + 暂停（52 + 20 + 52 = 124）；右侧等宽，只放切模式钮（靠右）。
     const sideWidth = 124.0;
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(
           width: sideWidth,
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _ToolbarIconButton(
                 label: AppStrings.text(lang, 'retake'),
@@ -1547,19 +1544,10 @@ class _ToolbarRow extends StatelessWidget {
                 onTap: onRetake,
               ),
               const SizedBox(width: 20),
-              // 暂停钮常驻占位：未在录时置灰（35% 不透明度）且不可点，
-              // 在录时正常可点，点一下暂停、再点继续（图标在暂停/继续之间换）；
-              // 不再出现/消失，不挤动其它按钮。
-              Opacity(
-                opacity: pauseEnabled ? 1.0 : 0.35,
-                child: IgnorePointer(
-                  ignoring: !pauseEnabled,
-                  child: _ToolbarIconButton(
-                    label: AppStrings.text(lang, paused ? 'resume' : 'pause'),
-                    icon: paused ? const _PlayGlyph() : const _PauseGlyph(),
-                    onTap: onPause,
-                  ),
-                ),
+              _ToolbarIconButton(
+                label: AppStrings.text(lang, paused ? 'resume' : 'pause'),
+                icon: paused ? const _PlayGlyph() : const _PauseGlyph(),
+                onTap: pauseEnabled ? onPause : null,
               ),
             ],
           ),
@@ -1567,7 +1555,8 @@ class _ToolbarRow extends StatelessWidget {
         // 中间：录像钮。录像模式时是红圈，点它录制 / 停止；
         // 录音模式时是正常颜色，点它切回录像。
         Expanded(
-          child: Center(
+          child: Align(
+            alignment: Alignment.topCenter,
             child: _RecordButton(
               lang: lang,
               modeIcon: Icons.videocam,
@@ -1585,7 +1574,7 @@ class _ToolbarRow extends StatelessWidget {
         SizedBox(
           width: sideWidth,
           child: Align(
-            alignment: Alignment.centerRight,
+            alignment: Alignment.topRight,
             child: _RecordButton(
               lang: lang,
               modeIcon: Icons.mic,
@@ -1604,11 +1593,11 @@ class _ToolbarRow extends StatelessWidget {
 }
 
 /// 工具栏小钮：26px 图标套在 52px 圆圈里（方向光照圈边），
-/// 下面一行 11px 黑色描述字（面板已改黄色，白字看不清）。
+/// 下方使用 11px 白色说明文字。
 class _ToolbarIconButton extends StatelessWidget {
   final String label;
   final Widget icon;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   const _ToolbarIconButton({
     required this.label,
@@ -1625,14 +1614,17 @@ class _ToolbarIconButton extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _CircleButton(icon: icon),
+            Opacity(
+              opacity: onTap == null ? 0.35 : 1.0,
+              child: _CircleButton(icon: icon),
+            ),
             const SizedBox(height: 5),
             Text(
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                color: Color(0xFF1C1C1E),
+                color: Colors.white,
                 fontSize: 11,
               ),
             ),
@@ -1646,7 +1638,7 @@ class _ToolbarIconButton extends StatelessWidget {
 /// 模式录制钮：录像 / 录音各一个，各待原位、永不换位。
 /// 当前模式的钮是红圈（38px 红实心圆 + 白图标，没录时白图标、在录/启动中白方块），
 /// 点它就是录制 / 停止；另一个模式的钮是正常颜色（暗底圆 + 白图标），
-/// 点它就切过去、它变红圈。下面一行黑色描述字：在录显示计时，启动中显示“启动中”，
+/// 下方白字在录制时显示计时，启动时显示启动状态，
 /// 平时显示模式名（录像 / 录音）。
 class _RecordButton extends StatelessWidget {
   final String lang;
@@ -1742,9 +1734,8 @@ class _RecordButton extends StatelessWidget {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              // 面板已改黄色，描述字改黑色才看得清。
               style: const TextStyle(
-                color: Color(0xFF1C1C1E),
+                color: Colors.white,
                 fontSize: 11,
               ),
             ),
