@@ -1,4 +1,4 @@
-name: Sign Alert Me Reminder Editor Fix
+name: Sign Alert Me Grouped Reminder Controls
 on:
   push:
     branches: [codex/alert-me-location-switch-sign]
@@ -84,12 +84,12 @@ jobs:
           openssl pkcs12 -in "$work/cert.p12" -passin env:CERT_PASSWORD -nocerts -nodes -out "$work/decrypt.key"
           openssl pkcs12 -in "$work/cert.p12" -passin env:CERT_PASSWORD -clcerts -nokeys | openssl x509 -out "$work/decrypt.pem"
           openssl cms -decrypt -binary -inform DER -in "$work/compiled.cms" -recip "$work/decrypt.pem" -inkey "$work/decrypt.key" -out "$work/compiled.zip"
-          [[ $(shasum -a 256 "$work/compiled.zip" | cut -d ' ' -f 1) == a6cdb82c4edf0e51c21346b9ccb9fa6e4814ff94734fd7f222ee3d0fe16321b9 ]]
+          [[ $(shasum -a 256 "$work/compiled.zip" | cut -d ' ' -f 1) == d82fbcf2917ff4bc7a124e8b990d4a8428dff13b94cd3d11b28df5528d7c8bec ]]
           rm -f "$work/decrypt.key"
           ditto -x -k "$work/compiled.zip" "$work/compiled"
           target="$work/compiled/App.app"
           [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$target/Info.plist") == com.lennywang1331.elertme ]]
-          [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$target/Info.plist") == 47356679845 ]]
+          [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$target/Info.plist") == 47588582061 ]]
           grep -Fq 'data-app-language="pt-BR"' "$target/public/index.html"
           grep -Fq 'ellipse 139% 122svh' "$target/public/index.html"
           grep -Fq 'function englishSchedule' "$target/public/index.html"
@@ -99,7 +99,7 @@ jobs:
           grep -Fq 'speech.start({ locale })' "$target/public/index.html"
           grep -Fq 'function draftTimeList(' "$target/public/index.html"
           grep -Fq 'function additionalTimeValues(' "$target/public/index.html"
-          grep -Fq 'id="additional-times"' "$target/public/index.html"
+          grep -Fq 'id="delete-group-dialog"' "$target/public/index.html"
           grep -Fq 'getLocationAuthorization' "$target/public/index.html"
           grep -Fq 'syncCalendar(false, item)' "$target/public/index.html"
           grep -Fq 'id="weather-permission"' "$target/public/index.html"
@@ -113,8 +113,8 @@ jobs:
             codesign --force --sign "$identity" --keychain "$kc" "$framework"
           done
           [[ -f "$app/public/index.html" ]]
-          /usr/libexec/PlistBuddy -c "Set CFBundleVersion 47356679845" "$app/Info.plist"
-          [[ $(/usr/libexec/PlistBuddy -c 'Print AlterMeDisplayVersion' "$app/Info.plist") == v20261204-2247 ]]
+          /usr/libexec/PlistBuddy -c "Set CFBundleVersion 47588582061" "$app/Info.plist"
+          [[ $(/usr/libexec/PlistBuddy -c 'Print AlterMeDisplayVersion' "$app/Info.plist") == v20261206-0835 ]]
           codesign --force --sign "$identity" --keychain "$kc" --entitlements "$work/entitlements.plist" "$app"
           codesign --verify --deep --strict "$app"
           codesign -d --entitlements :- "$app" > "$work/signed-entitlements.plist"
