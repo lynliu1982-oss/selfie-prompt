@@ -107,10 +107,12 @@ class _SentenceRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
+          // 黄标已改成提词板上的固定标尺，不再跟句子走；
+          // 这里留 3px 透明占位，文字横坐标不动。
           Container(
             width: 3,
             height: lineHeight,
-            color: isCurrent ? kAccentYellow : Colors.transparent,
+            color: Colors.transparent,
           ),
           const SizedBox(width: 10),
           Expanded(

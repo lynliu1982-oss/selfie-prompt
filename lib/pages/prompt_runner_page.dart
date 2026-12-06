@@ -625,25 +625,43 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                 Expanded(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: GestureDetector(
-                      onTap: _closeSettings,
-                      onVerticalDragStart: _controller.scroll.handleDragStart,
-                      onVerticalDragEnd: _controller.scroll.handleDragEnd,
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          // 上下各留半个视口高，让第一行和最后一行也能居中。
-                          final centerPadding = constraints.maxHeight / 2;
-                          return SingleChildScrollView(
-                            controller: _controller.scroll.scrollController,
-                            child: PromptSentenceList(
-                              model: _controller.model,
-                              fontSize: fontSize,
-                              currentSentenceKey: _currentSentenceKey,
-                              centerPadding: centerPadding,
+                    child: Stack(
+                      children: [
+                        GestureDetector(
+                          onTap: _closeSettings,
+                          onVerticalDragStart:
+                              _controller.scroll.handleDragStart,
+                          onVerticalDragEnd: _controller.scroll.handleDragEnd,
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              // 上下各留半个视口高，让第一行和最后一行也能居中。
+                              final centerPadding = constraints.maxHeight / 2;
+                              return SingleChildScrollView(
+                                controller:
+                                    _controller.scroll.scrollController,
+                                child: PromptSentenceList(
+                                  model: _controller.model,
+                                  fontSize: fontSize,
+                                  currentSentenceKey: _currentSentenceKey,
+                                  centerPadding: centerPadding,
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                        // 固定黄标：钉在提词板正中间左侧，像一把标尺；
+                        // 文字滚动经过它，黄标本身不动。
+                        IgnorePointer(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Container(
+                              width: 3,
+                              height: fontSize * 1.6,
+                              color: kAccentYellow,
                             ),
-                          );
-                        },
-                      ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -1233,25 +1251,41 @@ class _PromptSheet extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(
-              child: GestureDetector(
-                onTap: onBackgroundTap,
-                onVerticalDragStart: controller.scroll.handleDragStart,
-                onVerticalDragEnd: controller.scroll.handleDragEnd,
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    // 上下各留半个视口高，让第一行和最后一行也能居中。
-                    final centerPadding = constraints.maxHeight / 2;
-                    return SingleChildScrollView(
-                      controller: controller.scroll.scrollController,
-                      child: PromptSentenceList(
-                        model: controller.model,
-                        fontSize: fontSize,
-                        currentSentenceKey: currentSentenceKey,
-                        centerPadding: centerPadding,
+              child: Stack(
+                children: [
+                  GestureDetector(
+                    onTap: onBackgroundTap,
+                    onVerticalDragStart: controller.scroll.handleDragStart,
+                    onVerticalDragEnd: controller.scroll.handleDragEnd,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        // 上下各留半个视口高，让第一行和最后一行也能居中。
+                        final centerPadding = constraints.maxHeight / 2;
+                        return SingleChildScrollView(
+                          controller: controller.scroll.scrollController,
+                          child: PromptSentenceList(
+                            model: controller.model,
+                            fontSize: fontSize,
+                            currentSentenceKey: currentSentenceKey,
+                            centerPadding: centerPadding,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  // 固定黄标：钉在提词板正中间左侧，像一把标尺；
+                  // 文字滚动经过它，黄标本身不动。
+                  IgnorePointer(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Container(
+                        width: 3,
+                        height: fontSize * 1.6,
+                        color: kAccentYellow,
                       ),
-                    );
-                  },
-                ),
+                    ),
+                  ),
+                ],
               ),
             ),
             if (controller.recordedPath != null) ...[

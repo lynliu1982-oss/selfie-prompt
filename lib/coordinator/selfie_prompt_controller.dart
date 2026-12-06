@@ -260,14 +260,23 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
 
   bool _startingSpeech = false;
 
+  /// 听写会话代次：每次新起监听 +1；重来时 +1 作废旧会话。
+  /// 旧会话的识别结果是累计文本，带着重来之前念过的内容，
+  /// 必须丢掉，否则刚清掉的已读进度会被它瞬间刷回来。
+  int _speechGeneration = 0;
+
   Future<void> _startListening() async {
     if (_startingSpeech || speech.isListening) return;
     _startingSpeech = true;
     if (!speech.isListening) model.beginSpeechSession();
     _wantListening = true;
+    // 新会话取新代次；旧会话迟到的识别结果直接丢掉。
+    final generation = ++_speechGeneration;
     try {
       await speech.startListening(
-        onResult: _onPartial,
+        onResult: (words) {
+          if (generation == _speechGeneration) _onPartial(words);
+        },
         onSessionEnd: _onSessionEnd,
       );
       _restartFailures = 0;
@@ -836,6 +845,12 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
   Future<void> reset() async {
     _completed = false;
     lastError = null;
+    // 先停听写、作废旧会话，再清进度：重来只清进度不清听写，
+    // 旧会话的下一条累计结果会带着重来前念过的内容，
+    // 把灰字和旧位置刷回来，提词也就跟不上重念的进度了。
+    _wantListening = false;
+    _speechGeneration++;
+    await speech.stop();
     model.reset();
     scroll.jumpToTop();
     if (recordingActive && !speech.isListening && !isFallback) {
