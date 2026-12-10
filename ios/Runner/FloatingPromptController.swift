@@ -16,7 +16,12 @@ final class FloatingPromptController: NSObject {
     private let textBounds = CGRect(x: 34, y: 44, width: 572, height: 272)
     private var channel: FlutterMethodChannel?
     private var controller: AVPictureInPictureController?
-    private var displayLayer: AVSampleBufferDisplayLayer?
+    private var sourceView: FloatingPromptVideoView?
+    private var displayLayer: AVSampleBufferDisplayLayer? { sourceView?.videoLayer }
+    private var pageBuffer: CVPixelBuffer?
+    private var pageFormat: CMVideoFormatDescription?
+    private var frameTimer: Timer?
+    private var didRequestStart = false
     private var timebase: CMTimebase?
     private var framesetter: CTFramesetter?
     private var pages: [CFRange] = []
@@ -97,9 +102,18 @@ final class FloatingPromptController: NSObject {
             return
         }
 
-        let layer = AVSampleBufferDisplayLayer()
+        let previewSize = CGSize(width: 176, height: 99)
+        let sourceView = FloatingPromptVideoView(frame: CGRect(
+            x: max(16, window.bounds.width - previewSize.width - 72),
+            y: window.safeAreaInsets.top + 12,
+            width: previewSize.width,
+            height: previewSize.height
+        ))
+        sourceView.autoresizingMask = [.flexibleLeftMargin, .flexibleBottomMargin]
+        sourceView.isUserInteractionEnabled = false
+        sourceView.accessibilityElementsHidden = true
+        let layer = sourceView.videoLayer
         layer.videoGravity = .resizeAspect
-        layer.frame = CGRect(x: max(0, window.bounds.width - 36), y: window.safeAreaInsets.top + 32, width: 2, height: 2)
         var newTimebase: CMTimebase?
         guard CMTimebaseCreateWithSourceClock(
             allocator: kCFAllocatorDefault, sourceClock: CMClockGetHostTimeClock(), timebaseOut: &newTimebase
@@ -110,19 +124,13 @@ final class FloatingPromptController: NSObject {
         }
         timebase = newTimebase
         layer.controlTimebase = newTimebase
-        displayLayer = layer
-        window.layer.addSublayer(layer)
+        self.sourceView = sourceView
+        window.addSubview(sourceView)
 
         following = arguments["autoScroll"] as? Bool ?? false
         speechAvailable = arguments["listening"] as? Bool ?? false
         speechOffset = (arguments["offset"] as? NSNumber)?.intValue ?? 0
         pageIndex = page(at: speechOffset)
-        guard renderPage() else {
-            finish()
-            result(FlutterError(code: "pip_render", message: "无法绘制悬浮提词", details: nil))
-            return
-        }
-
         let source = AVPictureInPictureController.ContentSource(
             sampleBufferDisplayLayer: layer, playbackDelegate: self
         )
@@ -130,24 +138,37 @@ final class FloatingPromptController: NSObject {
         controller.delegate = self
         self.controller = controller
         startResult = result
+        guard renderPage() else {
+            finish(error: FlutterError(code: "pip_render", message: "无法绘制悬浮提词", details: nil))
+            return
+        }
+
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+            self?.advancePlayback()
+        }
+        frameTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
         let timeout = DispatchWorkItem { [weak self] in
-            self?.finish(error: FlutterError(code: "pip_unavailable", message: "画中画暂时无法启动，请检查系统画中画设置后重试", details: nil))
+            guard let self else { return }
+            let layerState = self.displayLayer?.status.rawValue ?? -1
+            let audioCategory = AVAudioSession.sharedInstance().category.rawValue
+            NSLog("[FloatingPrompt] startup timeout layer=%ld requested=%d audio=%@",
+                  layerState, self.didRequestStart ? 1 : 0, audioCategory)
+            let message = self.didRequestStart
+                ? "iOS 没有打开悬浮窗，请关闭其他画中画窗口后重试"
+                : "iOS 暂未接受提词画面，请返回拍摄页重试悬浮"
+            self.finish(error: FlutterError(code: "pip_start_timeout", message: message, details: nil))
         }
         startupTimeout = timeout
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: timeout)
-        startWhenReady(controller)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: timeout)
     }
 
-    private func startWhenReady(_ candidate: AVPictureInPictureController) {
-        guard controller === candidate, startResult != nil else { return }
-        if candidate.isPictureInPicturePossible {
-            candidate.startPictureInPicture()
-        } else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self, weak candidate] in
-                guard let candidate else { return }
-                self?.startWhenReady(candidate)
-            }
-        }
+    private func advancePlayback() {
+        guard let controller else { return }
+        enqueueFrame()
+        guard startResult != nil, !didRequestStart, controller.isPictureInPicturePossible else { return }
+        didRequestStart = true
+        controller.startPictureInPicture()
     }
 
     private func finish(error: FlutterError? = nil) {
@@ -157,8 +178,13 @@ final class FloatingPromptController: NSObject {
         startResult = nil
         controller?.delegate = nil
         controller = nil
-        displayLayer?.removeFromSuperlayer()
-        displayLayer = nil
+        frameTimer?.invalidate()
+        frameTimer = nil
+        didRequestStart = false
+        sourceView?.removeFromSuperview()
+        sourceView = nil
+        pageBuffer = nil
+        pageFormat = nil
         timebase = nil
         framesetter = nil
         pages.removeAll()
@@ -210,7 +236,7 @@ final class FloatingPromptController: NSObject {
     }
 
     private func renderPage() -> Bool {
-        guard let displayLayer, let framesetter, let timebase, pages.indices.contains(pageIndex) else {
+        guard let framesetter, let timebase, pages.indices.contains(pageIndex) else {
             return false
         }
         let width = Self.videoWidth
@@ -239,28 +265,56 @@ final class FloatingPromptController: NSObject {
         CVPixelBufferUnlockBaseAddress(pixelBuffer, [])
         guard context != nil else { return false }
 
-        // Each discrete page occupies a seek position in the system playback UI.
-        let position = CMTime(seconds: Double(pageIndex + 1) * 10, preferredTimescale: 600)
-        CMTimebaseSetRate(timebase, rate: 0)
-        CMTimebaseSetTime(timebase, time: position)
         var format: CMVideoFormatDescription?
         guard CMVideoFormatDescriptionCreateForImageBuffer(
             allocator: kCFAllocatorDefault, imageBuffer: pixelBuffer, formatDescriptionOut: &format
         ) == noErr, let format else { return false }
-        var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: position, decodeTimeStamp: .invalid)
+        pageBuffer = pixelBuffer
+        pageFormat = format
+        movePlaybackToPage(timebase)
+        enqueueFrame()
+        return true
+    }
+
+    private var pageTime: Double { Double(pageIndex + 1) * 60 }
+
+    private func movePlaybackToPage(_ timebase: CMTimebase) {
+        CMTimebaseSetTime(timebase, time: CMTime(seconds: pageTime, preferredTimescale: 600))
+        CMTimebaseSetRate(timebase, rate: 1)
+    }
+
+    private func enqueueFrame() {
+        guard let displayLayer, let timebase, let pageBuffer, let pageFormat else { return }
+        if displayLayer.status == .failed { displayLayer.flush() }
+        guard displayLayer.isReadyForMoreMediaData else { return }
+        // Keep a still page playing without automatically advancing it.
+        if CMTimebaseGetTime(timebase).seconds >= pageTime + 45 {
+            movePlaybackToPage(timebase)
+        }
+        var timing = CMSampleTimingInfo(
+            duration: CMTime(value: 1, timescale: 10),
+            presentationTimeStamp: CMTimebaseGetTime(timebase),
+            decodeTimeStamp: .invalid
+        )
         var sample: CMSampleBuffer?
         guard CMSampleBufferCreateReadyWithImageBuffer(
-            allocator: kCFAllocatorDefault, imageBuffer: pixelBuffer, formatDescription: format,
+            allocator: kCFAllocatorDefault, imageBuffer: pageBuffer, formatDescription: pageFormat,
             sampleTiming: &timing, sampleBufferOut: &sample
-        ) == noErr, let sample else { return false }
+        ) == noErr, let sample else { return }
         if let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: true) {
             let entry = unsafeBitCast(CFArrayGetValueAtIndex(attachments, 0), to: CFMutableDictionary.self)
             CFDictionarySetValue(entry, Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(),
                                  Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
         }
-        displayLayer.flush()
         displayLayer.enqueue(sample)
-        return true
+    }
+}
+
+private final class FloatingPromptVideoView: UIView {
+    override class var layerClass: AnyClass { AVSampleBufferDisplayLayer.self }
+
+    var videoLayer: AVSampleBufferDisplayLayer {
+        layer as! AVSampleBufferDisplayLayer
     }
 }
 
@@ -271,6 +325,7 @@ extension FloatingPromptController: AVPictureInPictureControllerDelegate {
         startupTimeout = nil
         startResult?(nil)
         startResult = nil
+        pictureInPictureController.invalidatePlaybackState()
     }
 
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
@@ -299,11 +354,11 @@ extension FloatingPromptController: AVPictureInPictureSampleBufferPlaybackDelega
     }
 
     func pictureInPictureControllerTimeRangeForPlayback(_ pictureInPictureController: AVPictureInPictureController) -> CMTimeRange {
-        CMTimeRange(start: .zero, duration: CMTime(seconds: Double(pages.count + 2) * 10, preferredTimescale: 600))
+        CMTimeRange(start: .zero, duration: CMTime(seconds: Double(pages.count + 2) * 60, preferredTimescale: 600))
     }
 
     func pictureInPictureControllerIsPlaybackPaused(_ pictureInPictureController: AVPictureInPictureController) -> Bool {
-        !following
+        startResult == nil && !following
     }
 
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
