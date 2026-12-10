@@ -1,8 +1,12 @@
 name: iOS build
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ios.yml']
 jobs:
   build:
+    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Upload floating teleprompter build 50 to TestFlight'
     uses: lynliu1982-oss/ios-build-public/.github/workflows/build-ios.yml@main
     with:
       bundle-id: com.lennywang1331.selfieprompt

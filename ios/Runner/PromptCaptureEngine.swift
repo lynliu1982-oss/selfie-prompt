@@ -308,6 +308,12 @@ final class PromptCaptureEngine: NSObject {
     }
 
     /// 启动采集会话（供预览 PlatformView 创建后调用）。
+    func prepareFloatingPromptAudio() throws {
+        try sessionQueue.sync {
+            try activateAudioSession()
+        }
+    }
+
     func startPreview() throws {
         try sessionQueue.sync {
             try configureSession()
@@ -1914,6 +1920,7 @@ final class PromptCaptureBridge: NSObject {
         // 隐式引擎初始化只注册一次，重复调用直接返回，避免通道 / 工厂被二次绑定。
         guard methodChannel == nil else { return }
         let messenger = registrar.messenger()
+        FloatingPromptController.shared.configure(messenger: messenger)
 
         methodChannel = FlutterMethodChannel(name: "selfie_prompt/capture", binaryMessenger: messenger)
         methodChannel?.setMethodCallHandler { [weak self] call, result in
