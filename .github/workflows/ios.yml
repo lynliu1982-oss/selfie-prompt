@@ -7,64 +7,6 @@ permissions:
   actions: write
   contents: read
 jobs:
-#     build:
-#       uses: lynliu1982-oss/ios-build/.github/workflows/build-ios.yml@main
-#       with:
-#         bundle-id: com.example.myapp
-#         team-id: XXXXXXXXXX
-#         provisioning-profile-name: 'My App Distribution'
-#       secrets: inherit
-#
-# Required secrets in the CALLER repo (Settings > Secrets and variables > Actions):
-#   ASC_KEY_ID, ASC_ISSUER_ID, ASC_PRIVATE_KEY (.p8 contents),
-#   SIGNING_CERT_P12 (base64 .p12), SIGNING_CERT_PASSWORD,
-#   PROVISIONING_PROFILE (base64 .mobileprovision)
-
-on:
-  workflow_call:
-    inputs:
-      flutter-version:
-        description: 'Flutter version to build with'
-        required: false
-        type: string
-        default: '3.47.9'
-      working-directory:
-        description: 'Directory of the Flutter project inside the caller repo'
-        required: false
-        type: string
-        default: '.'
-      bundle-id:
-        description: 'App bundle ID, e.g. com.lennywang1331.voicebrain'
-        required: true
-        type: string
-      team-id:
-        description: 'Apple Developer Team ID (10 characters)'
-        required: true
-        type: string
-      provisioning-profile-name:
-        description: 'Name of the App Store distribution provisioning profile'
-        required: true
-        type: string
-      upload-to-testflight:
-        description: 'Upload the IPA to App Store Connect / TestFlight'
-        required: false
-        type: boolean
-        default: true
-    secrets:
-      ASC_KEY_ID:
-        required: true
-      ASC_ISSUER_ID:
-        required: true
-      ASC_PRIVATE_KEY:
-        required: true
-      SIGNING_CERT_P12:
-        required: true
-      SIGNING_CERT_PASSWORD:
-        required: true
-      PROVISIONING_PROFILE:
-        required: true
-
-jobs:
   build-ios:
     if: github.event.head_commit.message == 'Retry build 52 on macOS 15'
     runs-on: macos-15
