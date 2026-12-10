@@ -200,22 +200,27 @@ final class FloatingPromptController: NSObject {
         paragraph.lineSpacing = 8
         let attributed = NSAttributedString(string: text, attributes: [
             .font: UIFont.systemFont(ofSize: CGFloat(min(max(fontSize * 2, 32), 54)), weight: .semibold),
-            .foregroundColor: UIColor.white,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 1, alpha: 1),
             .paragraphStyle: paragraph,
         ])
         let framesetter = CTFramesetterCreateWithAttributedString(attributed as CFAttributedString)
         self.framesetter = framesetter
         let path = CGPath(rect: textBounds, transform: nil)
+        let plainText = text as NSString
         var offset = 0
         while offset < attributed.length {
             let frame = CTFramesetterCreateFrame(framesetter, CFRangeMake(offset, 0), path, nil)
             let visible = CTFrameGetVisibleStringRange(frame)
-            guard visible.length > 0 else {
+            let end = visible.location + visible.length
+            guard visible.location >= 0, visible.length > 0, end > offset, end <= attributed.length else {
                 pages.removeAll()
                 return
             }
-            pages.append(visible)
-            offset = visible.location + visible.length
+            let pageText = plainText.substring(with: NSRange(location: visible.location, length: visible.length))
+            if !pageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                pages.append(visible)
+            }
+            offset = end
         }
     }
 
@@ -241,29 +246,19 @@ final class FloatingPromptController: NSObject {
         }
         let width = Self.videoWidth
         let height = Self.videoHeight
-        let attributes = [
+        // The Picture in Picture video renderer can run outside the app process.
+        let attributes: [String: Any] = [
+            kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any],
             kCVPixelBufferCGImageCompatibilityKey as String: true,
             kCVPixelBufferCGBitmapContextCompatibilityKey as String: true,
-        ] as CFDictionary
+        ]
         var pixelBuffer: CVPixelBuffer?
-        guard CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA, attributes, &pixelBuffer) == kCVReturnSuccess,
+        guard CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA, attributes as CFDictionary, &pixelBuffer) == kCVReturnSuccess,
               let pixelBuffer else { return false }
-        CVPixelBufferLockBaseAddress(pixelBuffer, [])
-        let context = CGContext(
-            data: CVPixelBufferGetBaseAddress(pixelBuffer), width: width, height: height,
-            bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(pixelBuffer),
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
-        )
-        if let context {
-            context.setFillColor(UIColor.black.cgColor)
-            context.fill(CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)))
-            context.textMatrix = .identity
-            let frame = CTFramesetterCreateFrame(framesetter, pages[pageIndex], CGPath(rect: textBounds, transform: nil), nil)
-            CTFrameDraw(frame, context)
+        guard drawPage(pages[pageIndex], framesetter: framesetter, into: pixelBuffer) else {
+            NSLog("[FloatingPrompt] page render produced no visible glyphs")
+            return false
         }
-        CVPixelBufferUnlockBaseAddress(pixelBuffer, [])
-        guard context != nil else { return false }
 
         var format: CMVideoFormatDescription?
         guard CMVideoFormatDescriptionCreateForImageBuffer(
@@ -276,6 +271,42 @@ final class FloatingPromptController: NSObject {
         return true
     }
 
+    private func drawPage(_ page: CFRange, framesetter: CTFramesetter, into pixelBuffer: CVPixelBuffer) -> Bool {
+        guard CVPixelBufferLockBaseAddress(pixelBuffer, []) == kCVReturnSuccess else { return false }
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
+
+        let width = Self.videoWidth
+        let height = Self.videoHeight
+        let stride = CVPixelBufferGetBytesPerRow(pixelBuffer)
+        guard let bytes = CVPixelBufferGetBaseAddress(pixelBuffer),
+              let context = CGContext(
+                data: bytes, width: width, height: height,
+                bitsPerComponent: 8, bytesPerRow: stride,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+              ) else { return false }
+
+        context.setFillColor(CGColor(gray: 0, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)))
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.textMatrix = .identity
+        let frame = CTFramesetterCreateFrame(framesetter, page, CGPath(rect: textBounds, transform: nil), nil)
+        CTFrameDraw(frame, context)
+        context.flush()
+
+        // Verify the rendered pixels once per page, before queuing its video frames.
+        let pixels = bytes.assumingMemoryBound(to: UInt8.self)
+        for row in 0..<height {
+            for column in 0..<width {
+                let index = row * stride + column * 4
+                if pixels[index] > 40 || pixels[index + 1] > 40 || pixels[index + 2] > 40 {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
     private var pageTime: Double { Double(pageIndex + 1) * 60 }
 
     private func movePlaybackToPage(_ timebase: CMTimebase) {
@@ -285,8 +316,14 @@ final class FloatingPromptController: NSObject {
 
     private func enqueueFrame() {
         guard let displayLayer, let timebase, let pageBuffer, let pageFormat else { return }
-        if displayLayer.status == .failed { displayLayer.flush() }
-        guard displayLayer.isReadyForMoreMediaData else { return }
+        if #available(iOS 17.0, *) {
+            let renderer = displayLayer.sampleBufferRenderer
+            if renderer.status == .failed { renderer.flush() }
+            guard renderer.isReadyForMoreMediaData else { return }
+        } else {
+            if displayLayer.status == .failed { displayLayer.flush() }
+            guard displayLayer.isReadyForMoreMediaData else { return }
+        }
         // Keep a still page playing without automatically advancing it.
         if CMTimebaseGetTime(timebase).seconds >= pageTime + 45 {
             movePlaybackToPage(timebase)
@@ -306,7 +343,11 @@ final class FloatingPromptController: NSObject {
             CFDictionarySetValue(entry, Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(),
                                  Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
         }
-        displayLayer.enqueue(sample)
+        if #available(iOS 17.0, *) {
+            displayLayer.sampleBufferRenderer.enqueue(sample)
+        } else {
+            displayLayer.enqueue(sample)
+        }
     }
 }
 
