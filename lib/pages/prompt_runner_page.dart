@@ -1244,8 +1244,8 @@ class _PromptSheet extends StatelessWidget {
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       child: Container(
-        // 浮层底色黑 10%：比原来 25% 更透，镜头画面能透出来。
-        color: Colors.black.withValues(alpha: 0.10),
+        // 浮层底色黑 30%（用户 2026-12-11 在预览滑杆选定）：比原来 10% 更实，提示词更清楚，镜头仍透一半。
+        color: Colors.black.withValues(alpha: 0.30),
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 6),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
