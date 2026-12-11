@@ -17,7 +17,6 @@
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
 		C0A1B2010001000000000001 /* PromptCaptureEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A1B2020001000000000002 /* PromptCaptureEngine.swift */; };
-		A7EDC0F204784BA1B8ECED34 /* FloatingPromptController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7EDC0F204784BA1B8ECED35 /* FloatingPromptController.swift */; };
 		C0A1B2030001000000000003 /* SelftestRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A1B2040001000000000004 /* SelftestRunner.swift */; };
 /* End PBXBuildFile section */
 
@@ -63,7 +62,6 @@
 		97C147001CF9000F007C117D /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		C0A1B2020001000000000002 /* PromptCaptureEngine.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = PromptCaptureEngine.swift; sourceTree = "<group>"; };
-		A7EDC0F204784BA1B8ECED35 /* FloatingPromptController.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = FloatingPromptController.swift; sourceTree = "<group>"; };
 		C0A1B2040001000000000004 /* SelftestRunner.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = SelftestRunner.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -138,7 +136,6 @@
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				C0A1B2020001000000000002 /* PromptCaptureEngine.swift */,
-				A7EDC0F204784BA1B8ECED35 /* FloatingPromptController.swift */,
 				C0A1B2040001000000000004 /* SelftestRunner.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
@@ -310,7 +307,6 @@
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 				C0A1B2010001000000000001 /* PromptCaptureEngine.swift in Sources */,
-				A7EDC0F204784BA1B8ECED34 /* FloatingPromptController.swift in Sources */,
 				C0A1B2030001000000000003 /* SelftestRunner.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
-import '../alignment/text_normalizer.dart';
 import '../app/app_theme.dart';
 import '../capture/native_capture.dart';
 import '../capture/record_format.dart';
@@ -34,14 +33,7 @@ class PromptRunnerPage extends StatefulWidget {
 }
 
 class _PromptRunnerPageState extends State<PromptRunnerPage> {
-  static const _floatingPrompt = MethodChannel('selfie_prompt/floating_prompt');
   late final SelfiePromptController _controller;
-  bool _floatingActive = false;
-  bool _floatingStarting = false;
-  int? _lastFloatingReadPrefix;
-  int _floatingOffset = 0;
-  bool? _lastFloatingListening;
-  bool? _lastFloatingAutoScroll;
   final _currentSentenceKey = GlobalKey();
   // 上次已对齐到的句；-1 表示尚未对齐过，首句加载时也要走一次 alignTo 居中。
   int _lastScrolledSentence = -1;
@@ -162,13 +154,6 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     DiagLog.instance.log('runner_page_open', {'itemId': widget.item.id});
     _controller = SelfiePromptController(promptText: widget.item.text);
     _controller.addListener(_onControllerChanged);
-    if (_supportsFloatingPrompt) {
-      _floatingPrompt.setMethodCallHandler((call) async {
-        if (call.method == 'closed' && mounted) {
-          setState(() => _floatingActive = false);
-        }
-      });
-    }
     try {
       _controller.setup();
       // 界面语言同步给原生识别语种（跟随系统时不覆盖）。
@@ -202,10 +187,6 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   void dispose() {
     _removeSettingsOverlay();
     _uiRefreshTimer?.cancel();
-    if (_supportsFloatingPrompt) {
-      _floatingPrompt.setMethodCallHandler(null);
-      if (_floatingActive || _floatingStarting) unawaited(_stopFloatingPrompt());
-    }
     _controller.removeListener(_onControllerChanged);
     _controller.dispose();
     super.dispose();
@@ -219,7 +200,6 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
       return;
     }
     setState(() {});
-    _syncFloatingPrompt();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _showErrorIfNeeded();
@@ -559,112 +539,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     await widget.library.updateSettings(settings);
     // 语言变化同步给原生识别语种（正在监听时重启识别任务）。
     unawaited(_controller.setRecognitionLanguage(settings.language));
-    if (mounted) {
-      setState(() {});
-      _syncFloatingPrompt();
-    }
-  }
-
-  bool get _supportsFloatingPrompt =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
-
-  int _currentPromptOffset() {
-    final model = _controller.model;
-    final index = model.currentSegmentIndex;
-    if (model.segments.isEmpty) return 0;
-    var offset = 0;
-    for (var i = 0; i < index; i++) {
-      offset += model.segments[i].text.length;
-    }
-    final segment = model.segments[index];
-    final readInSegment = model.readPrefix - segment.normStart;
-    var normalized = 0;
-    for (final rune in segment.text.runes) {
-      final character = String.fromCharCode(rune);
-      normalized += TextNormalizer.normalize(character).length;
-      if (normalized > readInSegment) break;
-      offset += character.length;
-    }
-    return offset;
-  }
-
-  void _syncFloatingPrompt() {
-    if (!_floatingActive) return;
-    final prefix = _controller.model.readPrefix;
-    final listening = _controller.isListening;
-    final autoScroll = _settings.autoScroll;
-    if (prefix == _lastFloatingReadPrefix &&
-        listening == _lastFloatingListening &&
-        autoScroll == _lastFloatingAutoScroll) {
-      return;
-    }
-    if (prefix != _lastFloatingReadPrefix) {
-      _floatingOffset = _currentPromptOffset();
-    }
-    _lastFloatingReadPrefix = prefix;
-    _lastFloatingListening = listening;
-    _lastFloatingAutoScroll = autoScroll;
-    unawaited(_updateFloatingPrompt(_floatingOffset, listening, autoScroll));
-  }
-
-  Future<void> _updateFloatingPrompt(
-    int offset,
-    bool listening,
-    bool autoScroll,
-  ) async {
-    try {
-      await _floatingPrompt.invokeMethod<void>('update', {
-        'offset': offset,
-        'listening': listening,
-        'autoScroll': autoScroll,
-      });
-    } on PlatformException catch (error) {
-      DiagLog.instance.log('floating_prompt_update_failed', {'code': error.code});
-    }
-  }
-
-  Future<void> _toggleFloatingPrompt() async {
-    if (_floatingStarting) return;
-    if (_floatingActive) {
-      await _stopFloatingPrompt();
-      return;
-    }
-    setState(() => _floatingStarting = true);
-    try {
-      await _floatingPrompt.invokeMethod<void>('start', {
-        'text': _controller.model.fullText,
-        'offset': _currentPromptOffset(),
-        'fontSize': _settings.fontSize,
-        'autoScroll': _settings.autoScroll,
-        'listening': _controller.isListening,
-      });
-      if (!mounted) return;
-      _lastFloatingReadPrefix = null;
-      setState(() => _floatingActive = true);
-      _syncFloatingPrompt();
-      unawaited(_controller.ensureListeningForRecording());
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_t('floatingPromptHint'))),
-      );
-    } on PlatformException catch (error) {
-      if (error.code != 'cancelled') {
-        _showError(NativeCaptureException(
-          error.code, error.message ?? '无法开启悬浮提词',
-        ));
-      }
-    } finally {
-      if (mounted) setState(() => _floatingStarting = false);
-    }
-  }
-
-  Future<void> _stopFloatingPrompt() async {
-    try {
-      await _floatingPrompt.invokeMethod<void>('stop');
-    } on PlatformException catch (error) {
-      _showError(NativeCaptureException(
-        error.code, error.message ?? '无法关闭悬浮提词',
-      ));
-    }
+    if (mounted) setState(() {});
   }
 
   Future<void> _toggleMirror() async {
@@ -936,32 +811,11 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
               bottom: false,
               child: Padding(
                 padding: const EdgeInsets.only(top: 12),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _IconCircleButton(
-                      icon: Icons.settings,
-                      yellowBackground: true,
-                      onTap: _toggleSettings,
-                    ),
-                    if (_supportsFloatingPrompt) ...[
-                      const SizedBox(height: 6),
-                      IconButton(
-                        tooltip: _t(_floatingActive
-                            ? 'closeFloatingPrompt'
-                            : 'floatingPrompt'),
-                        isSelected: _floatingActive,
-                        onPressed:
-                            _floatingStarting ? null : _toggleFloatingPrompt,
-                        icon: const Icon(Icons.picture_in_picture_alt_outlined),
-                        selectedIcon: const Icon(Icons.picture_in_picture_alt),
-                        color: AppColors.accent,
-                        style: IconButton.styleFrom(
-                          backgroundColor: const Color(0xAA000000),
-                        ),
-                      ),
-                    ],
-                  ],
+                // 收音条已移到控制面板下面，这里只剩齿轮。
+                child: _IconCircleButton(
+                  icon: Icons.settings,
+                  yellowBackground: true,
+                  onTap: _toggleSettings,
                 ),
               ),
             ),
