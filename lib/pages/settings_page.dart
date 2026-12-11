@@ -4,7 +4,9 @@ import '../app/app_theme.dart';
 import '../data/prompt_library.dart';
 import '../i18n/app_strings.dart';
 
-/// 设置页：显示参数、权限说明、数据维护。
+/// 设置页（首页右上角小齿轮）：只留 5 项——字号滑轨、提示板透明度滑轨、
+/// 前置镜头镜像、跟随朗读滚动、语言（12 个直接列出来当按钮）、默认提示词开关。
+/// 其他（提示词数量、恢复示例、权限说明、关于版本）已删。
 class SettingsPage extends StatefulWidget {
   final PromptLibrary library;
 
@@ -23,11 +25,24 @@ class _SettingsPageState extends State<SettingsPage> {
   String _t(String key, [Map<String, String>? params]) =>
       AppStrings.text(_lang, key, params);
 
-  /// 语言列表是否展开。
-  bool _languageOpen = false;
-
   Future<void> _update(AppSettings next) async {
     await _library.updateSettings(next);
+    if (mounted) setState(() {});
+  }
+
+  /// 默认提示词开关：开 = 恢复示例条，关 = 删掉示例条。
+  Future<void> _toggleDefaultPrompt(bool value) async {
+    final s = _library.settings;
+    if (value) {
+      await _update(s.copyWith(showDefaultPrompt: true));
+      // 只有首页还没有示例条时才恢复，避免覆盖用户改过的示例文案。
+      if (_library.byId('sample-self-intro') == null) {
+        await _library.restoreSample();
+      }
+    } else {
+      await _update(s.copyWith(showDefaultPrompt: false));
+      await _library.delete('sample-self-intro');
+    }
     if (mounted) setState(() {});
   }
 
@@ -40,7 +55,6 @@ class _SettingsPageState extends State<SettingsPage> {
       body: ListView(
         padding: const EdgeInsets.only(bottom: 32),
         children: [
-          _SectionHeader(_t('displaySection')),
           _SliderTile(
             title: _t('fontSize'),
             subtitle: _t('fontSizeHint'),
@@ -49,6 +63,18 @@ class _SettingsPageState extends State<SettingsPage> {
             max: 34,
             divisions: 10,
             onChanged: (v) => _update(s.copyWith(fontSize: v)),
+          ),
+          _SliderTile(
+            title: _t('sheetOpacity'),
+            subtitle: _t('sheetOpacityHint'),
+            value: s.sheetOpacity * 100,
+            min: 0,
+            max: 90,
+            divisions: 9,
+            valueSuffix: '%',
+            onChanged: (v) => _update(
+              s.copyWith(sheetOpacity: (v / 100).clamp(0.0, 0.90)),
+            ),
           ),
           SwitchListTile(
             title: Text(_t('mirrorTitle'), style: const TextStyle(fontSize: 15)),
@@ -66,132 +92,58 @@ class _SettingsPageState extends State<SettingsPage> {
             value: s.autoScroll,
             onChanged: (v) => _update(s.copyWith(autoScroll: v)),
           ),
-          // 语言：全 App 系统级语言（界面文案与识别语种都跟它走）。
-          ListTile(
-            title: Text(_t('language'), style: const TextStyle(fontSize: 15)),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  s.language == AppStrings.systemCode
-                      ? _t('followSystem')
-                      : AppStrings.languageOptions[s.language] ?? s.language,
-                  style: const TextStyle(color: AppColors.textSecondary),
-                ),
-                Icon(
-                  _languageOpen
-                      ? Icons.keyboard_arrow_up
-                      : Icons.keyboard_arrow_down,
-                  color: AppColors.textSecondary,
-                ),
-              ],
-            ),
-            onTap: () => setState(() => _languageOpen = !_languageOpen),
+          // 语言：12 个直接列出来当按钮，不用再点开。
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+            child: Text(_t('language'), style: const TextStyle(fontSize: 15)),
           ),
-          if (_languageOpen)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: AppStrings.languageOptions.entries.map((entry) {
-                  final selected = s.language == entry.key;
-                  return GestureDetector(
-                    onTap: () => _update(s.copyWith(language: entry.key)),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 8),
-                      decoration: BoxDecoration(
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: AppStrings.languageOptions.entries.map((entry) {
+                final selected = s.language == entry.key;
+                return GestureDetector(
+                  onTap: () => _update(s.copyWith(language: entry.key)),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? AppColors.accent.withValues(alpha: 0.18)
+                          : AppColors.surface,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
                         color: selected
-                            ? AppColors.accent.withValues(alpha: 0.18)
-                            : AppColors.surface,
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(
-                          color: selected
-                              ? AppColors.accent
-                              : Colors.white.withValues(alpha: 0.12),
-                        ),
-                      ),
-                      child: Text(
-                        entry.value,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: selected ? AppColors.accent : Colors.white,
-                          fontWeight: selected
-                              ? FontWeight.w600
-                              : FontWeight.normal,
-                        ),
+                            ? AppColors.accent
+                            : Colors.white.withValues(alpha: 0.12),
                       ),
                     ),
-                  );
-                }).toList(),
-              ),
-            ),
-
-          _SectionHeader(_t('librarySection')),
-          ListTile(
-            title: Text(_t('promptCount'), style: const TextStyle(fontSize: 15)),
-            trailing: Text(
-              _t('promptCountValue', {'n': _library.items.length.toString()}),
-              style: const TextStyle(color: AppColors.textSecondary),
-            ),
-          ),
-          ListTile(
-            title: Text(_t('restoreSample'), style: const TextStyle(fontSize: 15)),
-            subtitle: Text(_t('restoreSampleHint'),
-                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-            onTap: () async {
-              await _library.restoreSample();
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(_t('sampleRestored'))),
+                    child: Text(
+                      entry.value,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: selected ? AppColors.accent : Colors.white,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.normal,
+                      ),
+                    ),
+                  ),
                 );
-              }
-            },
+              }).toList(),
+            ),
           ),
-
-          _SectionHeader(_t('permissionsSection')),
-          ListTile(
-            leading: const Icon(Icons.videocam_outlined),
-            title: Text(_t('cameraPerm'), style: const TextStyle(fontSize: 15)),
-            subtitle: Text(_t('cameraPermHint'),
+          SwitchListTile(
+            title: Text(_t('defaultPrompt'), style: const TextStyle(fontSize: 15)),
+            subtitle: Text(_t('defaultPromptHint'),
                 style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-          ),
-          ListTile(
-            leading: const Icon(Icons.mic_none),
-            title: Text(_t('micPerm'), style: const TextStyle(fontSize: 15)),
-            subtitle: Text(_t('micPermHint'),
-                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-          ),
-
-          _SectionHeader(_t('aboutSection')),
-          ListTile(
-            leading: const Icon(Icons.info_outline),
-            title: Text(_t('version'), style: const TextStyle(fontSize: 15)),
-            trailing: const Text('1.0.0', style: TextStyle(color: AppColors.textSecondary)),
+            activeTrackColor: AppColors.accent,
+            value: s.showDefaultPrompt,
+            onChanged: _toggleDefaultPrompt,
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _SectionHeader extends StatelessWidget {
-  final String title;
-
-  const _SectionHeader(this.title);
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 8),
-      child: Text(
-        title,
-        style: const TextStyle(
-          fontSize: 12,
-          color: AppColors.textTertiary,
-          letterSpacing: 1.2,
-        ),
       ),
     );
   }
@@ -204,6 +156,7 @@ class _SliderTile extends StatelessWidget {
   final double min;
   final double max;
   final int divisions;
+  final String valueSuffix;
   final ValueChanged<double> onChanged;
 
   const _SliderTile({
@@ -213,6 +166,7 @@ class _SliderTile extends StatelessWidget {
     required this.min,
     required this.max,
     required this.divisions,
+    this.valueSuffix = '',
     required this.onChanged,
   });
 
@@ -228,7 +182,7 @@ class _SliderTile extends StatelessWidget {
               Expanded(
                 child: Text(title, style: const TextStyle(fontSize: 15)),
               ),
-              Text('${value.round()}',
+              Text('${value.round()}$valueSuffix',
                   style: const TextStyle(
                       fontSize: 14, color: AppColors.textSecondary)),
             ],

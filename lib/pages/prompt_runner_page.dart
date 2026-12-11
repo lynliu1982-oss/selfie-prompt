@@ -891,6 +891,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
               controller: _controller,
               currentSentenceKey: _currentSentenceKey,
               fontSize: _settings.fontSize,
+              sheetOpacity: _settings.sheetOpacity,
               lang: _lang,
               onPrimary: _onPrimary,
               onRecord: _toggleRecord,
@@ -1337,6 +1338,9 @@ class _PromptSheet extends StatelessWidget {
   final VoidCallback onTogglePause;
   final VoidCallback? onBackgroundTap;
 
+  /// 提示板黑色底色的深浅，来自全局设置里的滑轨（0–0.90，默认 0.30）。
+  final double sheetOpacity;
+
   const _PromptSheet({
     required this.controller,
     required this.currentSentenceKey,
@@ -1347,6 +1351,7 @@ class _PromptSheet extends StatelessWidget {
     required this.onAudioRecord,
     required this.onTogglePause,
     this.onBackgroundTap,
+    this.sheetOpacity = 0.30,
   });
 
   @override
@@ -1354,8 +1359,8 @@ class _PromptSheet extends StatelessWidget {
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       child: Container(
-        // 浮层底色黑 30%（用户 2026-12-11 在预览滑杆选定）：比原来 10% 更实，提示词更清楚，镜头仍透一半。
-        color: Colors.black.withValues(alpha: 0.30),
+        // 浮层底色：全局设置里的提示板透明度滑轨（默认黑 30%）。
+        color: Colors.black.withValues(alpha: sheetOpacity),
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 6),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
