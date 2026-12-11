@@ -2206,7 +2206,9 @@ class _SettingsDropdownState extends State<_SettingsDropdown>
   }
 }
 
-/// 齿轮下拉里的设置药丸：统一 160 宽、靠右对齐，字贴左、开关 / 数值贴右。
+/// 齿轮下拉里的设置药丸：统一 252 宽、靠右对齐，字贴左、开关 / 数值贴右。
+/// 与字号药丸、语言宫格同宽：160 时英文长标签（Follow reading）+ 开关
+/// 会超出内容宽，开关被推出药丸右缘裁掉，Language 与 English 也会挤在一起。
 class _SettingsPill extends StatelessWidget {
   final String label;
   final Widget child;
@@ -2221,7 +2223,7 @@ class _SettingsPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pill = _LightGlass(
-      width: 160,
+      width: 252,
       height: 44,
       borderRadius: BorderRadius.circular(22),
       child: Padding(
