@@ -642,6 +642,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
       _lastFloatingReadPrefix = null;
       setState(() => _floatingActive = true);
       _syncFloatingPrompt();
+      unawaited(_controller.ensureListeningForRecording());
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(_t('floatingPromptHint'))),
       );

@@ -13,7 +13,7 @@ final class FloatingPromptController: NSObject {
 
     private static let videoWidth = 640
     private static let videoHeight = 360
-    private let textBounds = CGRect(x: 34, y: 44, width: 572, height: 272)
+    private let textBounds = CGRect(x: 26, y: 26, width: 588, height: 308)
     private var channel: FlutterMethodChannel?
     private var controller: AVPictureInPictureController?
     private var sourceView: FloatingPromptVideoView?
@@ -26,7 +26,9 @@ final class FloatingPromptController: NSObject {
     private var framesetter: CTFramesetter?
     private var pages: [CFRange] = []
     private var pageIndex = 0
-    private var following = false
+    private var playing = false
+    private var speechFollowEnabled = false
+    private var nextTimedPageAt: TimeInterval?
     private var speechOffset = 0
     private var speechAvailable = false
     private var startResult: FlutterResult?
@@ -51,14 +53,14 @@ final class FloatingPromptController: NSObject {
             }
             start(text: text, arguments: arguments, result: result)
         case "update":
-            if let arguments = call.arguments as? [String: Any], let controller {
+            if let arguments = call.arguments as? [String: Any] {
+                let previousOffset = speechOffset
                 speechOffset = (arguments["offset"] as? NSNumber)?.intValue ?? 0
                 speechAvailable = arguments["listening"] as? Bool ?? false
-                if arguments["autoScroll"] as? Bool == false, following {
-                    following = false
-                    controller.invalidatePlaybackState()
+                speechFollowEnabled = arguments["autoScroll"] as? Bool ?? false
+                if speechOffset != previousOffset, UIApplication.shared.applicationState != .background {
+                    applySpeechPosition()
                 }
-                applySpeechPosition()
             }
             result(nil)
         case "stop":
@@ -127,7 +129,9 @@ final class FloatingPromptController: NSObject {
         self.sourceView = sourceView
         window.addSubview(sourceView)
 
-        following = arguments["autoScroll"] as? Bool ?? false
+        playing = true
+        speechFollowEnabled = arguments["autoScroll"] as? Bool ?? false
+        nextTimedPageAt = nil
         speechAvailable = arguments["listening"] as? Bool ?? false
         speechOffset = (arguments["offset"] as? NSNumber)?.intValue ?? 0
         pageIndex = page(at: speechOffset)
@@ -136,6 +140,7 @@ final class FloatingPromptController: NSObject {
         )
         let controller = AVPictureInPictureController(contentSource: source)
         controller.delegate = self
+        controller.requiresLinearPlayback = false
         self.controller = controller
         startResult = result
         guard renderPage() else {
@@ -166,6 +171,9 @@ final class FloatingPromptController: NSObject {
     private func advancePlayback() {
         guard let controller else { return }
         enqueueFrame()
+        if controller.isPictureInPictureActive {
+            advanceTimedPageIfNeeded(controller)
+        }
         guard startResult != nil, !didRequestStart, controller.isPictureInPicturePossible else { return }
         didRequestStart = true
         controller.startPictureInPicture()
@@ -180,6 +188,7 @@ final class FloatingPromptController: NSObject {
         controller = nil
         frameTimer?.invalidate()
         frameTimer = nil
+        nextTimedPageAt = nil
         didRequestStart = false
         sourceView?.removeFromSuperview()
         sourceView = nil
@@ -197,9 +206,9 @@ final class FloatingPromptController: NSObject {
 
     private func preparePages(text: String, fontSize: Double) {
         let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = 8
+        paragraph.lineSpacing = 5
         let attributed = NSAttributedString(string: text, attributes: [
-            .font: UIFont.systemFont(ofSize: CGFloat(min(max(fontSize * 2, 32), 54)), weight: .semibold),
+            .font: UIFont.systemFont(ofSize: CGFloat(min(max(fontSize * 4, 80), 112)), weight: .semibold),
             NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 1, alpha: 1),
             .paragraphStyle: paragraph,
         ])
@@ -229,15 +238,43 @@ final class FloatingPromptController: NSObject {
     }
 
     private func applySpeechPosition() {
-        guard following, speechAvailable else { return }
+        guard playing, speechFollowEnabled else { return }
         showPage(page(at: speechOffset))
+    }
+
+    private func advanceTimedPageIfNeeded(_ controller: AVPictureInPictureController) {
+        let useSpeech = speechFollowEnabled && speechAvailable && UIApplication.shared.applicationState != .background
+        guard playing, !useSpeech, pages.indices.contains(pageIndex) else {
+            nextTimedPageAt = nil
+            return
+        }
+
+        let now = ProcessInfo.processInfo.systemUptime
+        let delay = min(max(Double(pages[pageIndex].length) / 7, 6), 15)
+        guard let nextTimedPageAt else {
+            self.nextTimedPageAt = now + delay
+            return
+        }
+        guard now >= nextTimedPageAt else { return }
+
+        self.nextTimedPageAt = nil
+        if pageIndex + 1 < pages.count {
+            showPage(pageIndex + 1)
+        } else {
+            playing = false
+            controller.invalidatePlaybackState()
+        }
     }
 
     private func showPage(_ index: Int) {
         guard index != pageIndex, pages.indices.contains(index) else { return }
         let previous = pageIndex
         pageIndex = index
-        if !renderPage() { pageIndex = previous }
+        if renderPage() {
+            nextTimedPageAt = nil
+        } else {
+            pageIndex = previous
+        }
     }
 
     private func renderPage() -> Bool {
@@ -389,8 +426,8 @@ extension FloatingPromptController: AVPictureInPictureControllerDelegate {
 
 extension FloatingPromptController: AVPictureInPictureSampleBufferPlaybackDelegate {
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, setPlaying playing: Bool) {
-        following = playing
-        applySpeechPosition()
+        self.playing = playing
+        nextTimedPageAt = nil
         pictureInPictureController.invalidatePlaybackState()
     }
 
@@ -399,7 +436,7 @@ extension FloatingPromptController: AVPictureInPictureSampleBufferPlaybackDelega
     }
 
     func pictureInPictureControllerIsPlaybackPaused(_ pictureInPictureController: AVPictureInPictureController) -> Bool {
-        startResult == nil && !following
+        startResult == nil && !playing
     }
 
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
@@ -409,7 +446,8 @@ extension FloatingPromptController: AVPictureInPictureSampleBufferPlaybackDelega
                                     skipByInterval skipInterval: CMTime, completion completionHandler: @escaping () -> Void) {
         defer { completionHandler() }
         guard !pages.isEmpty, skipInterval.seconds.isFinite, skipInterval.seconds != 0 else { return }
-        following = false
+        playing = false
+        nextTimedPageAt = nil
         showPage(min(max(pageIndex + (skipInterval.seconds < 0 ? -1 : 1), 0), pages.count - 1))
         pictureInPictureController.invalidatePlaybackState()
     }
