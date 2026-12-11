@@ -674,6 +674,11 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _DarkGlass(
+                        recording:
+                            (_controller.isAudioStarting ||
+                                _controller.isAudioRecording) &&
+                            !_controller.isAudioPaused,
+                        paused: _controller.isAudioPaused,
                         child: Padding(
                           // 保留旧边框占用的 1 个逻辑像素，按钮坐标与原来一致。
                           padding: const EdgeInsets.symmetric(
@@ -1129,48 +1134,153 @@ class _LightEdgePainter extends CustomPainter {
 }
 
 /// 录像和录音控制面板共用的深灰磨砂底板。
-class _DarkGlass extends StatelessWidget {
+/// 未录时原样不动；录像/录音进行时红光晕呼吸（3 秒一轮、很柔）；
+/// 已暂停时绿边静止、不呼吸。录像录音共用同一套。
+class _DarkGlass extends StatefulWidget {
   final Widget child;
 
-  const _DarkGlass({required this.child});
+  /// 进行中（未暂停），含启动中。
+  final bool recording;
+
+  /// 已暂停。
+  final bool paused;
+
+  const _DarkGlass({
+    required this.child,
+    this.recording = false,
+    this.paused = false,
+  });
+
+  @override
+  State<_DarkGlass> createState() => _DarkGlassState();
+}
+
+class _DarkGlassState extends State<_DarkGlass>
+    with SingleTickerProviderStateMixin {
+  /// 呼吸半程 1.5 秒，repeat(reverse:true) 正好 3 秒一轮。
+  late final AnimationController _breath;
+
+  @override
+  void initState() {
+    super.initState();
+    _breath = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1500),
+    );
+    if (widget.recording && !widget.paused) {
+      _breath.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _DarkGlass oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final breathing = widget.recording && !widget.paused;
+    if (breathing && !_breath.isAnimating) {
+      _breath.repeat(reverse: true);
+    } else if (!breathing && _breath.isAnimating) {
+      _breath.stop();
+      _breath.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _breath.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    if (widget.recording && !widget.paused) {
+      return AnimatedBuilder(
+        animation: _breath,
+        builder: (context, child) {
+          final t = Curves.easeInOut.transform(_breath.value);
+          return _shell(
+            // 红光晕 0.08–0.22、模糊 24–48，边线 0.18–0.50：柔，不刺眼。
+            glowColor: const Color(0xFFFF3B30).withValues(
+              alpha: 0.08 + 0.14 * t,
+            ),
+            glowBlur: 24 + 24 * t,
+            borderColor: const Color(0xFFFF3B30).withValues(
+              alpha: 0.18 + 0.32 * t,
+            ),
+            child: child!,
+          );
+        },
+        child: _inner(),
+      );
+    }
+    if (widget.paused) {
+      // 绿边静止、不呼吸。
+      return _shell(
+        glowColor: const Color(0xFF34C759).withValues(alpha: 0.28),
+        glowBlur: 24,
+        borderColor: const Color(0xFF34C759).withValues(alpha: 0.75),
+        child: _inner(),
+      );
+    }
+    // 未录：原样不动。
+    return _shell(child: _inner());
+  }
+
+  Widget _inner() {
     const radius = BorderRadius.all(Radius.circular(28));
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        borderRadius: radius,
-        boxShadow: [
-          BoxShadow(
-            color: Color(0x29000000),
-            blurRadius: 16,
-            offset: Offset(0, 6),
+    return ClipRRect(
+      borderRadius: radius,
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+        child: CustomPaint(
+          foregroundPainter: const _LightEdgePainter(
+            strokeWidth: 0.8,
+            radius: radius,
           ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: radius,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-          child: CustomPaint(
-            foregroundPainter: const _LightEdgePainter(
-              strokeWidth: 0.8,
-              radius: radius,
-            ),
-            child: DecoratedBox(
-              decoration: const BoxDecoration(
-                borderRadius: radius,
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0x702E3038), Color(0x88222630)],
-                ),
+          child: DecoratedBox(
+            decoration: const BoxDecoration(
+              borderRadius: radius,
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0x702E3038), Color(0x88222630)],
               ),
-              child: child,
             ),
+            child: widget.child,
           ),
         ),
       ),
+    );
+  }
+
+  Widget _shell({
+    Color? glowColor,
+    double glowBlur = 0,
+    Color? borderColor,
+    required Widget child,
+  }) {
+    const radius = BorderRadius.all(Radius.circular(28));
+    final shadows = <BoxShadow>[
+      const BoxShadow(
+        color: Color(0x29000000),
+        blurRadius: 16,
+        offset: Offset(0, 6),
+      ),
+      if (glowColor != null)
+        BoxShadow(
+          color: glowColor,
+          blurRadius: glowBlur,
+          offset: Offset.zero,
+        ),
+    ];
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        border: borderColor == null
+            ? null
+            : Border.all(color: borderColor, width: 1),
+        boxShadow: shadows,
+      ),
+      child: child,
     );
   }
 }
@@ -1336,6 +1446,9 @@ class _PromptSheet extends StatelessWidget {
             const SizedBox(height: 16),
             // 降级 / 完成模式的小胶囊放在面板内的操作行上方。
             _DarkGlass(
+              recording:
+                  controller.recordingActive && !controller.isPaused,
+              paused: controller.isPaused,
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
