@@ -1199,15 +1199,30 @@ class _DarkGlassState extends State<_DarkGlass>
         builder: (context, child) {
           final t = Curves.easeInOut.transform(_breath.value);
           return _shell(
-            // 红光晕 0.28–0.60、模糊 28–56、扩散 3–10，边线 0.40–0.85：
-            // 12-12 用户说原来那档（光晕 0.08–0.22）录像时看不出来，加重到一眼能看见。
-            glowColor: const Color(0xFFFF3B30).withValues(
-              alpha: 0.28 + 0.32 * t,
-            ),
-            glowBlur: 28 + 28 * t,
-            glowSpread: 3 + 7 * t,
+            // 两层光晕 + 前景边线：12-12 浏览器核对，旧版（只有一层底影光晕、
+            // 边线还画在面板底色下面）全屏下几乎看不见、呼吸也看不出。
+            // 紧贴的浓红边光 0.55–0.90、模糊 10–20，外层柔晕 0.20–0.45、
+            // 模糊 32–56、扩散 6–12；边线改画在面板上面、宽 2、0.45–0.90。
+            glowShadows: [
+              BoxShadow(
+                color: const Color(0xFFFF3B30).withValues(
+                  alpha: 0.55 + 0.35 * t,
+                ),
+                blurRadius: 10 + 10 * t,
+                spreadRadius: 2 + 2 * t,
+                offset: Offset.zero,
+              ),
+              BoxShadow(
+                color: const Color(0xFFFF3B30).withValues(
+                  alpha: 0.20 + 0.25 * t,
+                ),
+                blurRadius: 32 + 24 * t,
+                spreadRadius: 6 + 6 * t,
+                offset: Offset.zero,
+              ),
+            ],
             borderColor: const Color(0xFFFF3B30).withValues(
-              alpha: 0.40 + 0.45 * t,
+              alpha: 0.45 + 0.45 * t,
             ),
             child: child!,
           );
@@ -1216,11 +1231,17 @@ class _DarkGlassState extends State<_DarkGlass>
       );
     }
     if (widget.paused) {
-      // 绿边静止、不呼吸。
+      // 绿边静止、不呼吸；边线同样画在面板上面，不然会被底色盖住只剩约 1px 淡线。
       return _shell(
-        glowColor: const Color(0xFF34C759).withValues(alpha: 0.28),
-        glowBlur: 24,
-        borderColor: const Color(0xFF34C759).withValues(alpha: 0.75),
+        glowShadows: const [
+          BoxShadow(
+            color: Color(0x5934C759),
+            blurRadius: 16,
+            spreadRadius: 2,
+            offset: Offset.zero,
+          ),
+        ],
+        borderColor: const Color(0xFF34C759).withValues(alpha: 0.85),
         child: _inner(),
       );
     }
@@ -1256,9 +1277,7 @@ class _DarkGlassState extends State<_DarkGlass>
   }
 
   Widget _shell({
-    Color? glowColor,
-    double glowBlur = 0,
-    double glowSpread = 0,
+    List<BoxShadow> glowShadows = const [],
     Color? borderColor,
     required Widget child,
   }) {
@@ -1269,23 +1288,23 @@ class _DarkGlassState extends State<_DarkGlass>
         blurRadius: 16,
         offset: Offset(0, 6),
       ),
-      if (glowColor != null)
-        BoxShadow(
-          color: glowColor,
-          blurRadius: glowBlur,
-          spreadRadius: glowSpread,
-          offset: Offset.zero,
-        ),
+      ...glowShadows,
     ];
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: radius,
-        border: borderColor == null
-            ? null
-            : Border.all(color: borderColor, width: 1),
         boxShadow: shadows,
       ),
-      child: child,
+      // 边线画在面板上面：画在底色下面会被面板的深灰渐变盖住，只剩约 1px 淡线。
+      child: Container(
+        foregroundDecoration: borderColor == null
+            ? null
+            : BoxDecoration(
+                borderRadius: radius,
+                border: Border.all(color: borderColor, width: 2),
+              ),
+        child: child,
+      ),
     );
   }
 }
