@@ -1199,13 +1199,15 @@ class _DarkGlassState extends State<_DarkGlass>
         builder: (context, child) {
           final t = Curves.easeInOut.transform(_breath.value);
           return _shell(
-            // 红光晕 0.08–0.22、模糊 24–48，边线 0.18–0.50：柔，不刺眼。
+            // 红光晕 0.28–0.60、模糊 28–56、扩散 3–10，边线 0.40–0.85：
+            // 12-12 用户说原来那档（光晕 0.08–0.22）录像时看不出来，加重到一眼能看见。
             glowColor: const Color(0xFFFF3B30).withValues(
-              alpha: 0.08 + 0.14 * t,
+              alpha: 0.28 + 0.32 * t,
             ),
-            glowBlur: 24 + 24 * t,
+            glowBlur: 28 + 28 * t,
+            glowSpread: 3 + 7 * t,
             borderColor: const Color(0xFFFF3B30).withValues(
-              alpha: 0.18 + 0.32 * t,
+              alpha: 0.40 + 0.45 * t,
             ),
             child: child!,
           );
@@ -1256,6 +1258,7 @@ class _DarkGlassState extends State<_DarkGlass>
   Widget _shell({
     Color? glowColor,
     double glowBlur = 0,
+    double glowSpread = 0,
     Color? borderColor,
     required Widget child,
   }) {
@@ -1270,6 +1273,7 @@ class _DarkGlassState extends State<_DarkGlass>
         BoxShadow(
           color: glowColor,
           blurRadius: glowBlur,
+          spreadRadius: glowSpread,
           offset: Offset.zero,
         ),
     ];
