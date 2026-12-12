@@ -571,49 +571,8 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                   padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
                   child: Row(
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.55),
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 10,
-                              height: 10,
-                              decoration: BoxDecoration(
-                                color: _controller.isAudioRecording ||
-                                        _controller.isAudioStarting
-                                    ? const Color(0xFFE53935)
-                                    : Colors.white54,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              _controller.isAudioStarting
-                                  ? _t('startingAudio')
-                                  : _controller.isAudioRecording
-                                      ? _controller.isAudioPaused
-                                          ? '${_t('paused')} ${formatRecordElapsed(_controller.audioRecordElapsed)}'
-                                          : '${_t('audioRecording')} ${formatRecordElapsed(_controller.audioRecordElapsed)}'
-                                      : _t('audioNotStarted'),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
                       const Spacer(),
-                      // 收音条已移到控制面板下面，顶栏只剩状态文字＋齿轮。
+                      // 录制状态已移到控制面板下面，顶栏只剩齿轮。
                       _IconCircleButton(
                         icon: Icons.settings,
                         yellowBackground: true,
@@ -665,14 +624,23 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                     ),
                   ),
                 ),
-                // 面板里自上而下：收音条（右上角）、工具栏、底行录制计时（平时留空占位）；
-                // 面板下面：录像页 6→进度条 3→底 padding 6，录音页只有底 padding 15。
+                // 面板外右上角收音条；面板只放工具栏；recording 状态在面板下面、无框。
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 12, 20, 15),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      // 收音条：面板外右上角。
+                      Align(
+                        alignment: Alignment.topRight,
+                        child: ListenableBuilder(
+                          listenable: _controller,
+                          builder: (context, _) =>
+                              _LevelMeter(level: _controller.micLevel),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
                       _DarkGlass(
                         child: Padding(
                           // 保留旧边框占用的 1 个逻辑像素，按钮坐标与原来一致。
@@ -680,59 +648,60 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                             horizontal: 15,
                             vertical: 11,
                           ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              // 收音条：放面板右上角。
-                              Align(
-                                alignment: Alignment.topRight,
-                                child: ListenableBuilder(
-                                  listenable: _controller,
-                                  builder: (context, _) => _LevelMeter(
-                                    level: _controller.micLevel,
+                          child: _ToolbarRow(
+                            lang: _lang,
+                            isAudio: true,
+                            active: _controller.isAudioStarting ||
+                                _controller.isAudioRecording,
+                            pauseEnabled: _controller.isAudioRecording,
+                            starting: _controller.isAudioStarting,
+                            paused: _controller.isAudioPaused,
+                            onRetake: _restartPrompt,
+                            onPause: _toggleAudioPause,
+                            onRecord: _toggleAudioRecord,
+                            onSelectVideo: _exitAudioMode,
+                            onSelectAudio: () {},
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      // recording 状态：面板下面，无框（红点 + 文字）。
+                      SizedBox(
+                        height: 24,
+                        child: Center(
+                          child: ListenableBuilder(
+                            listenable: _controller,
+                            builder: (context, _) => Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 10,
+                                  height: 10,
+                                  decoration: BoxDecoration(
+                                    color: _controller.isAudioRecording ||
+                                            _controller.isAudioStarting
+                                        ? const Color(0xFFE53935)
+                                        : Colors.white54,
+                                    shape: BoxShape.circle,
                                   ),
                                 ),
-                              ),
-                              const SizedBox(height: 6),
-                              _ToolbarRow(
-                                lang: _lang,
-                                isAudio: true,
-                                active: _controller.isAudioStarting ||
-                                    _controller.isAudioRecording,
-                                pauseEnabled: _controller.isAudioRecording,
-                                starting: _controller.isAudioStarting,
-                                paused: _controller.isAudioPaused,
-                                onRetake: _restartPrompt,
-                                onPause: _toggleAudioPause,
-                                onRecord: _toggleAudioRecord,
-                                onSelectVideo: _exitAudioMode,
-                                onSelectAudio: () {},
-                              ),
-                              const SizedBox(height: 4),
-                              // 底行录制计时：录制时显示，平时留空占位（面板高度不变）。
-                              SizedBox(
-                                height: 16,
-                                child: Center(
-                                  child: ListenableBuilder(
-                                    listenable: _controller,
-                                    builder: (context, _) =>
-                                        (_controller.isAudioStarting ||
-                                                _controller.isAudioRecording)
-                                            ? Text(
-                                                formatRecordElapsed(
-                                                  _controller
-                                                      .audioRecordElapsed,
-                                                ),
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 13,
-                                                ),
-                                              )
-                                            : const SizedBox.shrink(),
+                                const SizedBox(width: 8),
+                                Text(
+                                  _controller.isAudioStarting
+                                      ? _t('startingAudio')
+                                      : _controller.isAudioRecording
+                                          ? _controller.isAudioPaused
+                                              ? '${_t('paused')} ${formatRecordElapsed(_controller.audioRecordElapsed)}'
+                                              : '${_t('audioRecording')} ${formatRecordElapsed(_controller.audioRecordElapsed)}'
+                                          : _t('audioNotStarted'),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -850,61 +819,6 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
               ),
             ),
           ),
-
-          // 录制状态横幅：启动中提示文案；已在录显示红点 + 大号读秒；暂停显示已暂停。
-          if (_controller.recordingActive)
-            Positioned(
-              top: 96,
-              left: 0,
-              right: 0,
-              child: Center(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 18,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.55),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: _controller.isStarting
-                      ? Text(
-                          _t('startingVideo'),
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        )
-                      : Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 12,
-                              height: 12,
-                              decoration: BoxDecoration(
-                                color: _controller.isPaused
-                                    ? AppColors.accent
-                                    : const Color(0xFFE53935),
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Text(
-                              _controller.isPaused
-                                  ? '${_t('paused')} ${formatRecordElapsed(_controller.recordElapsed)}'
-                                  : '${_t('recording')} ${formatRecordElapsed(_controller.recordElapsed)}',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 20,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                ),
-              ),
-            ),
 
           // 底部磨砂浮层。
           Positioned(
@@ -1370,7 +1284,17 @@ class _PromptSheet extends StatelessWidget {
                 ),
               ),
             ],
-            const SizedBox(height: 16),
+            const SizedBox(height: 8),
+            // 收音条：面板外右上角。
+            Align(
+              alignment: Alignment.topRight,
+              child: ListenableBuilder(
+                listenable: controller,
+                builder: (context, _) =>
+                    _LevelMeter(level: controller.micLevel),
+              ),
+            ),
+            const SizedBox(height: 6),
             // 降级 / 完成模式的小胶囊放在面板内的操作行上方。
             _DarkGlass(
               child: Padding(
@@ -1390,16 +1314,6 @@ class _PromptSheet extends StatelessWidget {
                       ),
                       const SizedBox(height: 8),
                     ],
-                    // 收音条：放面板右上角。
-                    Align(
-                      alignment: Alignment.topRight,
-                      child: ListenableBuilder(
-                        listenable: controller,
-                        builder: (context, _) =>
-                            _LevelMeter(level: controller.micLevel),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
                     _ToolbarRow(
                       lang: lang,
                       isAudio: false,
@@ -1416,28 +1330,58 @@ class _PromptSheet extends StatelessWidget {
                       onSelectVideo: () {},
                       onSelectAudio: onAudioRecord,
                     ),
-                    const SizedBox(height: 4),
-                    // 底行录制计时：录制时显示，平时留空占位（面板高度不变）。
-                    SizedBox(
-                      height: 16,
-                      child: Center(
-                        child: ListenableBuilder(
-                          listenable: controller,
-                          builder: (context, _) => controller.recordingActive
-                              ? Text(
-                                  formatRecordElapsed(
-                                    controller.recordElapsed,
-                                  ),
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 13,
-                                  ),
-                                )
-                              : const SizedBox.shrink(),
-                        ),
-                      ),
-                    ),
                   ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            // recording：面板下面，无框（红点 + 文字）；没录时空行占位，布局不跳。
+            SizedBox(
+              height: 24,
+              child: Center(
+                child: ListenableBuilder(
+                  listenable: controller,
+                  builder: (context, _) {
+                    if (!controller.recordingActive) {
+                      return const SizedBox.shrink();
+                    }
+                    if (controller.isStarting) {
+                      return Text(
+                        AppStrings.text(lang, 'startingVideo'),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      );
+                    }
+                    return Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 12,
+                          height: 12,
+                          decoration: BoxDecoration(
+                            color: controller.isPaused
+                                ? AppColors.accent
+                                : const Color(0xFFE53935),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          controller.isPaused
+                              ? '${AppStrings.text(lang, 'paused')} ${formatRecordElapsed(controller.recordElapsed)}'
+                              : '${AppStrings.text(lang, 'recording')} ${formatRecordElapsed(controller.recordElapsed)}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
             ),
