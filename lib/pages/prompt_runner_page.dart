@@ -665,8 +665,8 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                     ),
                   ),
                 ),
-                // 工具栏底边到屏幕底边 47，两页一致（录像页：面板→6→收音条 26→6→进度条 3→底 padding 6；
-                // 录音页：面板→6→收音条 26→底 padding 15）；提示文字已删，不再显示。
+                // 面板里自上而下：收音条（右上角）、工具栏、底行录制计时（平时留空占位）；
+                // 面板下面：录像页 6→进度条 3→底 padding 6，录音页只有底 padding 15。
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 12, 20, 15),
                   child: Column(
@@ -674,41 +674,66 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _DarkGlass(
-                        recording:
-                            (_controller.isAudioStarting ||
-                                _controller.isAudioRecording) &&
-                            !_controller.isAudioPaused,
-                        paused: _controller.isAudioPaused,
                         child: Padding(
                           // 保留旧边框占用的 1 个逻辑像素，按钮坐标与原来一致。
                           padding: const EdgeInsets.symmetric(
                             horizontal: 15,
                             vertical: 11,
                           ),
-                          child: _ToolbarRow(
-                            lang: _lang,
-                            isAudio: true,
-                            active: _controller.isAudioStarting ||
-                                _controller.isAudioRecording,
-                            pauseEnabled: _controller.isAudioRecording,
-                            starting: _controller.isAudioStarting,
-                            paused: _controller.isAudioPaused,
-                            elapsed: _controller.audioRecordElapsed,
-                            onRetake: _restartPrompt,
-                            onPause: _toggleAudioPause,
-                            onRecord: _toggleAudioRecord,
-                            onSelectVideo: _exitAudioMode,
-                            onSelectAudio: () {},
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              // 收音条：放面板右上角。
+                              Align(
+                                alignment: Alignment.topRight,
+                                child: ListenableBuilder(
+                                  listenable: _controller,
+                                  builder: (context, _) => _LevelMeter(
+                                    level: _controller.micLevel,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              _ToolbarRow(
+                                lang: _lang,
+                                isAudio: true,
+                                active: _controller.isAudioStarting ||
+                                    _controller.isAudioRecording,
+                                pauseEnabled: _controller.isAudioRecording,
+                                starting: _controller.isAudioStarting,
+                                paused: _controller.isAudioPaused,
+                                onRetake: _restartPrompt,
+                                onPause: _toggleAudioPause,
+                                onRecord: _toggleAudioRecord,
+                                onSelectVideo: _exitAudioMode,
+                                onSelectAudio: () {},
+                              ),
+                              const SizedBox(height: 4),
+                              // 底行录制计时：录制时显示，平时留空占位（面板高度不变）。
+                              SizedBox(
+                                height: 16,
+                                child: Center(
+                                  child: ListenableBuilder(
+                                    listenable: _controller,
+                                    builder: (context, _) =>
+                                        (_controller.isAudioStarting ||
+                                                _controller.isAudioRecording)
+                                            ? Text(
+                                                formatRecordElapsed(
+                                                  _controller
+                                                      .audioRecordElapsed,
+                                                ),
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 13,
+                                                ),
+                                              )
+                                            : const SizedBox.shrink(),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                      ),
-                      // 收音条：从顶栏移到控制面板下面、水平居中。
-                      const SizedBox(height: 6),
-                      Center(
-                        child: ListenableBuilder(
-                          listenable: _controller,
-                          builder: (context, _) =>
-                              _LevelMeter(level: _controller.micLevel),
                         ),
                       ),
                     ],
@@ -1134,176 +1159,50 @@ class _LightEdgePainter extends CustomPainter {
       strokeWidth != oldDelegate.strokeWidth || radius != oldDelegate.radius;
 }
 
-/// 录像和录音控制面板共用的深灰磨砂底板。
-/// 未录时原样不动；录像/录音进行时红光晕呼吸（3 秒一轮、很柔）；
-/// 已暂停时绿边静止、不呼吸。录像录音共用同一套。
-class _DarkGlass extends StatefulWidget {
+/// 录像和录音控制面板共用的深灰磨砂底板（素板，不泛光、不呼吸）。
+/// 录制中 / 已暂停都长一个样：状态改由按钮和底行计时表示
+/// （录制时底行显示计时，暂停时三角按钮变绿）。录像录音共用同一套。
+class _DarkGlass extends StatelessWidget {
   final Widget child;
 
-  /// 进行中（未暂停），含启动中。
-  final bool recording;
-
-  /// 已暂停。
-  final bool paused;
-
-  const _DarkGlass({
-    required this.child,
-    this.recording = false,
-    this.paused = false,
-  });
-
-  @override
-  State<_DarkGlass> createState() => _DarkGlassState();
-}
-
-class _DarkGlassState extends State<_DarkGlass>
-    with SingleTickerProviderStateMixin {
-  /// 呼吸半程 1.5 秒，repeat(reverse:true) 正好 3 秒一轮。
-  late final AnimationController _breath;
-
-  @override
-  void initState() {
-    super.initState();
-    _breath = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1500),
-    );
-    if (widget.recording && !widget.paused) {
-      _breath.repeat(reverse: true);
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant _DarkGlass oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final breathing = widget.recording && !widget.paused;
-    if (breathing && !_breath.isAnimating) {
-      _breath.repeat(reverse: true);
-    } else if (!breathing && _breath.isAnimating) {
-      _breath.stop();
-      _breath.value = 0;
-    }
-  }
-
-  @override
-  void dispose() {
-    _breath.dispose();
-    super.dispose();
-  }
+  const _DarkGlass({required this.child});
 
   @override
   Widget build(BuildContext context) {
-    if (widget.recording && !widget.paused) {
-      return AnimatedBuilder(
-        animation: _breath,
-        builder: (context, child) {
-          final t = Curves.easeInOut.transform(_breath.value);
-          return _shell(
-            // 两层光晕 + 前景边线：12-12 浏览器核对，旧版（只有一层底影光晕、
-            // 边线还画在面板底色下面）全屏下几乎看不见、呼吸也看不出。
-            // 紧贴的浓红边光 0.55–0.90、模糊 10–20，外层柔晕 0.20–0.45、
-            // 模糊 32–56、扩散 6–12；边线改画在面板上面、宽 2、0.45–0.90。
-            glowShadows: [
-              BoxShadow(
-                color: const Color(0xFFFF3B30).withValues(
-                  alpha: 0.55 + 0.35 * t,
-                ),
-                blurRadius: 10 + 10 * t,
-                spreadRadius: 2 + 2 * t,
-                offset: Offset.zero,
-              ),
-              BoxShadow(
-                color: const Color(0xFFFF3B30).withValues(
-                  alpha: 0.20 + 0.25 * t,
-                ),
-                blurRadius: 32 + 24 * t,
-                spreadRadius: 6 + 6 * t,
-                offset: Offset.zero,
-              ),
-            ],
-            borderColor: const Color(0xFFFF3B30).withValues(
-              alpha: 0.45 + 0.45 * t,
-            ),
-            child: child!,
-          );
-        },
-        child: _inner(),
-      );
-    }
-    if (widget.paused) {
-      // 绿边静止、不呼吸；边线同样画在面板上面，不然会被底色盖住只剩约 1px 淡线。
-      return _shell(
-        glowShadows: const [
+    const radius = BorderRadius.all(Radius.circular(28));
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        borderRadius: radius,
+        boxShadow: [
           BoxShadow(
-            color: Color(0x5934C759),
+            color: Color(0x29000000),
             blurRadius: 16,
-            spreadRadius: 2,
-            offset: Offset.zero,
+            offset: Offset(0, 6),
           ),
         ],
-        borderColor: const Color(0xFF34C759).withValues(alpha: 0.85),
-        child: _inner(),
-      );
-    }
-    // 未录：原样不动。
-    return _shell(child: _inner());
-  }
-
-  Widget _inner() {
-    const radius = BorderRadius.all(Radius.circular(28));
-    return ClipRRect(
-      borderRadius: radius,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-        child: CustomPaint(
-          foregroundPainter: const _LightEdgePainter(
-            strokeWidth: 0.8,
-            radius: radius,
-          ),
-          child: DecoratedBox(
-            decoration: const BoxDecoration(
-              borderRadius: radius,
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0x702E3038), Color(0x88222630)],
-              ),
+      ),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          child: CustomPaint(
+            foregroundPainter: const _LightEdgePainter(
+              strokeWidth: 0.8,
+              radius: radius,
             ),
-            child: widget.child,
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                borderRadius: radius,
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0x702E3038), Color(0x88222630)],
+                ),
+              ),
+              child: child,
+            ),
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _shell({
-    List<BoxShadow> glowShadows = const [],
-    Color? borderColor,
-    required Widget child,
-  }) {
-    const radius = BorderRadius.all(Radius.circular(28));
-    final shadows = <BoxShadow>[
-      const BoxShadow(
-        color: Color(0x29000000),
-        blurRadius: 16,
-        offset: Offset(0, 6),
-      ),
-      ...glowShadows,
-    ];
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: shadows,
-      ),
-      // 边线画在面板上面：画在底色下面会被面板的深灰渐变盖住，只剩约 1px 淡线。
-      child: Container(
-        foregroundDecoration: borderColor == null
-            ? null
-            : BoxDecoration(
-                borderRadius: radius,
-                border: Border.all(color: borderColor, width: 2),
-              ),
-        child: child,
       ),
     );
   }
@@ -1474,9 +1373,6 @@ class _PromptSheet extends StatelessWidget {
             const SizedBox(height: 16),
             // 降级 / 完成模式的小胶囊放在面板内的操作行上方。
             _DarkGlass(
-              recording:
-                  controller.recordingActive && !controller.isPaused,
-              paused: controller.isPaused,
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
@@ -1494,6 +1390,16 @@ class _PromptSheet extends StatelessWidget {
                       ),
                       const SizedBox(height: 8),
                     ],
+                    // 收音条：放面板右上角。
+                    Align(
+                      alignment: Alignment.topRight,
+                      child: ListenableBuilder(
+                        listenable: controller,
+                        builder: (context, _) =>
+                            _LevelMeter(level: controller.micLevel),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
                     _ToolbarRow(
                       lang: lang,
                       isAudio: false,
@@ -1501,7 +1407,6 @@ class _PromptSheet extends StatelessWidget {
                       pauseEnabled: controller.isRecording,
                       starting: controller.isStarting,
                       paused: controller.isPaused,
-                      elapsed: controller.recordElapsed,
                       onRetake: () {
                         ScaffoldMessenger.of(context).hideCurrentSnackBar();
                         controller.retakeRecording();
@@ -1511,17 +1416,29 @@ class _PromptSheet extends StatelessWidget {
                       onSelectVideo: () {},
                       onSelectAudio: onAudioRecord,
                     ),
+                    const SizedBox(height: 4),
+                    // 底行录制计时：录制时显示，平时留空占位（面板高度不变）。
+                    SizedBox(
+                      height: 16,
+                      child: Center(
+                        child: ListenableBuilder(
+                          listenable: controller,
+                          builder: (context, _) => controller.recordingActive
+                              ? Text(
+                                  formatRecordElapsed(
+                                    controller.recordElapsed,
+                                  ),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 13,
+                                  ),
+                                )
+                              : const SizedBox.shrink(),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
-              ),
-            ),
-            const SizedBox(height: 6),
-            // 收音条：从右上角移到控制面板下面、水平居中；进度条在它下面。
-            Center(
-              child: ListenableBuilder(
-                listenable: controller,
-                builder: (context, _) =>
-                    _LevelMeter(level: controller.micLevel),
               ),
             ),
             const SizedBox(height: 6),
@@ -1647,7 +1564,8 @@ class _TriangleOutlinePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = Colors.white
+      // 暂停时三角变绿（代替以前的绿圈泛光）：_PlayGlyph 只在暂停时出现。
+      ..color = const Color(0xFF34C759)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2
       ..strokeJoin = StrokeJoin.round;
@@ -1671,7 +1589,6 @@ class _ToolbarRow extends StatelessWidget {
   final bool pauseEnabled;
   final bool starting;
   final bool paused;
-  final Duration elapsed;
   final VoidCallback onRetake;
   final VoidCallback onPause;
   final VoidCallback onRecord;
@@ -1685,7 +1602,6 @@ class _ToolbarRow extends StatelessWidget {
     required this.pauseEnabled,
     required this.starting,
     required this.paused,
-    required this.elapsed,
     required this.onRetake,
     required this.onPause,
     required this.onRecord,
@@ -1735,7 +1651,6 @@ class _ToolbarRow extends StatelessWidget {
               isCurrentMode: !isAudio,
               active: isAudio ? false : active,
               starting: isAudio ? false : starting,
-              elapsed: isAudio ? Duration.zero : elapsed,
               onTap: isAudio ? onSelectVideo : onRecord,
             ),
           ),
@@ -1753,7 +1668,6 @@ class _ToolbarRow extends StatelessWidget {
               isCurrentMode: isAudio,
               active: isAudio ? active : false,
               starting: isAudio ? starting : false,
-              elapsed: isAudio ? elapsed : Duration.zero,
               onTap: isAudio ? onRecord : onSelectAudio,
             ),
           ),
@@ -1818,7 +1732,6 @@ class _RecordButton extends StatelessWidget {
   final bool isCurrentMode;
   final bool active;
   final bool starting;
-  final Duration elapsed;
   final VoidCallback onTap;
 
   const _RecordButton({
@@ -1828,17 +1741,13 @@ class _RecordButton extends StatelessWidget {
     required this.isCurrentMode,
     required this.active,
     required this.starting,
-    required this.elapsed,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final label = !active
-        ? modeLabel
-        : starting
-            ? AppStrings.text(lang, 'starting')
-            : formatRecordElapsed(elapsed);
+    // 计时已移到面板底行，这里只显示模式名（启动中显示启动状态）。
+    final label = starting ? AppStrings.text(lang, 'starting') : modeLabel;
     return GestureDetector(
       onTap: onTap,
       child: SizedBox(
