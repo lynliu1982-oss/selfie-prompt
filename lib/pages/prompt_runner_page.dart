@@ -46,11 +46,21 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   bool _settingsOpen = false;
   bool _languageOpen = false;
 
-  /// 提示词面板当前矩形（拖动中实时值）；null 时用设置里记住的比例，
-  /// 设置里也没有则贴底半屏。拖完把比例存回设置，下次打开还是这个样子。
+  /// 提示板当前矩形（拖动中实时值）；null 时用设置里记住的比例，
+  /// 设置里也没有则默认位（控制面板上方、左右各留 12）。
+  /// 只有提示板能移动/缩放，控制面板是独立组件固定在底部，不跟着动；
+  /// 提示板下沿始终停在控制面板上方。拖完把比例存回设置。
   Rect? _panelRect;
 
+  /// 底部控制区（收音条+控制面板+recording+进度条）实测高度，
+  /// 提示板下沿以它为界。先给个估值，量到真实高度后修正。
+  final _controlKey = GlobalKey();
+  double _controlHeight = 176;
+
+  double _maxBoardBottom(Size size) => size.height - _controlHeight - 8;
+
   Rect _effectivePanelRect(Size size) {
+    final maxBottom = _maxBoardBottom(size);
     final rect = _panelRect ??
         (_settings.hasPanelRect
             ? Rect.fromLTWH(
@@ -59,18 +69,22 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                 _settings.panelWidth! * size.width,
                 _settings.panelHeight! * size.height,
               )
-            : Rect.fromLTWH(0, size.height * 0.5, size.width, size.height * 0.5));
+            : Rect.fromLTWH(
+                12,
+                maxBottom -
+                    (size.height * 0.5 - _controlHeight).clamp(200.0, maxBottom),
+                size.width - 24,
+                (size.height * 0.5 - _controlHeight).clamp(200.0, maxBottom),
+              ));
     final width = rect.width.clamp(240.0, size.width);
-    final height = rect.height.clamp(200.0, size.height);
+    final height = rect.height.clamp(160.0, maxBottom);
     return Rect.fromLTWH(
       rect.left.clamp(-width + 80, size.width - 80),
-      rect.top.clamp(0.0, size.height - 80),
+      rect.top.clamp(0.0, maxBottom - height),
       width,
       height,
     );
   }
-
-  bool get _panelFloating => _panelRect != null || _settings.hasPanelRect;
 
   void _movePanel(Offset delta) {
     final size = MediaQuery.of(context).size;
@@ -78,7 +92,8 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     setState(() {
       _panelRect = Rect.fromLTWH(
         (rect.left + delta.dx).clamp(-rect.width + 80, size.width - 80),
-        (rect.top + delta.dy).clamp(0.0, size.height - 80),
+        (rect.top + delta.dy)
+            .clamp(0.0, _maxBoardBottom(size) - rect.height),
         rect.width,
         rect.height,
       );
@@ -92,8 +107,9 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
       _panelRect = Rect.fromLTWH(
         rect.left,
         rect.top,
-        (rect.width + delta.dx).clamp(240.0, size.width - rect.left),
-        (rect.height + delta.dy).clamp(200.0, size.height - rect.top),
+        (rect.width + delta.dx).clamp(240.0, size.width),
+        (rect.height + delta.dy)
+            .clamp(160.0, _maxBoardBottom(size) - rect.top),
       );
     });
   }
@@ -110,7 +126,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     ));
   }
 
-  /// 双击移动角标：面板回到贴底半屏默认位置。
+  /// 双击移动角标：提示板回到默认位置（控制面板上方）。
   void _resetPanel() {
     setState(() => _panelRect = null);
     _updateSettings(_settings.copyWith(clearPanelRect: true));
@@ -814,6 +830,13 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     // 录音模式：不显示镜头，全屏只放提示词。
     if (_controller.audioActive) return _buildAudioMode();
     final size = MediaQuery.of(context).size;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final box =
+          _controlKey.currentContext?.findRenderObject() as RenderBox?;
+      if (box != null && mounted && (box.size.height - _controlHeight).abs() > 0.5) {
+        setState(() => _controlHeight = box.size.height);
+      }
+    });
     final panelRect = _effectivePanelRect(size);
 
     return Scaffold(
@@ -881,26 +904,36 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
             ),
           ),
 
-          // 提示词面板：默认贴底半屏，左上角标拖动移动、右上角标拖动缩放，
-          // 位置大小记住（双击移动角标回到默认）。
+          // 提示板：只有它能移动/缩放（左上角标拖动、右上角标缩放，
+          // 双击移动角标回默认），下沿停在控制面板上方，四角圆角。
           Positioned.fromRect(
             rect: panelRect,
-            child: _PromptSheet(
+            child: _PromptBoard(
               controller: _controller,
               currentSentenceKey: _currentSentenceKey,
               fontSize: _settings.fontSize,
               sheetOpacity: _settings.sheetOpacity,
-              lang: _lang,
-              floating: _panelFloating,
               onMovePanel: _movePanel,
               onResizePanel: _resizePanel,
               onPanelDragEnd: _persistPanelRect,
               onResetPanel: _resetPanel,
+              onBackgroundTap: _closeSettings,
+            ),
+          ),
+
+          // 控制区：独立组件固定在底部，不随提示板移动/缩放。
+          Positioned(
+            left: 20,
+            right: 20,
+            bottom: 6,
+            child: _ControlColumn(
+              key: _controlKey,
+              controller: _controller,
+              lang: _lang,
               onPrimary: _onPrimary,
               onRecord: _toggleRecord,
               onAudioRecord: _enterAudioMode,
               onTogglePause: _togglePause,
-              onBackgroundTap: _closeSettings,
             ),
           ),
         ],
@@ -1237,73 +1270,92 @@ class _IconCircleButton extends StatelessWidget {
   }
 }
 
-/// 提示词面板：提示词列表、操作按钮和进度条。
-/// 左上角标按住拖动全屏移动，右上角标按住拖动改大小；
-/// floating 为 true（已拖离贴底默认位）时四角全圆角加一圈浅边。
-class _PromptSheet extends StatelessWidget {
+/// 提示板：只有提示词文字，左上角标拖动移动、右上角标拖动缩放，
+/// 四角圆角（含下沿），下沿停在控制面板上方。控制面板是独立组件，
+/// 不随提示板移动/缩放。
+class _PromptBoard extends StatelessWidget {
   final SelfiePromptController controller;
   final GlobalKey currentSentenceKey;
   final double fontSize;
-  final String lang;
-  final bool floating;
   final ValueChanged<Offset> onMovePanel;
   final ValueChanged<Offset> onResizePanel;
   final VoidCallback onPanelDragEnd;
   final VoidCallback onResetPanel;
-  final VoidCallback onPrimary;
-  final VoidCallback onRecord;
-  final VoidCallback onAudioRecord;
-  final VoidCallback onTogglePause;
   final VoidCallback? onBackgroundTap;
 
   /// 提示板黑色底色的深浅，来自全局设置里的滑轨（0–0.90，默认 0.30）。
   final double sheetOpacity;
 
-  const _PromptSheet({
+  const _PromptBoard({
     required this.controller,
     required this.currentSentenceKey,
     required this.fontSize,
-    required this.lang,
-    required this.floating,
     required this.onMovePanel,
     required this.onResizePanel,
     required this.onPanelDragEnd,
     required this.onResetPanel,
-    required this.onPrimary,
-    required this.onRecord,
-    required this.onAudioRecord,
-    required this.onTogglePause,
     this.onBackgroundTap,
     this.sheetOpacity = 0.30,
   });
 
   @override
   Widget build(BuildContext context) {
-    final radius = floating
-        ? BorderRadius.circular(24)
-        : const BorderRadius.vertical(top: Radius.circular(24));
+    const radius = BorderRadius.all(Radius.circular(24));
     return Stack(
       children: [
         Positioned.fill(
           child: Container(
             decoration: BoxDecoration(
-              // 浮层底色：全局设置里的提示板透明度滑轨（默认黑 30%）。
+              // 提示板底色：全局设置里的提示板透明度滑轨（默认黑 30%）。
               color: Colors.black.withValues(alpha: sheetOpacity),
               borderRadius: radius,
-              border: floating
-                  ? Border.all(color: const Color(0x2EFFFFFF))
-                  : null,
+              border: Border.all(color: const Color(0x2EFFFFFF)),
             ),
             child: ClipRRect(
               borderRadius: radius,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 6),
-                child: _buildContent(context),
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 14),
+                child: Stack(
+                  children: [
+                    GestureDetector(
+                      onTap: onBackgroundTap,
+                      onVerticalDragStart: controller.scroll.handleDragStart,
+                      onVerticalDragEnd: controller.scroll.handleDragEnd,
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          // 上下各留半个视口高，让第一行和最后一行也能居中。
+                          final centerPadding = constraints.maxHeight / 2;
+                          return SingleChildScrollView(
+                            controller: controller.scroll.scrollController,
+                            child: PromptSentenceList(
+                              model: controller.model,
+                              fontSize: fontSize,
+                              currentSentenceKey: currentSentenceKey,
+                              centerPadding: centerPadding,
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    // 固定黄标：钉在提示板正中间左侧，像一把标尺；
+                    // 文字滚动经过它，黄标本身不动。
+                    IgnorePointer(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          width: 3,
+                          height: fontSize * 1.6,
+                          color: kAccentYellow,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
-        // 左上角标：按住拖动移动面板，双击回到贴底默认位。
+        // 左上角标：按住拖动移动提示板，双击回到默认位。
         Positioned(
           top: 0,
           left: 0,
@@ -1314,7 +1366,7 @@ class _PromptSheet extends StatelessWidget {
             onDoubleTap: onResetPanel,
           ),
         ),
-        // 右上角标：按住拖动改面板大小。
+        // 右上角标：按住拖动改提示板大小。
         Positioned(
           top: 0,
           right: 0,
@@ -1327,49 +1379,34 @@ class _PromptSheet extends StatelessWidget {
       ],
     );
   }
+}
 
-  Widget _buildContent(BuildContext context) {
+/// 控制区：独立组件固定在底部（已录信息、收音条、控制面板、
+/// recording、进度条），不随提示板移动/缩放。
+class _ControlColumn extends StatelessWidget {
+  final SelfiePromptController controller;
+  final String lang;
+  final VoidCallback onPrimary;
+  final VoidCallback onRecord;
+  final VoidCallback onAudioRecord;
+  final VoidCallback onTogglePause;
+
+  const _ControlColumn({
+    super.key,
+    required this.controller,
+    required this.lang,
+    required this.onPrimary,
+    required this.onRecord,
+    required this.onAudioRecord,
+    required this.onTogglePause,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Expanded(
-              child: Stack(
-                children: [
-                  GestureDetector(
-                    onTap: onBackgroundTap,
-                    onVerticalDragStart: controller.scroll.handleDragStart,
-                    onVerticalDragEnd: controller.scroll.handleDragEnd,
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        // 上下各留半个视口高，让第一行和最后一行也能居中。
-                        final centerPadding = constraints.maxHeight / 2;
-                        return SingleChildScrollView(
-                          controller: controller.scroll.scrollController,
-                          child: PromptSentenceList(
-                            model: controller.model,
-                            fontSize: fontSize,
-                            currentSentenceKey: currentSentenceKey,
-                            centerPadding: centerPadding,
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  // 固定黄标：钉在提词板正中间左侧，像一把标尺；
-                  // 文字滚动经过它，黄标本身不动。
-                  IgnorePointer(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Container(
-                        width: 3,
-                        height: fontSize * 1.6,
-                        color: kAccentYellow,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
             if (controller.recordedPath != null) ...[
               const SizedBox(height: 8),
               Center(
