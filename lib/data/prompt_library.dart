@@ -77,6 +77,13 @@ class AppSettings {
   /// 默认提示词开关：开 = 首页有内置 150 字示例，可删；关 = 首页没有。
   final bool showDefaultPrompt;
 
+  /// 提示词面板位置/大小（占屏幕宽高的比例，0–1）；四个都为 null 时
+  /// 面板贴底半屏（默认）。左上角标拖动移动、右上角标拖动缩放后记住。
+  final double? panelLeft;
+  final double? panelTop;
+  final double? panelWidth;
+  final double? panelHeight;
+
   const AppSettings({
     this.fontSize = 24,
     this.mirror = true,
@@ -84,7 +91,17 @@ class AppSettings {
     this.language = 'system',
     this.sheetOpacity = 0.30,
     this.showDefaultPrompt = true,
+    this.panelLeft,
+    this.panelTop,
+    this.panelWidth,
+    this.panelHeight,
   });
+
+  bool get hasPanelRect =>
+      panelLeft != null &&
+      panelTop != null &&
+      panelWidth != null &&
+      panelHeight != null;
 
   AppSettings copyWith({
     double? fontSize,
@@ -93,6 +110,11 @@ class AppSettings {
     String? language,
     double? sheetOpacity,
     bool? showDefaultPrompt,
+    double? panelLeft,
+    double? panelTop,
+    double? panelWidth,
+    double? panelHeight,
+    bool clearPanelRect = false,
   }) =>
       AppSettings(
         fontSize: fontSize ?? this.fontSize,
@@ -101,6 +123,11 @@ class AppSettings {
         language: language ?? this.language,
         sheetOpacity: sheetOpacity ?? this.sheetOpacity,
         showDefaultPrompt: showDefaultPrompt ?? this.showDefaultPrompt,
+        panelLeft: clearPanelRect ? null : (panelLeft ?? this.panelLeft),
+        panelTop: clearPanelRect ? null : (panelTop ?? this.panelTop),
+        panelWidth: clearPanelRect ? null : (panelWidth ?? this.panelWidth),
+        panelHeight:
+            clearPanelRect ? null : (panelHeight ?? this.panelHeight),
       );
 
   Map<String, dynamic> toJson() => {
@@ -110,6 +137,10 @@ class AppSettings {
         'language': language,
         'sheetOpacity': sheetOpacity,
         'showDefaultPrompt': showDefaultPrompt,
+        'panelLeft': panelLeft,
+        'panelTop': panelTop,
+        'panelWidth': panelWidth,
+        'panelHeight': panelHeight,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
@@ -120,6 +151,10 @@ class AppSettings {
         sheetOpacity: ((json['sheetOpacity'] as num?)?.toDouble() ?? 0.30)
             .clamp(0.0, 0.90),
         showDefaultPrompt: json['showDefaultPrompt'] as bool? ?? true,
+        panelLeft: (json['panelLeft'] as num?)?.toDouble(),
+        panelTop: (json['panelTop'] as num?)?.toDouble(),
+        panelWidth: (json['panelWidth'] as num?)?.toDouble(),
+        panelHeight: (json['panelHeight'] as num?)?.toDouble(),
       );
 }
 

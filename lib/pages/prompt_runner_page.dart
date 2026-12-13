@@ -46,6 +46,76 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   bool _settingsOpen = false;
   bool _languageOpen = false;
 
+  /// 提示词面板当前矩形（拖动中实时值）；null 时用设置里记住的比例，
+  /// 设置里也没有则贴底半屏。拖完把比例存回设置，下次打开还是这个样子。
+  Rect? _panelRect;
+
+  Rect _effectivePanelRect(Size size) {
+    final rect = _panelRect ??
+        (_settings.hasPanelRect
+            ? Rect.fromLTWH(
+                _settings.panelLeft! * size.width,
+                _settings.panelTop! * size.height,
+                _settings.panelWidth! * size.width,
+                _settings.panelHeight! * size.height,
+              )
+            : Rect.fromLTWH(0, size.height * 0.5, size.width, size.height * 0.5));
+    final width = rect.width.clamp(240.0, size.width);
+    final height = rect.height.clamp(200.0, size.height);
+    return Rect.fromLTWH(
+      rect.left.clamp(-width + 80, size.width - 80),
+      rect.top.clamp(0.0, size.height - 80),
+      width,
+      height,
+    );
+  }
+
+  bool get _panelFloating => _panelRect != null || _settings.hasPanelRect;
+
+  void _movePanel(Offset delta) {
+    final size = MediaQuery.of(context).size;
+    final rect = _effectivePanelRect(size);
+    setState(() {
+      _panelRect = Rect.fromLTWH(
+        (rect.left + delta.dx).clamp(-rect.width + 80, size.width - 80),
+        (rect.top + delta.dy).clamp(0.0, size.height - 80),
+        rect.width,
+        rect.height,
+      );
+    });
+  }
+
+  void _resizePanel(Offset delta) {
+    final size = MediaQuery.of(context).size;
+    final rect = _effectivePanelRect(size);
+    setState(() {
+      _panelRect = Rect.fromLTWH(
+        rect.left,
+        rect.top,
+        (rect.width + delta.dx).clamp(240.0, size.width - rect.left),
+        (rect.height + delta.dy).clamp(200.0, size.height - rect.top),
+      );
+    });
+  }
+
+  void _persistPanelRect() {
+    final rect = _panelRect;
+    if (rect == null) return;
+    final size = MediaQuery.of(context).size;
+    _updateSettings(_settings.copyWith(
+      panelLeft: rect.left / size.width,
+      panelTop: rect.top / size.height,
+      panelWidth: rect.width / size.width,
+      panelHeight: rect.height / size.height,
+    ));
+  }
+
+  /// 双击移动角标：面板回到贴底半屏默认位置。
+  void _resetPanel() {
+    setState(() => _panelRect = null);
+    _updateSettings(_settings.copyWith(clearPanelRect: true));
+  }
+
   /// 齿轮下拉挂在 Overlay 上（盖在提词、浮层、原生预览之上），而不放在 Stack 里。
   /// 构建 41 只把下拉移到 Stack 最后，真机上语言网格还是会被提词压住点不到，
   /// 根因是 Stack 内层级敌不过提词滚动区与原生预览的合成顺序；Overlay 是全 App
@@ -748,7 +818,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     // 录音模式：不显示镜头，全屏只放提示词。
     if (_controller.audioActive) return _buildAudioMode();
     final size = MediaQuery.of(context).size;
-    final sheetHeight = size.height * 0.5;
+    final panelRect = _effectivePanelRect(size);
 
     return Scaffold(
       body: Stack(
@@ -775,11 +845,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
           // 设置下拉展开时，点预览区任意位置收起；返回键 / 齿轮 / 下拉面板
           // 在它之上，不会被遮罩截获。
           if (_settingsOpen)
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: sheetHeight,
+            Positioned.fill(
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: _closeSettings,
@@ -819,18 +885,21 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
             ),
           ),
 
-          // 底部磨砂浮层。
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: sheetHeight,
+          // 提示词面板：默认贴底半屏，左上角标拖动移动、右上角标拖动缩放，
+          // 位置大小记住（双击移动角标回到默认）。
+          Positioned.fromRect(
+            rect: panelRect,
             child: _PromptSheet(
               controller: _controller,
               currentSentenceKey: _currentSentenceKey,
               fontSize: _settings.fontSize,
               sheetOpacity: _settings.sheetOpacity,
               lang: _lang,
+              floating: _panelFloating,
+              onMovePanel: _movePanel,
+              onResizePanel: _resizePanel,
+              onPanelDragEnd: _persistPanelRect,
+              onResetPanel: _resetPanel,
               onPrimary: _onPrimary,
               onRecord: _toggleRecord,
               onAudioRecord: _enterAudioMode,
@@ -1006,41 +1075,47 @@ class _LightGlass extends StatelessWidget {
 /// 看着像方向反了；所以矩形改用对角线 LinearGradient（左下→右上），
 /// 亮峰正好落在右上、左下两个角上，与宽高比无关，其余两角和中心落在 0.5 处透明。
 /// radius 为空画圆环，否则画圆角矩形边线。
+/// color 为边线颜色（默认白；控制面板用黄色），断续的明暗节奏不变。
 class _LightEdgePainter extends CustomPainter {
   final double strokeWidth;
   final BorderRadius? radius;
+  final Color color;
 
-  const _LightEdgePainter({required this.strokeWidth, this.radius});
+  const _LightEdgePainter({
+    required this.strokeWidth,
+    this.radius,
+    this.color = Colors.white,
+  });
 
-  static const _lightGradient = SweepGradient(
-    colors: [
-      Color.fromRGBO(255, 255, 255, 0),
-      Color.fromRGBO(255, 255, 255, 0.35),
-      Color.fromRGBO(255, 255, 255, 1),
-      Color.fromRGBO(255, 255, 255, 0.35),
-      Color.fromRGBO(255, 255, 255, 0),
-      Color.fromRGBO(255, 255, 255, 0.35),
-      Color.fromRGBO(255, 255, 255, 1),
-      Color.fromRGBO(255, 255, 255, 0),
-    ],
-    stops: [0.0, 0.2, 0.375, 0.55, 0.7, 0.8, 0.875, 1.0],
-  );
+  SweepGradient get _lightGradient => SweepGradient(
+        colors: [
+          color.withValues(alpha: 0),
+          color.withValues(alpha: 0.35),
+          color.withValues(alpha: 1),
+          color.withValues(alpha: 0.35),
+          color.withValues(alpha: 0),
+          color.withValues(alpha: 0.35),
+          color.withValues(alpha: 1),
+          color.withValues(alpha: 0),
+        ],
+        stops: const [0.0, 0.2, 0.375, 0.55, 0.7, 0.8, 0.875, 1.0],
+      );
 
   // 矩形边线专用：左下（0.0）与右上（1.0）亮峰，其余两角和中心（0.5）透明；
   // 亮峰到 0.35 的衰减距离与圆环版一致。
-  static const _cornerLightGradient = LinearGradient(
-    begin: Alignment.bottomLeft,
-    end: Alignment.topRight,
-    colors: [
-      Color.fromRGBO(255, 255, 255, 1),
-      Color.fromRGBO(255, 255, 255, 0.35),
-      Color.fromRGBO(255, 255, 255, 0),
-      Color.fromRGBO(255, 255, 255, 0),
-      Color.fromRGBO(255, 255, 255, 0.35),
-      Color.fromRGBO(255, 255, 255, 1),
-    ],
-    stops: [0.0, 0.175, 0.35, 0.65, 0.825, 1.0],
-  );
+  LinearGradient get _cornerLightGradient => LinearGradient(
+        begin: Alignment.bottomLeft,
+        end: Alignment.topRight,
+        colors: [
+          color.withValues(alpha: 1),
+          color.withValues(alpha: 0.35),
+          color.withValues(alpha: 0),
+          color.withValues(alpha: 0),
+          color.withValues(alpha: 0.35),
+          color.withValues(alpha: 1),
+        ],
+        stops: const [0.0, 0.175, 0.35, 0.65, 0.825, 1.0],
+      );
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1069,10 +1144,13 @@ class _LightEdgePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _LightEdgePainter oldDelegate) =>
-      strokeWidth != oldDelegate.strokeWidth || radius != oldDelegate.radius;
+      strokeWidth != oldDelegate.strokeWidth ||
+      radius != oldDelegate.radius ||
+      color != oldDelegate.color;
 }
 
 /// 录像和录音控制面板共用的深灰磨砂底板（素板，不泛光、不呼吸）。
+/// 外围一圈黄色边线，明暗断续（右上、左下亮，其余渐隐），不连成实线。
 /// 录制中 / 已暂停都长一个样：状态改由按钮和底行计时表示
 /// （录制时底行显示计时，暂停时三角按钮变绿）。录像录音共用同一套。
 class _DarkGlass extends StatelessWidget {
@@ -1102,6 +1180,7 @@ class _DarkGlass extends StatelessWidget {
             foregroundPainter: const _LightEdgePainter(
               strokeWidth: 0.8,
               radius: radius,
+              color: AppColors.accent,
             ),
             child: DecoratedBox(
               decoration: const BoxDecoration(
@@ -1161,12 +1240,19 @@ class _IconCircleButton extends StatelessWidget {
   }
 }
 
-/// 下部磨砂浮层：提示词列表、操作按钮和进度条。
+/// 提示词面板：提示词列表、操作按钮和进度条。
+/// 左上角标按住拖动全屏移动，右上角标按住拖动改大小；
+/// floating 为 true（已拖离贴底默认位）时四角全圆角加一圈浅边。
 class _PromptSheet extends StatelessWidget {
   final SelfiePromptController controller;
   final GlobalKey currentSentenceKey;
   final double fontSize;
   final String lang;
+  final bool floating;
+  final ValueChanged<Offset> onMovePanel;
+  final ValueChanged<Offset> onResizePanel;
+  final VoidCallback onPanelDragEnd;
+  final VoidCallback onResetPanel;
   final VoidCallback onPrimary;
   final VoidCallback onRecord;
   final VoidCallback onAudioRecord;
@@ -1181,6 +1267,11 @@ class _PromptSheet extends StatelessWidget {
     required this.currentSentenceKey,
     required this.fontSize,
     required this.lang,
+    required this.floating,
+    required this.onMovePanel,
+    required this.onResizePanel,
+    required this.onPanelDragEnd,
+    required this.onResetPanel,
     required this.onPrimary,
     required this.onRecord,
     required this.onAudioRecord,
@@ -1191,13 +1282,57 @@ class _PromptSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-      child: Container(
-        // 浮层底色：全局设置里的提示板透明度滑轨（默认黑 30%）。
-        color: Colors.black.withValues(alpha: sheetOpacity),
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 6),
-        child: Column(
+    final radius = floating
+        ? BorderRadius.circular(24)
+        : const BorderRadius.vertical(top: Radius.circular(24));
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: Container(
+            decoration: BoxDecoration(
+              // 浮层底色：全局设置里的提示板透明度滑轨（默认黑 30%）。
+              color: Colors.black.withValues(alpha: sheetOpacity),
+              borderRadius: radius,
+              border: floating
+                  ? Border.all(color: const Color(0x2EFFFFFF))
+                  : null,
+            ),
+            child: ClipRRect(
+              borderRadius: radius,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 6),
+                child: _buildContent(context),
+              ),
+            ),
+          ),
+        ),
+        // 左上角标：按住拖动移动面板，双击回到贴底默认位。
+        Positioned(
+          top: 0,
+          left: 0,
+          child: _PanelHandle(
+            icon: Icons.open_with,
+            onDrag: onMovePanel,
+            onDragEnd: onPanelDragEnd,
+            onDoubleTap: onResetPanel,
+          ),
+        ),
+        // 右上角标：按住拖动改面板大小。
+        Positioned(
+          top: 0,
+          right: 0,
+          child: _PanelHandle(
+            icon: Icons.open_in_full,
+            onDrag: onResizePanel,
+            onDragEnd: onPanelDragEnd,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
+    return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(
@@ -1387,6 +1522,45 @@ class _PromptSheet extends StatelessWidget {
             const SizedBox(height: 6),
             _ProgressBar(controller: controller),
           ],
+    );
+  }
+}
+
+/// 面板角标：30px 深色半透明圆圈，命中区放大到 44px 好按。
+/// 按住拖动（移动/缩放），松手回调存位置；移动角标双击回默认位。
+class _PanelHandle extends StatelessWidget {
+  final IconData icon;
+  final ValueChanged<Offset> onDrag;
+  final VoidCallback onDragEnd;
+  final VoidCallback? onDoubleTap;
+
+  const _PanelHandle({
+    required this.icon,
+    required this.onDrag,
+    required this.onDragEnd,
+    this.onDoubleTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onPanUpdate: (details) => onDrag(details.delta),
+      onPanEnd: (_) => onDragEnd(),
+      onDoubleTap: onDoubleTap,
+      child: Container(
+        width: 44,
+        height: 44,
+        alignment: Alignment.center,
+        child: Container(
+          width: 30,
+          height: 30,
+          decoration: BoxDecoration(
+            color: const Color(0x8C000000),
+            shape: BoxShape.circle,
+            border: Border.all(color: const Color(0x80FFFFFF)),
+          ),
+          child: Icon(icon, color: Colors.white, size: 16),
         ),
       ),
     );
