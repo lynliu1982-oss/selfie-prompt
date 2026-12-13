@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../i18n/app_strings.dart';
+
 /// 一条提示词。
 class PromptItem {
   final String id;
@@ -19,7 +21,10 @@ class PromptItem {
 
   /// 句数（与展示分句规则一致）。
   int get sentenceCount {
-    final count = RegExp(r'[。！？!?\n；;]').allMatches(text).length;
+    final count = text
+        .split(RegExp(r'[。！？!?؟.\n；;]+'))
+        .where((piece) => piece.trim().isNotEmpty)
+        .length;
     return count == 0 ? 1 : count;
   }
 
@@ -147,7 +152,8 @@ class PromptLibrary extends ChangeNotifier {
     List<PromptItem> items;
     if (rawItems == null) {
       // 首次安装：默认提示词开关开着才注入示例，关着首页就是空的。
-      items = settings.showDefaultPrompt ? [_sample()] : [];
+      // 示例语言跟着解析后的系统/App 语言走。
+      items = settings.showDefaultPrompt ? [_sampleFor(settings)] : [];
     } else {
       items = (jsonDecode(rawItems) as List)
           .map((e) => PromptItem.fromJson(e as Map<String, dynamic>))
@@ -155,7 +161,9 @@ class PromptLibrary extends ChangeNotifier {
     }
 
     final library = PromptLibrary._(prefs, items, settings);
-    if (rawItems == null) await library._persistItems();
+    // 系统语言变了、或旧版只有中文示例时，没改过的示例在启动时换成当前语言。
+    final sampleSynced = library._syncBuiltInSampleLanguage();
+    if (rawItems == null || sampleSynced) await library._persistItems();
     return library;
   }
 
@@ -191,13 +199,17 @@ class PromptLibrary extends ChangeNotifier {
   Future<void> updateSettings(AppSettings settings) async {
     _settings = settings;
     await _prefs.setString(_kSettings, jsonEncode(settings.toJson()));
+    // 语言切换时，没改过的内置示例跟着换；改过的保留，删掉的不复活。
+    if (_syncBuiltInSampleLanguage()) {
+      await _persistItems();
+    }
     notifyListeners();
   }
 
   /// 恢复示例提示词（重复调用不会产生重复项，按固定 id）。
   /// 恢复时默认提示词开关跟着开，保持两边一致。
   Future<void> restoreSample() async {
-    await upsert(_sample());
+    await upsert(_sampleFor(_settings));
     if (!_settings.showDefaultPrompt) {
       await updateSettings(_settings.copyWith(showDefaultPrompt: true));
     }
@@ -208,11 +220,37 @@ class PromptLibrary extends ChangeNotifier {
         jsonEncode(_items.map((e) => e.toJson()).toList()),
       );
 
-  /// 默认提示词示例：正好 150 字（不含标点），只在首页库里出现，设置页不展示全文。
-  static PromptItem _sample() => PromptItem(
-        id: 'sample-self-intro',
-        title: '自我介绍',
-        text: '大家好，欢迎来到我的频道，我是你们的新朋友。今天想和大家聊聊，我为什么开始拍视频。其实我一直喜欢记录生活，喜欢把看到的风景，听到的故事，还有遇到的人，都用镜头留下来。拍视频对我来说，不只是记录，更是一种分享。希望我的视频，能给你带来一点快乐，一点启发，或者一点陪伴。如果你喜欢这样的内容，记得点个关注，点个赞，我们下期再见。期待和你们一起成长。',
-        updatedAt: DateTime(2026, 1, 1),
-      );
+  /// 把没改过的内置示例同步成当前语言；返回是否真的换了文案。
+  bool _syncBuiltInSampleLanguage() {
+    final index = _items.indexWhere((e) => e.id == 'sample-self-intro');
+    if (index < 0) return false;
+    final current = _items[index];
+    if (!AppStrings.isBuiltInSample(current.title, current.text)) {
+      return false;
+    }
+    final target = _sampleFor(_settings);
+    if (current.title == target.title && current.text == target.text) {
+      return false;
+    }
+    _items[index] = PromptItem(
+      id: current.id,
+      title: target.title,
+      text: target.text,
+      updatedAt: current.updatedAt,
+    );
+    return true;
+  }
+
+  /// 默认提示词示例：语言跟着解析后的系统/App 语言走。
+  /// 中文正文正好 150 字（不含标点）；只在首页库里出现，设置页不展示全文。
+  static PromptItem _sampleFor(AppSettings settings) {
+    final sample =
+        AppStrings.samplePrompt(AppStrings.resolve(settings.language));
+    return PromptItem(
+      id: 'sample-self-intro',
+      title: sample.title,
+      text: sample.body,
+      updatedAt: DateTime(2026, 1, 1),
+    );
+  }
 }

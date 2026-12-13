@@ -696,7 +696,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                                           : _t('audioNotStarted'),
                                   style: const TextStyle(
                                     color: Colors.white,
-                                    fontSize: 16,
+                                    fontSize: 14,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
@@ -1350,7 +1350,7 @@ class _PromptSheet extends StatelessWidget {
                         AppStrings.text(lang, 'startingVideo'),
                         style: const TextStyle(
                           color: Colors.white,
-                          fontSize: 16,
+                          fontSize: 14,
                           fontWeight: FontWeight.w600,
                         ),
                       );
@@ -1375,7 +1375,7 @@ class _PromptSheet extends StatelessWidget {
                               : '${AppStrings.text(lang, 'recording')} ${formatRecordElapsed(controller.recordElapsed)}',
                           style: const TextStyle(
                             color: Colors.white,
-                            fontSize: 20,
+                            fontSize: 14,
                             fontWeight: FontWeight.w700,
                           ),
                         ),

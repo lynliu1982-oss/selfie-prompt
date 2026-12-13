@@ -72,6 +72,75 @@ class AppStrings {
     return value;
   }
 
+  /// 内置默认提示词：标题和正文都跟着解析后的界面语言走。
+  /// 中文正文正好 150 字（不含标点），其他语言按相近朗读时长写。
+  static ({String title, String body}) samplePrompt(String lang) =>
+      _samplePrompts[lang] ?? _samplePrompts['en']!;
+
+  /// 这条是不是没改过的内置示例（含旧版中文示例）。
+  /// 只有没改过的示例才随语言切换自动换文案，用户改过的不覆盖。
+  static bool isBuiltInSample(String title, String body) {
+    if (title == _legacySampleTitle && body == _legacySampleBody) {
+      return true;
+    }
+    return _samplePrompts.values
+        .any((sample) => sample.title == title && sample.body == body);
+  }
+
+  static const _legacySampleTitle = '自我介绍';
+  static const _legacySampleBody = '大家好，欢迎来到我的自拍介绍。\n'
+      '今天想和你聊聊我最近在做的项目。\n'
+      '我平时喜欢拍照、剪辑视频，也乐于尝试新的工具。\n'
+      '如果你喜欢这类内容，记得点个关注。\n'
+      '我们下期再见，拜拜。';
+
+  static const Map<String, ({String title, String body})> _samplePrompts = {
+    'zh': (
+      title: '自我介绍',
+      body: '大家好，欢迎来到我的频道，我是你们的新朋友。今天想和大家聊聊，我为什么开始拍视频。其实我一直喜欢记录生活，喜欢把看到的风景，听到的故事，还有遇到的人，都用镜头留下来。拍视频对我来说，不只是记录，更是一种分享。希望我的视频，能给你带来一点快乐，一点启发，或者一点陪伴。如果你喜欢这样的内容，记得点个关注，点个赞，我们下期再见。期待和你们一起成长。',
+    ),
+    'zh-Hant': (
+      title: '自我介紹',
+      body: '大家好，歡迎來到我的頻道，我是你們的新朋友。今天想和大家聊聊，我為什麼開始拍影片。其實我一直喜歡記錄生活，喜歡把看到的風景，聽到的故事，還有遇到的人，都用鏡頭留下來。拍影片對我來說，不只是記錄，更是一種分享。希望我的影片，能給你帶來一點快樂，一點啟發，或者一點陪伴。如果你喜歡這樣的內容，記得點個關注，點個讚，我們下期再見。期待和你們一起成長。',
+    ),
+    'en': (
+      title: 'Self-introduction',
+      body: 'Hi everyone, welcome to my channel, and thanks for stopping by. Today I want to share why I started making videos. I have always loved recording everyday life: the places I visit, the stories I hear, and the people I meet along the way. For me, filming is not only about keeping memories, but also about sharing them. I hope these videos bring you a little joy, a new idea, or simply good company. If you enjoy this, follow along, and I will see you in the next one. Let us grow together.',
+    ),
+    'ja': (
+      title: '自己紹介',
+      body: '皆さん、こんにちは。私のチャンネルへようこそ。今日は、私が動画を始めた理由をお話しします。訪れた場所、聞いた話、出会った人々など、日々の暮らしを記録することが大好きです。私にとって撮影は、思い出を残すだけでなく、誰かと分かち合うことでもあります。この動画が、少しの楽しさや新しい発見、ほっとする時間になればうれしいです。よければフォローして、次回も見に来てください。一緒に成長していきましょう。',
+    ),
+    'ko': (
+      title: '자기소개',
+      body: '안녕하세요, 제 채널에 오신 것을 환영합니다. 오늘은 제가 왜 영상을 만들기 시작했는지 이야기해 보려고 합니다. 저는 방문한 장소, 들은 이야기, 만난 사람들처럼 일상의 순간을 기록하는 것을 좋아합니다. 저에게 촬영은 추억을 남기는 것뿐 아니라, 그 추억을 다른 사람과 나누는 일이기도 합니다. 이 영상이 여러분에게 작은 즐거움이나 새로운 생각, 편안한 시간을 드릴 수 있으면 좋겠습니다. 마음에 드셨다면 팔로우해 주시고, 다음 영상에서 만나요. 함께 성장해 나가요.',
+    ),
+    'es': (
+      title: 'Presentación',
+      body: 'Hola a todos, bienvenidos a mi canal y gracias por estar aquí. Hoy quiero contarles por qué empecé a hacer videos. Siempre me ha gustado guardar los momentos de la vida: los lugares que visito, las historias que escucho y las personas que conozco. Para mí, grabar no es solo conservar recuerdos, también es compartirlos. Espero que estos videos les traigan un poco de alegría, una idea nueva o simplemente buena compañía. Si les gusta este contenido, síganme y nos vemos en el próximo video. Crezcamos juntos.',
+    ),
+    'fr': (
+      title: 'Présentation',
+      body: 'Bonjour à tous, bienvenue sur ma chaîne et merci d’être là. Aujourd’hui, je veux vous raconter pourquoi j’ai commencé à faire des vidéos. J’ai toujours aimé garder une trace du quotidien : les lieux que je visite, les histoires que j’entends et les personnes que je rencontre. Pour moi, filmer, ce n’est pas seulement conserver des souvenirs, c’est aussi les partager. J’espère que ces vidéos vous apporteront un peu de joie, une idée nouvelle ou simplement un bon moment. Si ce contenu vous plaît, abonnez-vous et à la prochaine vidéo. Grandissons ensemble.',
+    ),
+    'de': (
+      title: 'Meine Vorstellung',
+      body: 'Hallo zusammen, willkommen auf meinem Kanal und danke, dass ihr dabei seid. Heute möchte ich erzählen, warum ich angefangen habe, Videos zu machen. Ich habe schon immer gern Momente aus dem Alltag festgehalten: Orte, die ich besuche, Geschichten, die ich höre, und Menschen, denen ich begegne. Für mich bedeutet Filmen nicht nur, Erinnerungen zu bewahren, sondern sie auch zu teilen. Ich hoffe, diese Videos bringen euch ein wenig Freude, eine neue Idee oder einfach gute Gesellschaft. Wenn euch das gefällt, folgt mir und wir sehen uns im nächsten Video. Wachsen wir gemeinsam.',
+    ),
+    'pt': (
+      title: 'Apresentação',
+      body: 'Olá, pessoal, sejam bem-vindos ao meu canal, agradeço a visita. Hoje quero contar por que comecei a fazer vídeos. Sempre gostei de registrar os momentos da vida: os lugares que visito, as histórias que ouço e as pessoas que conheço. Para mim, filmar não é só guardar lembranças, também é compartilhá-las. Espero que estes vídeos tragam um pouco de alegria, uma ideia nova ou simplesmente uma boa companhia. Se gostarem deste conteúdo, sigam-me e até o próximo vídeo. Vamos crescer juntos.',
+    ),
+    'ru': (
+      title: 'О себе',
+      body: 'Всем привет, добро пожаловать на мой канал, спасибо, что вы здесь. Сегодня я хочу рассказать, почему я снимаю видео. Мне всегда нравилось сохранять моменты жизни: места, где я бываю, истории, которые слышу, и людей, которых встречаю. Для меня съёмка — это не только хранить воспоминания, но и делиться ими. Надеюсь, эти видео принесут вам немного радости, новую мысль или просто хорошее настроение. Если вам нравится такой контент, подписывайтесь, и увидимся в следующем видео. Давайте расти вместе.',
+    ),
+    'ar': (
+      title: 'تعريف بنفسي',
+      body: 'مرحبا بالجميع، أهلا بكم في قناتي، وشكرا لوجودكم هنا. اليوم أريد أن أحدثكم عن سبب بدئي في صنع مقاطع الفيديو. لطالما أحببت توثيق لحظات الحياة: الأماكن التي أزورها، والقصص التي أسمعها، والأشخاص الذين أقابلهم. بالنسبة لي، التصوير ليس فقط حفظا للذكريات، بل هو أيضا مشاركة لها مع الآخرين. آمل أن تمنحكم هذه المقاطع قليلا من الفرح، أو فكرة جديدة، أو رفقة طيبة. إذا أعجبكم هذا المحتوى، فتابعوني، وأراكم في المقطع القادم. لننمو معا.',
+    ),
+  };
+
   static const Map<String, Map<String, String>> _table = {
     'zh': {
       'retake': '重来',

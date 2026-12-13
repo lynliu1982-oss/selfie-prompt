@@ -96,7 +96,7 @@ class PromptTextModel extends ChangeNotifier {
     return PromptCharState.unread;
   }
 
-  static final RegExp _enders = RegExp(r'[。！？!?\n；;]');
+  static final RegExp _enders = RegExp(r'[。！？!?؟.\n；;]');
 
   static List<PromptSegment> _buildSegments(String text) {
     final segments = <PromptSegment>[];
@@ -106,7 +106,11 @@ class PromptTextModel extends ChangeNotifier {
     for (var i = 0; i < text.length; i++) {
       final ch = text[i];
       buffer.write(ch);
-      final isEnd = _enders.hasMatch(ch) || i == text.length - 1;
+      // 连续句末符号（如 "..."、"。\n"）并入同一句，不切出空句。
+      final nextIsEnder =
+          i + 1 < text.length && _enders.hasMatch(text[i + 1]);
+      final isEnd =
+          (_enders.hasMatch(ch) && !nextIsEnder) || i == text.length - 1;
       if (isEnd) {
         final piece = buffer.toString();
         final len = TextNormalizer.normalize(piece).length;

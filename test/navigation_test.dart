@@ -17,7 +17,10 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({
+      // 默认示例跟随语言，测试固定简体中文，标题才是「自我介绍」。
+      'prompt_library_settings': '{"language":"zh-Hans"}',
+    });
     const channel = MethodChannel('selfie_prompt/capture');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {

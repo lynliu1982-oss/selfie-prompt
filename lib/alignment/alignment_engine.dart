@@ -226,7 +226,7 @@ class AlignmentEngine {
       _segIndex >= _segmentStart.length ? targetCount : _segmentStart[_segIndex];
 
   static List<String> _split(String text) =>
-      text.split(RegExp(r'[。！？!?\n；;]+'));
+      text.split(RegExp(r'[。！？!?؟.\n；;]+'));
 
   static List<List<String>> _splitNormalized(String text) =>
       _split(text).map(TextNormalizer.normalize).toList();

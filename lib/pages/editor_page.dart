@@ -50,7 +50,8 @@ class _EditorPageState extends State<EditorPage> {
   String get _effectiveTitle {
     final t = _title.text.trim();
     if (t.isNotEmpty) return t;
-    final firstLine = _body.text.trim().split(RegExp(r'[\n。！？!?]')).first.trim();
+    final firstLine =
+        _body.text.trim().split(RegExp(r'[\n。！？!?؟.]')).first.trim();
     if (firstLine.isEmpty) return _t('untitledPrompt');
     return firstLine.length > 12 ? firstLine.substring(0, 12) : firstLine;
   }
@@ -66,7 +67,10 @@ class _EditorPageState extends State<EditorPage> {
 
   @override
   Widget build(BuildContext context) {
-    final count = RegExp(r'[。！？!?\n；;]').allMatches(_body.text).length;
+    final count = _body.text
+        .split(RegExp(r'[。！？!?؟.\n；;]+'))
+        .where((piece) => piece.trim().isNotEmpty)
+        .length;
 
     return Scaffold(
       appBar: AppBar(
