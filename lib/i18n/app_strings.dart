@@ -547,7 +547,7 @@ class AppStrings {
       'audioRecordStartTimeout': 'Audio recording did not start within 5 seconds. Check microphone permission and retry.',
       'switchBusy': 'Cannot switch camera while recording. Stop first.',
       'unknownSize': 'Unknown size',
-      'appTitle': 'Selfie Prompt',
+      'appTitle': 'Teleprompter',
       'hintCompleted': 'Finished reading — tap “Read again” to start over.',
       'hintDenied': 'Speech recognition permission is off — tap “Next sentence” to advance manually.',
       'hintUnavailable': 'This device does not support speech recognition — tap “Next sentence” to advance manually.',
