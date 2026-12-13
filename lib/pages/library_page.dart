@@ -108,7 +108,7 @@ class _LibraryPageState extends State<LibraryPage>
   Future<void> _showItemMenu(PromptItem item) async {
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: AppColors.surface,
+      backgroundColor: AppColors.homeCard,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -117,8 +117,8 @@ class _LibraryPageState extends State<LibraryPage>
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: const Icon(Icons.edit_outlined),
-              title: Text(_t('edit')),
+              leading: const Icon(Icons.edit_outlined, color: AppColors.homeText),
+              title: Text(_t('edit'), style: const TextStyle(color: AppColors.homeText)),
               onTap: () {
                 Navigator.of(context).pop();
                 _edit(item);
@@ -142,9 +142,9 @@ class _LibraryPageState extends State<LibraryPage>
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        title: Text(_t('deletePromptTitle'), style: const TextStyle(fontSize: 17)),
-        content: Text(_t('deletePromptContent', {'t': item.title})),
+        backgroundColor: AppColors.homeCard,
+        title: Text(_t('deletePromptTitle'), style: const TextStyle(fontSize: 17, color: AppColors.homeText)),
+        content: Text(_t('deletePromptContent', {'t': item.title}), style: const TextStyle(color: AppColors.homeTextSecondary)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -165,6 +165,7 @@ class _LibraryPageState extends State<LibraryPage>
     final items = widget.library.items;
 
     return Scaffold(
+      backgroundColor: AppColors.homeBackground,
       floatingActionButton: _tabIndex == 0
           ? FloatingActionButton.extended(
               onPressed: _create,
@@ -187,12 +188,14 @@ class _LibraryPageState extends State<LibraryPage>
                       style: const TextStyle(
                         fontSize: 26,
                         fontWeight: FontWeight.w700,
+                        color: AppColors.homeText,
                       ),
                     ),
                   ),
                   IconButton(
                     onPressed: _openSettings,
-                    icon: const Icon(Icons.settings_outlined),
+                    icon: const Icon(Icons.settings_outlined,
+                        color: AppColors.homeText),
                     tooltip: _t('settings'),
                   ),
                 ],
@@ -201,8 +204,8 @@ class _LibraryPageState extends State<LibraryPage>
             TabBar(
               controller: _tabController,
               indicatorColor: AppColors.accent,
-              labelColor: Colors.white,
-              unselectedLabelColor: AppColors.textSecondary,
+              labelColor: AppColors.homeText,
+              unselectedLabelColor: AppColors.homeTextSecondary,
               tabs: [
                 Tab(text: _t('libraryTitle')),
                 Tab(text: _t('savedTab')),
@@ -259,7 +262,7 @@ class _PromptCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: AppColors.surface,
+      color: AppColors.homeCard,
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
@@ -291,6 +294,7 @@ class _PromptCard extends StatelessWidget {
                       style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
+                        color: AppColors.homeText,
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -300,7 +304,7 @@ class _PromptCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 12,
-                        color: AppColors.textTertiary,
+                        color: AppColors.homeTextTertiary,
                         height: 1.4,
                       ),
                     ),
@@ -310,7 +314,7 @@ class _PromptCard extends StatelessWidget {
                           {'n': item.sentenceCount.toString()}),
                       style: const TextStyle(
                         fontSize: 11,
-                        color: AppColors.textSecondary,
+                        color: AppColors.homeTextSecondary,
                       ),
                     ),
                   ],
@@ -319,7 +323,7 @@ class _PromptCard extends StatelessWidget {
               IconButton(
                 onPressed: onMenu,
                 icon: const Icon(Icons.more_horiz, size: 20),
-                color: AppColors.textSecondary,
+                color: AppColors.homeTextSecondary,
               ),
             ],
           ),
@@ -343,17 +347,17 @@ class _EmptyState extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(Icons.article_outlined, size: 48, color: Colors.white24),
+            const Icon(Icons.article_outlined, size: 48, color: AppColors.homeTextTertiary),
             const SizedBox(height: 16),
             Text(
               AppStrings.text(lang, 'noPrompts'),
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.homeText),
             ),
             const SizedBox(height: 8),
             Text(
               AppStrings.text(lang, 'noPromptsHint'),
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+              style: const TextStyle(fontSize: 13, color: AppColors.homeTextSecondary),
             ),
             const SizedBox(height: 20),
             OutlinedButton(

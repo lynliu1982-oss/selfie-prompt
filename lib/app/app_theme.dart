@@ -11,6 +11,13 @@ class AppColors {
   static const textSecondary = Color(0xB3FFFFFF);
   static const textTertiary = Color(0x66FFFFFF);
   static const danger = Color(0xFFFF453A);
+
+  /// 主页浅色：浅灰底 + 白卡片 + 深灰字（拍摄页仍是深色）。
+  static const homeBackground = Color(0xFFF2F2F7);
+  static const homeCard = Colors.white;
+  static const homeText = Color(0xFF2C2C2E);
+  static const homeTextSecondary = Color(0xFF6E6E73);
+  static const homeTextTertiary = Color(0xFF8E8E93);
 }
 
 ThemeData buildAppTheme() {

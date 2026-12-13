@@ -106,7 +106,7 @@ class _SavedPageState extends State<SavedPage> {
             child: Text(
               _t('noSavedYet'),
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.6),
+              style: const TextStyle(fontSize: 13, color: AppColors.homeTextSecondary, height: 1.6),
             ),
           ),
         ],
@@ -131,7 +131,7 @@ class _FolderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: AppColors.surface,
+      color: AppColors.homeCard,
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
@@ -159,6 +159,7 @@ class _FolderCard extends StatelessWidget {
                       style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
+                        color: AppColors.homeText,
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -166,7 +167,7 @@ class _FolderCard extends StatelessWidget {
                       subtitle,
                       style: const TextStyle(
                         fontSize: 12,
-                        color: AppColors.textTertiary,
+                        color: AppColors.homeTextTertiary,
                       ),
                     ),
                   ],
@@ -239,12 +240,16 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
     final value = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        title: Text(_t('recordLocation'), style: const TextStyle(fontSize: 17)),
+        backgroundColor: AppColors.homeCard,
+        title: Text(_t('recordLocation'), style: const TextStyle(fontSize: 17, color: AppColors.homeText)),
         content: TextField(
           controller: controller,
           autofocus: true,
-          decoration: InputDecoration(hintText: _t('locationHint')),
+          style: const TextStyle(color: AppColors.homeText),
+          decoration: InputDecoration(
+            hintText: _t('locationHint'),
+            hintStyle: const TextStyle(color: AppColors.homeTextTertiary),
+          ),
         ),
         actions: [
           TextButton(
@@ -273,10 +278,10 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: AppColors.surface,
+        backgroundColor: AppColors.homeCard,
         title: Text(
           _t(_isVideo ? 'deleteVideoTitle' : 'deleteAudioTitle'),
-          style: const TextStyle(fontSize: 17),
+          style: const TextStyle(fontSize: 17, color: AppColors.homeText),
         ),
         content: Text(
           _isVideo
@@ -284,6 +289,7 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                   ? _t('deleteVideoAlbum')
                   : _t('deleteVideoNoAlbum'))
               : _t('deleteAudioContent'),
+          style: const TextStyle(color: AppColors.homeTextSecondary),
         ),
         actions: [
           TextButton(
@@ -318,8 +324,18 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: AppColors.homeBackground,
       appBar: AppBar(
-        title: Text(_t(_isVideo ? 'savedVideos' : 'savedAudios')),
+        backgroundColor: AppColors.homeBackground,
+        foregroundColor: AppColors.homeText,
+        title: Text(
+          _t(_isVideo ? 'savedVideos' : 'savedAudios'),
+          style: const TextStyle(
+            color: AppColors.homeText,
+            fontSize: 17,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
       ),
       body: SafeArea(
         child: _items.isEmpty
@@ -328,7 +344,7 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                   _t(_isVideo ? 'noSavedVideos' : 'noSavedAudios'),
                   style: const TextStyle(
                     fontSize: 15,
-                    color: AppColors.textSecondary,
+                    color: AppColors.homeTextSecondary,
                   ),
                 ),
               )
@@ -365,7 +381,7 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                     Duration(milliseconds: (item.duration * 1000).round()),
                   );
                   return Material(
-                    color: AppColors.surface,
+                    color: AppColors.homeCard,
                     borderRadius: BorderRadius.circular(16),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(16),
@@ -399,6 +415,7 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                                     style: const TextStyle(
                                       fontSize: 16,
                                       fontWeight: FontWeight.w600,
+                                      color: AppColors.homeText,
                                     ),
                                   ),
                                   const SizedBox(height: 4),
@@ -409,7 +426,7 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                       fontSize: 12,
-                                      color: AppColors.textTertiary,
+                                      color: AppColors.homeTextTertiary,
                                     ),
                                   ),
                                   const SizedBox(height: 2),
@@ -421,7 +438,7 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
                                         fontSize: 12,
-                                        color: AppColors.textTertiary,
+                                        color: AppColors.homeTextTertiary,
                                       ),
                                     ),
                                   ),
@@ -431,7 +448,7 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                             IconButton(
                               onPressed: () => _confirmDelete(item),
                               icon: const Icon(Icons.delete_outline, size: 20),
-                              color: AppColors.textSecondary,
+                              color: AppColors.homeTextSecondary,
                               tooltip: _t('delete'),
                             ),
                           ],
@@ -488,7 +505,7 @@ class _VideoTileState extends State<_VideoTile> {
       children: [
         Expanded(
           child: Material(
-            color: AppColors.surface,
+            color: AppColors.homeCard,
             borderRadius: BorderRadius.circular(12),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
@@ -504,7 +521,7 @@ class _VideoTileState extends State<_VideoTile> {
                         return Image.memory(bytes, fit: BoxFit.cover);
                       }
                       return Container(
-                        color: AppColors.surface,
+                        color: AppColors.homeCard,
                         child: const Center(
                           child: Icon(
                             Icons.play_circle_outline,
@@ -575,7 +592,7 @@ class _VideoTileState extends State<_VideoTile> {
         const SizedBox(height: 4),
         Text(
           _formatSavedTime(widget.item.createdAtMs, widget.lang),
-          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.homeText),
         ),
         GestureDetector(
           onTap: widget.onEditLocation,
@@ -585,7 +602,7 @@ class _VideoTileState extends State<_VideoTile> {
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               fontSize: 11,
-              color: AppColors.textSecondary,
+              color: AppColors.homeTextSecondary,
             ),
           ),
         ),

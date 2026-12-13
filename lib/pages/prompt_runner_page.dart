@@ -1149,8 +1149,9 @@ class _LightEdgePainter extends CustomPainter {
       color != oldDelegate.color;
 }
 
-/// 录像和录音控制面板共用的深灰磨砂底板（素板，不泛光、不呼吸）。
-/// 外围一圈黄色边线，明暗断续（右上、左下亮，其余渐隐），不连成实线。
+/// 录像和录音控制面板共用的磨砂底板（素板，不泛光、不呼吸）。
+/// 底色是左上角返回箭头按钮的灰（#8E8E93），透明度保持原渐变
+/// （上 0x70、下 0x88）；外围一圈黄色边线，明暗断续，不连成实线。
 /// 录制中 / 已暂停都长一个样：状态改由按钮和底行计时表示
 /// （录制时底行显示计时，暂停时三角按钮变绿）。录像录音共用同一套。
 class _DarkGlass extends StatelessWidget {
@@ -1188,7 +1189,7 @@ class _DarkGlass extends StatelessWidget {
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [Color(0x702E3038), Color(0x88222630)],
+                  colors: [Color(0x708E8E93), Color(0x888E8E93)],
                 ),
               ),
               child: child,
