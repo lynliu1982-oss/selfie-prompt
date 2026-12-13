@@ -16,6 +16,7 @@ import '../data/saved_recordings.dart';
 import '../diag/diag_log.dart';
 import '../i18n/app_strings.dart';
 import '../prompt/prompt_text_view.dart';
+import 'playback_page.dart';
 
 /// 提词页：全屏前置相机（原生 PlatformView）+ 底部磨砂浮层提示词。
 class PromptRunnerPage extends StatefulWidget {
@@ -275,31 +276,23 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     }
   }
 
-  /// 停止后确认保存：必须二选一，点框外不关闭；返回 true=保存，false=取消。
-  Future<bool> _confirmSave({
-    required String title,
-    required String content,
+  /// 录完进回放页：从头播放，画面下左放弃、右存储；返回 true=存储。
+  Future<bool> _showPlayback({
+    required String path,
+    required bool isAudio,
+    required double durationSeconds,
   }) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        title: Text(title, style: const TextStyle(fontSize: 17)),
-        content: Text(content),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(_t('cancel')),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(_t('save')),
-          ),
-        ],
+    final decision = await Navigator.of(context).push<PlaybackDecision>(
+      MaterialPageRoute(
+        builder: (_) => PlaybackPage(
+          path: path,
+          isAudio: isAudio,
+          durationSeconds: durationSeconds,
+          lang: _lang,
+        ),
       ),
     );
-    return ok == true;
+    return decision == PlaybackDecision.store;
   }
 
   Future<void> _deleteFile(String path) async {
@@ -326,13 +319,10 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
       if (_controller.isRecording) {
         final video = await _controller.stopRecording();
         if (video != null && mounted) {
-          final size = formatFileSize(video.fileSizeBytes, _lang);
-          final save = await _confirmSave(
-            title: _t('saveVideoTitle'),
-            content: _t('saveVideoContent', {
-              'd': video.duration.toStringAsFixed(1),
-              's': size,
-            }),
+          final save = await _showPlayback(
+            path: video.path,
+            isAudio: false,
+            durationSeconds: video.duration,
           );
           if (!mounted) return;
           if (save) {
@@ -409,13 +399,10 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
       if (_controller.isAudioRecording) {
         final audio = await _controller.stopAudioRecording();
         if (audio != null && mounted) {
-          final size = formatFileSize(audio.fileSizeBytes, _lang);
-          final save = await _confirmSave(
-            title: _t('saveAudioTitle'),
-            content: _t('saveAudioContent', {
-              'd': audio.duration.toStringAsFixed(1),
-              's': size,
-            }),
+          final save = await _showPlayback(
+            path: audio.path,
+            isAudio: true,
+            durationSeconds: audio.duration,
           );
           if (!mounted) return;
           if (save) {
@@ -461,7 +448,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   }
 
   /// 重来：提示词回到开头、计时清零，重新开始录。
-  /// 正在录音时先走正常停止（弹保存确认），停完再回到开头；
+  /// 正在录音时先走正常停止（进回放页放弃/存储），停完再回到开头；
   /// 启动中不打断，只提示等一下。
   Future<void> _restartPrompt() async {
     if (_controller.isAudioStarting) {

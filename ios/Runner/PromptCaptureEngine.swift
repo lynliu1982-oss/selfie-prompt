@@ -1924,6 +1924,7 @@ final class PromptCaptureBridge: NSObject {
         eventChannel?.setStreamHandler(self)
 
         registrar.register(PromptPreviewFactory(engine: engine), withId: "selfie_prompt/preview")
+        registrar.register(PromptPlaybackFactory(messenger: messenger), withId: "selfie_prompt/playback")
 
         engine.onEvent = { [weak self] event in
             self?.eventSink?(event)
@@ -2190,5 +2191,125 @@ private final class PromptPreviewUIView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         engine.previewLayerForPreview?.frame = bounds
+    }
+}
+
+/// 回放 PlatformView 工厂：viewType = `selfie_prompt/playback`，
+/// 创建参数 {path}；每视图一条通道 `selfie_prompt/playback/<viewId>`，
+/// Dart -> 原生：play / pause / restart；原生 -> Dart：onProgress
+/// {position, duration, ended}（秒）。录完进回放页自动从头播放。
+final class PromptPlaybackFactory: NSObject, FlutterPlatformViewFactory {
+    private let messenger: FlutterBinaryMessenger
+
+    init(messenger: FlutterBinaryMessenger) {
+        self.messenger = messenger
+    }
+
+    func create(withFrame frame: CGRect,
+                viewIdentifier viewId: Int64,
+                arguments args: Any?) -> any FlutterPlatformView {
+        let path = (args as? [String: Any])?["path"] as? String ?? ""
+        return PromptPlaybackPlatformView(
+            frame: frame, viewId: viewId, path: path, messenger: messenger)
+    }
+
+    func createArgsCodec() -> FlutterMessageCodec & NSObjectProtocol {
+        return FlutterStandardMessageCodec.sharedInstance()
+    }
+}
+
+private final class PromptPlaybackPlatformView: NSObject, FlutterPlatformView {
+    private let playbackView: PromptPlaybackUIView
+
+    init(frame: CGRect, viewId: Int64, path: String,
+         messenger: FlutterBinaryMessenger) {
+        playbackView = PromptPlaybackUIView(
+            frame: frame, viewId: viewId, path: path, messenger: messenger)
+    }
+
+    func view() -> UIView {
+        return playbackView
+    }
+}
+
+private final class PromptPlaybackUIView: UIView {
+    private let player: AVPlayer
+    private let playerLayer: AVPlayerLayer
+    private let channel: FlutterMethodChannel
+    private var timeObserver: Any?
+    private var endObserver: NSObjectProtocol?
+
+    init(frame: CGRect, viewId: Int64, path: String,
+         messenger: FlutterBinaryMessenger) {
+        let item = AVPlayerItem(url: URL(fileURLWithPath: path))
+        player = AVPlayer(playerItem: item)
+        playerLayer = AVPlayerLayer(player: player)
+        channel = FlutterMethodChannel(
+            name: "selfie_prompt/playback/\(viewId)", binaryMessenger: messenger)
+        super.init(frame: frame)
+        backgroundColor = .black
+        playerLayer.videoGravity = .resizeAspectFill
+        layer.addSublayer(playerLayer)
+
+        channel.setMethodCallHandler { [weak self] call, result in
+            guard let self = self else { result(nil); return }
+            switch call.method {
+            case "play":
+                self.player.play()
+            case "pause":
+                self.player.pause()
+            case "restart":
+                self.player.seek(to: .zero) { _ in self.player.play() }
+            default:
+                result(FlutterMethodNotImplemented)
+                return
+            }
+            result(nil)
+        }
+
+        // 每 0.25 秒回报进度；播完回报 ended，Dart 侧显示重播态。
+        timeObserver = player.addPeriodicTimeObserver(
+            forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
+            queue: .main
+        ) { [weak self] time in
+            self?.reportProgress(ended: false, at: time)
+        }
+        endObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main
+        ) { [weak self] _ in
+            guard let self = self else { return }
+            self.reportProgress(ended: true, at: self.player.currentTime())
+        }
+
+        player.play()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func reportProgress(ended: Bool, at time: CMTime) {
+        let duration = player.currentItem?.duration.seconds ?? 0
+        channel.invokeMethod("onProgress", arguments: [
+            "position": time.seconds.isFinite ? time.seconds : 0,
+            "duration": duration.isFinite ? duration : 0,
+            "ended": ended,
+        ])
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        playerLayer.frame = bounds
+    }
+
+    deinit {
+        player.pause()
+        if let timeObserver = timeObserver {
+            player.removeTimeObserver(timeObserver)
+        }
+        if let endObserver = endObserver {
+            NotificationCenter.default.removeObserver(endObserver)
+        }
+        channel.setMethodCallHandler(nil)
     }
 }
