@@ -174,6 +174,9 @@ class AppStrings {
       'discard': '放弃',
       'store': '存储',
       'playback': '回放',
+      'savedTitle': '标题',
+      'savedTitleHint': '输入标题',
+      'untitled': '未命名',
       'saveVideoTitle': '保存这次录像吗？',
       'saveVideoContent':
           '时长 {d} 秒，{s}。\n保存后存入相册，也会出现在首页“已保存”里；取消则不保留。',
@@ -308,6 +311,9 @@ class AppStrings {
       'discard': '放棄',
       'store': '儲存',
       'playback': '回放',
+      'savedTitle': '標題',
+      'savedTitleHint': '輸入標題',
+      'untitled': '未命名',
       'saveVideoTitle': '儲存這次錄影嗎？',
       'saveVideoContent':
           '時長 {d} 秒，{s}。\n儲存後存入相簿，也會出現在首頁「已儲存」裡；取消則不保留。',
@@ -442,6 +448,9 @@ class AppStrings {
       'discard': 'Discard',
       'store': 'Save',
       'playback': 'Playback',
+      'savedTitle': 'Title',
+      'savedTitleHint': 'Enter a title',
+      'untitled': 'Untitled',
       'saveVideoTitle': 'Save this video?',
       'saveVideoContent':
           '{d} seconds, {s}.\nIt will be saved to your album and to “Saved” on the home page. Cancel to discard it.',
@@ -581,6 +590,9 @@ class AppStrings {
       'discard': '破棄',
       'store': '保存',
       'playback': '再生',
+      'savedTitle': 'タイトル',
+      'savedTitleHint': 'タイトルを入力',
+      'untitled': '無題',
       'saveVideoTitle': 'この動画を保存しますか？',
       'saveVideoContent':
           '{d}秒、{s}。\n保存するとアルバムとホームの「保存済み」に追加されます。キャンセルすると破棄されます。',
@@ -711,6 +723,9 @@ class AppStrings {
       'discard': '버리기',
       'store': '저장',
       'playback': '재생',
+      'savedTitle': '제목',
+      'savedTitleHint': '제목 입력',
+      'untitled': '제목 없음',
       'saveVideoTitle': '이 영상을 저장할까요?',
       'saveVideoContent':
           '{d}초, {s}.\n저장하면 앨범과 홈의 “저장됨”에 추가됩니다. 취소하면 버려집니다.',
@@ -841,6 +856,9 @@ class AppStrings {
       'discard': 'Descartar',
       'store': 'Guardar',
       'playback': 'Reproducción',
+      'savedTitle': 'Título',
+      'savedTitleHint': 'Escribe un título',
+      'untitled': 'Sin título',
       'saveVideoTitle': '¿Guardar este vídeo?',
       'saveVideoContent':
           '{d} s, {s}.\nSe guardará en el álbum y en «Guardados» de inicio. Si cancelas, se descartará.',
@@ -975,6 +993,9 @@ class AppStrings {
       'discard': 'Abandonner',
       'store': 'Enregistrer',
       'playback': 'Lecture',
+      'savedTitle': 'Titre',
+      'savedTitleHint': 'Saisir un titre',
+      'untitled': 'Sans titre',
       'saveVideoTitle': 'Enregistrer cette vidéo ?',
       'saveVideoContent':
           '{d} s, {s}.\nElle sera enregistrée dans l’album et dans « Enregistrés » sur l’accueil. Annuler la supprime.',
@@ -1111,6 +1132,9 @@ class AppStrings {
       'discard': 'Verwerfen',
       'store': 'Speichern',
       'playback': 'Wiedergabe',
+      'savedTitle': 'Titel',
+      'savedTitleHint': 'Titel eingeben',
+      'untitled': 'Ohne Titel',
       'saveVideoTitle': 'Dieses Video speichern?',
       'saveVideoContent':
           '{d} s, {s}.\nEs wird im Album und unter „Gespeichert“ auf der Startseite abgelegt. Bei Abbrechen wird es verworfen.',
@@ -1246,6 +1270,9 @@ class AppStrings {
       'discard': 'Descartar',
       'store': 'Salvar',
       'playback': 'Reprodução',
+      'savedTitle': 'Título',
+      'savedTitleHint': 'Digite um título',
+      'untitled': 'Sem título',
       'saveVideoTitle': 'Salvar este vídeo?',
       'saveVideoContent':
           '{d} s, {s}.\nEle será salvo no álbum e em “Salvos” na tela inicial. Cancelar descarta.',
@@ -1380,6 +1407,9 @@ class AppStrings {
       'discard': 'Удалить',
       'store': 'Сохранить',
       'playback': 'Воспроизведение',
+      'savedTitle': 'Название',
+      'savedTitleHint': 'Введите название',
+      'untitled': 'Без названия',
       'saveVideoTitle': 'Сохранить это видео?',
       'saveVideoContent':
           '{d} с, {s}.\nОно будет сохранено в альбом и в «Сохранённое» на главной. Отмена удалит запись.',
@@ -1514,6 +1544,9 @@ class AppStrings {
       'discard': 'تجاهل',
       'store': 'حفظ',
       'playback': 'تشغيل',
+      'savedTitle': 'العنوان',
+      'savedTitleHint': 'أدخل عنوانا',
+      'untitled': 'بدون عنوان',
       'saveVideoTitle': 'حفظ هذا الفيديو؟',
       'saveVideoContent':
           '{d} ث، {s}.\nسيُحفظ في الألبوم وفي «المحفوظات» على الصفحة الرئيسية. الإلغاء يحذفه.',

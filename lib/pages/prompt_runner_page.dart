@@ -398,8 +398,6 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
           if (save) {
             try {
               final album = await _controller.saveVideoToAlbum(video.path);
-              final location =
-                  await NativeCaptureService().getCurrentPlaceName();
               await SavedRecordings.instance.add(SavedItem(
                 id: video.path.split('/').last,
                 kind: 'video',
@@ -409,7 +407,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                 sizeBytes: video.fileSizeBytes ?? 0,
                 createdAtMs: DateTime.now().millisecondsSinceEpoch,
                 promptTitle: widget.item.title,
-                location: location,
+                title: widget.item.title,
               ));
               if (!mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(
@@ -476,8 +474,6 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
           );
           if (!mounted) return;
           if (save) {
-            final location =
-                await NativeCaptureService().getCurrentPlaceName();
             await SavedRecordings.instance.add(SavedItem(
               id: audio.path.split('/').last,
               kind: 'audio',
@@ -486,7 +482,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
               sizeBytes: audio.fileSizeBytes ?? 0,
               createdAtMs: DateTime.now().millisecondsSinceEpoch,
               promptTitle: widget.item.title,
-              location: location,
+              title: widget.item.title,
             ));
             if (!mounted) return;
             ScaffoldMessenger.of(context).showSnackBar(

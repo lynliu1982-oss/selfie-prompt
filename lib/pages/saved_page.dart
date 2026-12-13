@@ -24,11 +24,14 @@ String _formatSavedTime(int createdAtMs, String lang) {
   return '${dt.month}/${dt.day} $hm';
 }
 
-/// 录制地点行文案：有地点显示地名，没记过显示“未记录，点一下填”。
-String _locationText(SavedItem item, String lang) {
-  final location = item.location?.trim();
-  if (location != null && location.isNotEmpty) return '📍 $location';
-  return '📍 ${AppStrings.text(lang, 'locationEmpty')}';
+/// 标题行文案见 _titleText。
+/// 标题行：自己改过的标题优先，没有就显示提示词标题，再没有显示“未命名”。
+String _titleText(SavedItem item, String lang) {
+  final title = item.title?.trim();
+  if (title != null && title.isNotEmpty) return title;
+  final promptTitle = item.promptTitle?.trim();
+  if (promptTitle != null && promptTitle.isNotEmpty) return promptTitle;
+  return AppStrings.text(lang, 'untitled');
 }
 
 /// 首页“已保存”标签：两个文件夹——已保存的视频 / 已保存的音频。
@@ -233,21 +236,21 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
     }
   }
 
-  /// 录制地点行：有地点显示地名，没记过显示“未记录，点一下填”，
-  /// 点一下弹出输入框手动填（比如老视频怡保城那条）。
-  Future<void> _editLocation(SavedItem item) async {
-    final controller = TextEditingController(text: item.location ?? '');
+  /// 标题行：默认是提示词标题，点一下弹出输入框自己改。
+  Future<void> _editTitle(SavedItem item) async {
+    final controller =
+        TextEditingController(text: item.title ?? item.promptTitle ?? '');
     final value = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: AppColors.homeCard,
-        title: Text(_t('recordLocation'), style: const TextStyle(fontSize: 17, color: AppColors.homeText)),
+        title: Text(_t('savedTitle'), style: const TextStyle(fontSize: 17, color: AppColors.homeText)),
         content: TextField(
           controller: controller,
           autofocus: true,
           style: const TextStyle(color: AppColors.homeText),
           decoration: InputDecoration(
-            hintText: _t('locationHint'),
+            hintText: _t('savedTitleHint'),
             hintStyle: const TextStyle(color: AppColors.homeTextTertiary),
           ),
         ),
@@ -265,7 +268,7 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
     );
     controller.dispose();
     if (value == null || !mounted) return;
-    await SavedRecordings.instance.updateLocation(
+    await SavedRecordings.instance.updateTitle(
       item.id,
       value.isEmpty ? null : value,
     );
@@ -356,7 +359,7 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                       crossAxisCount: 3,
                       crossAxisSpacing: 6,
                       mainAxisSpacing: 6,
-                      // 格子 = 方形缩略图 + 底下时间、地点两行。
+                      // 格子 = 方形缩略图 + 底下时间、标题两行。
                       childAspectRatio: 0.76,
                     ),
                     itemCount: _items.length,
@@ -367,7 +370,7 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                         lang: _lang,
                         onTap: () => _preview(item),
                         onDelete: () => _confirmDelete(item),
-                        onEditLocation: () => _editLocation(item),
+                        onEditTitle: () => _editTitle(item),
                       );
                     },
                   )
@@ -420,8 +423,7 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
-                                    '$duration · ${formatFileSize(item.sizeBytes, _lang)}'
-                                    '${item.promptTitle != null && item.promptTitle!.isNotEmpty ? ' · ${item.promptTitle}' : ''}',
+                                    '$duration · ${formatFileSize(item.sizeBytes, _lang)}',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
@@ -431,9 +433,9 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                                   ),
                                   const SizedBox(height: 2),
                                   GestureDetector(
-                                    onTap: () => _editLocation(item),
+                                    onTap: () => _editTitle(item),
                                     child: Text(
-                                      _locationText(item, _lang),
+                                      _titleText(item, _lang),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
@@ -465,21 +467,21 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
 
 /// 已保存视频的一张拼图：缩略图 + 中央播放角标 + 右下时长 + 右上删除 ×，
 /// 点一下用系统播放器看原视频。缩略图只取一次（State 里缓存 Future，
-/// 列表滚动重建时不再重复调原生）。格子底下还有时间、地点两行，
-/// 地点点一下可以手动填（老视频没有记过地点）。
+/// 列表滚动重建时不再重复调原生）。格子底下还有时间、标题两行，
+/// 标题点一下可以改（默认提示词标题）。
 class _VideoTile extends StatefulWidget {
   final SavedItem item;
   final String lang;
   final VoidCallback onTap;
   final VoidCallback onDelete;
-  final VoidCallback onEditLocation;
+  final VoidCallback onEditTitle;
 
   const _VideoTile({
     required this.item,
     required this.lang,
     required this.onTap,
     required this.onDelete,
-    required this.onEditLocation,
+    required this.onEditTitle,
   });
 
   @override
@@ -595,9 +597,9 @@ class _VideoTileState extends State<_VideoTile> {
           style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.homeText),
         ),
         GestureDetector(
-          onTap: widget.onEditLocation,
+          onTap: widget.onEditTitle,
           child: Text(
-            _locationText(widget.item, widget.lang),
+            _titleText(widget.item, widget.lang),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(

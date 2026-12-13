@@ -32,8 +32,11 @@ class SavedItem {
   /// 录制时用的提示词标题（可空）。
   final String? promptTitle;
 
-  /// 录制地点（城市名，如“怡保城”）：保存时自动取，取不到为 null；
-  /// 老的条目没有记过地点，显示“未记录”，点一下可以手动填。
+  /// 标题：保存时默认取提示词标题，之后可自己改（点标题行编辑）。
+  /// 老条目没有 title 时显示 promptTitle。
+  final String? title;
+
+  /// 旧版录制地点：不再写入、不再显示，只为兼容老台账保留读入。
   final String? location;
 
   const SavedItem({
@@ -45,6 +48,7 @@ class SavedItem {
     required this.sizeBytes,
     required this.createdAtMs,
     this.promptTitle,
+    this.title,
     this.location,
   });
 
@@ -59,6 +63,7 @@ class SavedItem {
         'sizeBytes': sizeBytes,
         'createdAtMs': createdAtMs,
         'promptTitle': promptTitle,
+        'title': title,
         'location': location,
       };
 
@@ -72,7 +77,10 @@ class SavedItem {
       sizeBytes: (json['sizeBytes'] as num? ?? 0).toInt(),
       createdAtMs: (json['createdAtMs'] as num? ?? 0).toInt(),
       promptTitle: json['promptTitle'] as String?,
-      // 老台账没有 location 字段，读不到就是 null（显示“未记录”）。
+      title: (json['title'] as String?)?.trim().isEmpty == true
+          ? null
+          : (json['title'] as String?)?.trim(),
+      // 老台账的 location 只读入保留，不再显示。
       location: (json['location'] as String?)?.trim().isEmpty == true
           ? null
           : (json['location'] as String?)?.trim(),
@@ -151,13 +159,14 @@ class SavedRecordings {
     await _persist();
   }
 
-  /// 改一条的录制地点（null / 空字符串当作清空）；只改台账，不碰文件。
-  Future<void> updateLocation(String id, String? location) async {
+  /// 改一条的标题（null / 空字符串当作清空，回退显示提示词标题）；
+  /// 只改台账，不碰文件。
+  Future<void> updateTitle(String id, String? title) async {
     if (!_loaded) await load();
     final index = _items.indexWhere((e) => e.id == id);
     if (index < 0) return;
     final item = _items[index];
-    final trimmed = location?.trim();
+    final trimmed = title?.trim();
     _items[index] = SavedItem(
       id: item.id,
       kind: item.kind,
@@ -167,7 +176,8 @@ class SavedRecordings {
       sizeBytes: item.sizeBytes,
       createdAtMs: item.createdAtMs,
       promptTitle: item.promptTitle,
-      location: (trimmed == null || trimmed.isEmpty) ? null : trimmed,
+      title: (trimmed == null || trimmed.isEmpty) ? null : trimmed,
+      location: item.location,
     );
     await _persist();
   }
