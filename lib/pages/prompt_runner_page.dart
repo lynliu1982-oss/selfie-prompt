@@ -2345,7 +2345,7 @@ class _LevelMeter extends StatelessWidget {
             height: 14,
             margin: EdgeInsets.only(right: i == barCount - 1 ? 0 : 2),
             decoration: BoxDecoration(
-              color: on ? const Color(0xFF34C759) : const Color(0xFF5A5A5A),
+              color: on ? AppColors.accent : const Color(0xFF5A5A5A),
               borderRadius: BorderRadius.circular(2),
             ),
           );
