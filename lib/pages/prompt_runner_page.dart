@@ -36,7 +36,6 @@ class PromptRunnerPage extends StatefulWidget {
 class _PromptRunnerPageState extends State<PromptRunnerPage> {
   late final SelfiePromptController _controller;
   final _currentSentenceKey = GlobalKey();
-  String? _shownErrorKey;
   String? _previewError;
   String? _initError;
   bool _firstFrameLogged = false;
@@ -52,12 +51,16 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   /// 提示板下沿始终停在控制面板上方。拖完把比例存回设置。
   Rect? _panelRect;
 
-  /// 底部控制区（收音条+控制面板+recording+进度条）实测高度，
-  /// 提示板下沿以它为界。先给个估值，量到真实高度后修正。
+  /// 底部控制区实测高度（算提示板默认高度用）与控制面板上沿位置：
+  /// 提示板默认底沿略高于控制面板上沿，拖动/缩放也不越过这条线；
+  /// 收音圆点在控制面板右上角，可以压在提示板底沿上面。
   final _controlKey = GlobalKey();
+  final _panelKey = GlobalKey();
   double _controlHeight = 176;
+  double? _panelTop;
 
-  double _maxBoardBottom(Size size) => size.height - _controlHeight - 8;
+  double _maxBoardBottom(Size size) =>
+      (_panelTop ?? size.height - 140) - 8;
 
   Rect _effectivePanelRect(Size size) {
     final maxBottom = _maxBoardBottom(size);
@@ -71,10 +74,9 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
               )
             : Rect.fromLTWH(
                 12,
-                maxBottom -
-                    (size.height * 0.5 - _controlHeight).clamp(200.0, maxBottom),
+                maxBottom - _defaultBoardHeight(size, maxBottom),
                 size.width - 24,
-                (size.height * 0.5 - _controlHeight).clamp(200.0, maxBottom),
+                _defaultBoardHeight(size, maxBottom),
               ));
     final width = rect.width.clamp(240.0, size.width);
     final height = rect.height.clamp(160.0, maxBottom);
@@ -85,6 +87,10 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
       height,
     );
   }
+
+  /// 提示板默认高度：原默认高度（半屏减控制区）的 2/3。
+  double _defaultBoardHeight(Size size, double maxBottom) =>
+      ((size.height * 0.5 - _controlHeight) * 2 / 3).clamp(160.0, maxBottom);
 
   void _movePanel(Offset delta) {
     final size = MediaQuery.of(context).size;
@@ -287,7 +293,6 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _showErrorIfNeeded();
       _syncPreviewError();
       if (!_settings.autoScroll) {
         _controller.scroll.stopFollowing();
@@ -315,28 +320,6 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     });
   }
 
-  void _showErrorIfNeeded() {
-    final err = _controller.lastError;
-    if (err == null) return;
-    final key = '${err.code}|${err.message}';
-    if (key == _shownErrorKey) return;
-    _shownErrorKey = key;
-    final detail = _detailText(err.details);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(detail.isEmpty ? '${err.message}（${err.code}）' : detail),
-      ),
-    );
-  }
-
-  String _detailText(dynamic details) {
-    if (details is Map && details['candidates'] is List) {
-      final candidates = (details['candidates'] as List).join('、');
-      return '${_controller.lastError?.message}（${_controller.lastError?.code}）\n${AppStrings.text(_lang, 'triedCandidates', {'c': candidates})}';
-    }
-    return '';
-  }
-
   /// 同步平台预览失败状态：预览创建失败时展示可见兜底占位，不白屏。
   void _syncPreviewError() {
     final err = _controller.lastError;
@@ -348,17 +331,10 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     }
   }
 
-  void _showError(NativeCaptureException e) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('${e.message}（${e.code}）')));
-  }
-
   Future<void> _onPrimary() async {
     try {
       await _controller.primaryAction();
-    } on NativeCaptureException catch (e) {
-      _showError(e);
+    } on NativeCaptureException catch (_) {
     }
   }
 
@@ -388,16 +364,10 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
 
   Future<void> _toggleRecord() async {
     if (_controller.isAudioStarting || _controller.isAudioRecording) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_t('stopAudioFirst'))),
-      );
       return;
     }
     // 启动中再点不是取消，只是还没起起来：提示等一下，不打断启动。
     if (_controller.isStarting) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_t('startingVideoWait'))),
-      );
       return;
     }
     DiagLog.instance.log('record_tap', {'recording': _controller.isRecording});
@@ -426,56 +396,29 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                 title: widget.item.title,
               ));
               if (!mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    album.saved
-                        ? _t('videoSaved')
-                        : _t('videoSavedNoAlbum', {
-                            'e': album.errorMessage ?? album.errorCode ?? '',
-                          }),
-                  ),
-                ),
-              );
-            } on NativeCaptureException catch (e) {
-              _showError(e);
+            } on NativeCaptureException catch (_) {
             }
           } else {
             await _deleteFile(video.path);
             _controller.clearLastRecordingResult();
             if (!mounted) return;
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(_t('saveCancelledVideo'))),
-            );
           }
         }
       } else {
         await _controller.startRecording();
       }
-    } catch (e) {
-      final err = e is NativeCaptureException
-          ? e
-          : NativeCaptureException(
-              'channel_error',
-              _t('recordOpError', {'e': e.runtimeType.toString()}),
-            );
-      _showError(err);
+    } catch (_) {
+      // 不弹提示框，失败静默。
     }
   }
 
   Future<void> _toggleAudioRecord() async {
     if (_controller.recordingActive) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_t('stopVideoFirst'))),
-      );
       return;
     }
     // 点“开始录音”后正在启动时，再点红色按钮不是取消：提示等一下，
     // 否则启动会被打断，看起来就像“要点两次才开始录”。
     if (_controller.isAudioStarting) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_t('startingAudioWait'))),
-      );
       return;
     }
     DiagLog.instance.log('audio_record_tap', {'recording': _controller.isAudioRecording});
@@ -501,31 +444,17 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
               title: widget.item.title,
             ));
             if (!mounted) return;
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(_t('audioSaved')),
-              ),
-            );
           } else {
             await _deleteFile(audio.path);
             _controller.clearLastRecordingResult();
             if (!mounted) return;
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(_t('saveCancelledAudio'))),
-            );
           }
         }
       } else {
         await _controller.startAudioRecording();
       }
-    } catch (e) {
-      final err = e is NativeCaptureException
-          ? e
-          : NativeCaptureException(
-              'channel_error',
-              _t('audioOpError', {'e': e.runtimeType.toString()}),
-            );
-      _showError(err);
+    } catch (_) {
+      // 不弹提示框，失败静默。
     }
   }
 
@@ -534,9 +463,6 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   /// 启动中不打断，只提示等一下。
   Future<void> _restartPrompt() async {
     if (_controller.isAudioStarting) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_t('startingAudioWait'))),
-      );
       return;
     }
     if (_controller.isAudioRecording) {
@@ -547,9 +473,6 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     await _controller.reset();
     if (!mounted) return;
     setState(() {});
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(_t('backToStart'))),
-    );
   }
 
   /// 暂停 / 继续录像（只在已在录时出现；启动中点它无动作）。
@@ -560,8 +483,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
       } else {
         await _controller.pauseRecording();
       }
-    } on NativeCaptureException catch (e) {
-      _showError(e);
+    } on NativeCaptureException catch (_) {
     }
   }
 
@@ -573,17 +495,13 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
       } else {
         await _controller.pauseAudioRecording();
       }
-    } on NativeCaptureException catch (e) {
-      _showError(e);
+    } on NativeCaptureException catch (_) {
     }
   }
 
   /// 切到录音页：只切换页面，不自动开录；到了录音页点录音才开始录。
   void _enterAudioMode() {
     if (_controller.recordingActive) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_t('stopVideoBeforeAudio'))),
-      );
       return;
     }
     _controller.enterAudioMode();
@@ -592,9 +510,6 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   /// 切回录像页：只切换页面；正在录音时先拦住。
   void _exitAudioMode() {
     if (_controller.isAudioStarting || _controller.isAudioRecording) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_t('stopAudioBeforeVideo'))),
-      );
       return;
     }
     _controller.exitAudioMode();
@@ -604,15 +519,11 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     if (_controller.recordingActive ||
         _controller.isAudioStarting ||
         _controller.isAudioRecording) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_t('cannotSwitchWhileRecording'))),
-      );
       return;
     }
     try {
       await _controller.switchCamera(mirror: _settings.mirror);
-    } on NativeCaptureException catch (e) {
-      _showError(e);
+    } on NativeCaptureException catch (_) {
     }
   }
 
@@ -628,8 +539,8 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     try {
       await _controller.capture.setPreviewMirror(mirror);
       await _updateSettings(_settings.copyWith(mirror: mirror));
-    } on NativeCaptureException catch (error) {
-      if (mounted) _showError(error);
+    } on NativeCaptureException catch (_) {
+      // 不弹提示框，失败静默（镜像开关保持原样）。
     }
   }
 
@@ -831,10 +742,21 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     if (_controller.audioActive) return _buildAudioMode();
     final size = MediaQuery.of(context).size;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       final box =
           _controlKey.currentContext?.findRenderObject() as RenderBox?;
-      if (box != null && mounted && (box.size.height - _controlHeight).abs() > 0.5) {
-        setState(() => _controlHeight = box.size.height);
+      final panelBox =
+          _panelKey.currentContext?.findRenderObject() as RenderBox?;
+      final panelTop = panelBox?.localToGlobal(Offset.zero).dy;
+      final heightChanged =
+          box != null && (box.size.height - _controlHeight).abs() > 0.5;
+      final topChanged = panelTop != null &&
+          (_panelTop == null || (panelTop - _panelTop!).abs() > 0.5);
+      if (heightChanged || topChanged) {
+        setState(() {
+          if (box != null) _controlHeight = box.size.height;
+          if (panelTop != null) _panelTop = panelTop;
+        });
       }
     });
     final panelRect = _effectivePanelRect(size);
@@ -928,6 +850,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
             bottom: 6,
             child: _ControlColumn(
               key: _controlKey,
+              panelKey: _panelKey,
               controller: _controller,
               lang: _lang,
               onPrimary: _onPrimary,
@@ -1097,96 +1020,55 @@ class _LightGlass extends StatelessWidget {
 
 /// 方向光照边线：右上与左下两处白色最亮，其余位置渐隐到透明，
 /// 像光打在边上的感觉。
-/// 圆环用 SweepGradient：从 3 点钟方向顺时针扫，stops 0.375 = 135°（左下）、
-/// 0.875 = 315°（右上）；首尾都是透明，首尾相接不断。
-/// 圆角矩形不能用同一个 Sweep：扫掠渐变是按中心角度算的，宽面板上 315°/135°
-/// 方向只打到上下边的中段（离中心半个高度处），亮区落在边中段、右上角反而暗，
-/// 看着像方向反了；所以矩形改用对角线 LinearGradient（左下→右上），
-/// 亮峰正好落在右上、左下两个角上，与宽高比无关，其余两角和中心落在 0.5 处透明。
-/// radius 为空画圆环，否则画圆角矩形边线。
-/// color 为边线颜色（默认白；控制面板用黄色），断续的明暗节奏不变。
+/// 圆钮边线：SweepGradient 扫掠，右上、左下亮、其余渐隐，
+/// 断续的感觉，不连成实线。
 class _LightEdgePainter extends CustomPainter {
   final double strokeWidth;
-  final BorderRadius? radius;
-  final Color color;
 
-  const _LightEdgePainter({
-    required this.strokeWidth,
-    this.radius,
-    this.color = Colors.white,
-  });
+  const _LightEdgePainter({required this.strokeWidth});
 
   SweepGradient get _lightGradient => SweepGradient(
         colors: [
-          color.withValues(alpha: 0),
-          color.withValues(alpha: 0.35),
-          color.withValues(alpha: 1),
-          color.withValues(alpha: 0.35),
-          color.withValues(alpha: 0),
-          color.withValues(alpha: 0.35),
-          color.withValues(alpha: 1),
-          color.withValues(alpha: 0),
+          Colors.white.withValues(alpha: 0),
+          Colors.white.withValues(alpha: 0.35),
+          Colors.white.withValues(alpha: 1),
+          Colors.white.withValues(alpha: 0.35),
+          Colors.white.withValues(alpha: 0),
+          Colors.white.withValues(alpha: 0.35),
+          Colors.white.withValues(alpha: 1),
+          Colors.white.withValues(alpha: 0),
         ],
         stops: const [0.0, 0.2, 0.375, 0.55, 0.7, 0.8, 0.875, 1.0],
-      );
-
-  // 矩形边线专用：左下（0.0）与右上（1.0）亮峰，其余两角和中心（0.5）透明；
-  // 亮峰到 0.35 的衰减距离与圆环版一致。
-  LinearGradient get _cornerLightGradient => LinearGradient(
-        begin: Alignment.bottomLeft,
-        end: Alignment.topRight,
-        colors: [
-          color.withValues(alpha: 1),
-          color.withValues(alpha: 0.35),
-          color.withValues(alpha: 0),
-          color.withValues(alpha: 0),
-          color.withValues(alpha: 0.35),
-          color.withValues(alpha: 1),
-        ],
-        stops: const [0.0, 0.175, 0.35, 0.65, 0.825, 1.0],
       );
 
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
-    if (radius == null) {
-      final paint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = strokeWidth
-        ..shader = _lightGradient.createShader(rect);
-      canvas.drawCircle(
-        rect.center,
-        (size.shortestSide - strokeWidth) / 2,
-        paint,
-      );
-    } else {
-      final paint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = strokeWidth
-        ..shader = _cornerLightGradient.createShader(rect);
-      canvas.drawRRect(
-        radius!.toRRect(rect.deflate(strokeWidth / 2)),
-        paint,
-      );
-    }
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..shader = _lightGradient.createShader(rect);
+    canvas.drawCircle(
+      rect.center,
+      (size.shortestSide - strokeWidth) / 2,
+      paint,
+    );
   }
 
   @override
   bool shouldRepaint(covariant _LightEdgePainter oldDelegate) =>
-      strokeWidth != oldDelegate.strokeWidth ||
-      radius != oldDelegate.radius ||
-      color != oldDelegate.color;
+      strokeWidth != oldDelegate.strokeWidth;
 }
 
 /// 录像和录音控制面板共用的磨砂底板（素板，不泛光、不呼吸）。
 /// 底色是左上角返回箭头按钮的灰（#8E8E93），透明度保持原渐变
-/// （上 0x70、下 0x88）；外围一圈黄色边线，明暗断续，不连成实线。
+/// （上 0x70、下 0x88）；无边线。
 /// 录制中 / 已暂停都长一个样：状态改由按钮和底行计时表示
 /// （录制时底行显示计时，暂停时三角按钮变绿）。录像录音共用同一套。
 class _DarkGlass extends StatelessWidget {
   final Widget child;
 
-  const _DarkGlass({required this.child});
+  const _DarkGlass({super.key, required this.child});
 
   @override
   Widget build(BuildContext context) {
@@ -1206,23 +1088,16 @@ class _DarkGlass extends StatelessWidget {
         borderRadius: radius,
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-          child: CustomPaint(
-            foregroundPainter: const _LightEdgePainter(
-              strokeWidth: 0.8,
-              radius: radius,
-              color: AppColors.accent,
-            ),
-            child: DecoratedBox(
-              decoration: const BoxDecoration(
-                borderRadius: radius,
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0x708E8E93), Color(0x888E8E93)],
-                ),
+          child: DecoratedBox(
+            decoration: const BoxDecoration(
+              borderRadius: radius,
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0x708E8E93), Color(0x888E8E93)],
               ),
-              child: child,
             ),
+            child: child,
           ),
         ),
       ),
@@ -1384,6 +1259,7 @@ class _PromptBoard extends StatelessWidget {
 /// 控制区：独立组件固定在底部（已录信息、收音条、控制面板、
 /// recording、进度条），不随提示板移动/缩放。
 class _ControlColumn extends StatelessWidget {
+  final GlobalKey panelKey;
   final SelfiePromptController controller;
   final String lang;
   final VoidCallback onPrimary;
@@ -1393,6 +1269,7 @@ class _ControlColumn extends StatelessWidget {
 
   const _ControlColumn({
     super.key,
+    required this.panelKey,
     required this.controller,
     required this.lang,
     required this.onPrimary,
@@ -1465,6 +1342,7 @@ class _ControlColumn extends StatelessWidget {
             const SizedBox(height: 6),
             // 降级 / 完成模式的小胶囊放在面板内的操作行上方。
             _DarkGlass(
+              key: panelKey,
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
@@ -1490,7 +1368,6 @@ class _ControlColumn extends StatelessWidget {
                       starting: controller.isStarting,
                       paused: controller.isPaused,
                       onRetake: () {
-                        ScaffoldMessenger.of(context).hideCurrentSnackBar();
                         controller.retakeRecording();
                       },
                       onPause: onTogglePause,
@@ -2357,37 +2234,42 @@ class _MiniSwitch extends StatelessWidget {
 }
 
 /// 右上角分段电平条：16 根等高竖条，按电平从左往右点亮绿色，其余灰色；不做连续渐变。
+/// 收音指示：五个黄色圆点，无外框无底；声音越大亮的圆点越多，
+/// 每个圆点按电平柔和渐亮（带一点光晕），不生硬跳变。
 class _LevelMeter extends StatelessWidget {
   final double level;
 
   const _LevelMeter({required this.level});
 
-  static const int barCount = 16;
+  static const int dotCount = 5;
 
   @override
   Widget build(BuildContext context) {
-    final lit = (level * barCount).round().clamp(0, barCount);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: List.generate(barCount, (i) {
-          final on = i < lit;
-          return Container(
-            width: 4,
-            height: 14,
-            margin: EdgeInsets.only(right: i == barCount - 1 ? 0 : 2),
-            decoration: BoxDecoration(
-              color: on ? AppColors.accent : const Color(0xFF5A5A5A),
-              borderRadius: BorderRadius.circular(2),
-            ),
-          );
-        }),
-      ),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: List.generate(dotCount, (i) {
+        // 每个圆点在自己的电平区间内渐亮，区间略重叠，衔接更柔。
+        final v = ((level * dotCount - i) * 1.4).clamp(0.0, 1.0);
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          width: 11,
+          height: 11,
+          margin: EdgeInsets.only(right: i == dotCount - 1 ? 0 : 8),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: AppColors.accent.withValues(alpha: 0.18 + 0.82 * v),
+            boxShadow: v > 0.05
+                ? [
+                    BoxShadow(
+                      color: AppColors.accent.withValues(alpha: 0.55 * v),
+                      blurRadius: 6 + 8 * v,
+                    ),
+                  ]
+                : null,
+          ),
+        );
+      }),
     );
   }
 }

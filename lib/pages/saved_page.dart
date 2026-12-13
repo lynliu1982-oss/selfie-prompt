@@ -226,11 +226,8 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
   Future<void> _preview(SavedItem item) async {
     try {
       await NativeCaptureService().previewMedia(item.path);
-    } on NativeCaptureException catch (e) {
+    } on NativeCaptureException catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
       // 文件可能已被删，刷新一次去掉脏条目。
       await _refresh();
     }
@@ -316,11 +313,6 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
     await _refresh();
     if (!mounted) return;
     if (hasAlbumCopy && !albumDeleted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(_t('albumDeleteFailed')),
-        ),
-      );
     }
   }
 

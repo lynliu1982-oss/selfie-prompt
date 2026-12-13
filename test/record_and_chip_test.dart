@@ -109,7 +109,7 @@ void main() {
     tester.view.resetDevicePixelRatio();
   });
 
-  testWidgets('startRecord 抛 PlatformException 时弹出错误提示，不静默', (tester) async {
+  testWidgets('startRecord 抛 PlatformException 时不弹提示框（用户定：一个都不弹）', (tester) async {
     recordError = PlatformException(
       code: 'writer_setup_failed',
       message: '视频写入器创建失败：模拟错误',
@@ -120,12 +120,6 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    final snackBarText = tester
-        .widget<Text>(find.descendant(
-          of: find.byType(SnackBar),
-          matching: find.byType(Text),
-        ))
-        .data;
-    expect(snackBarText, contains('writer_setup_failed'));
+    expect(find.byType(SnackBar), findsNothing);
   });
 }
