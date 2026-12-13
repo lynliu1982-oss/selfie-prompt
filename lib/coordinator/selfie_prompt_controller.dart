@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 
 import '../capture/native_capture.dart';
@@ -384,6 +385,22 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     notifyListeners();
   }
 
+  /// 网页预览模拟朗读进度（已「念」到的字符数），仅 kIsWeb 使用。
+  double _webSimSpoken = 0;
+
+  /// 网页预览没有真识别：录像时按正常语速把提示词逐字喂给对齐引擎，
+  /// 让预览能演示提词跟随与平滑滚动。iOS 不走这里。
+  void _webSimulateReading() {
+    if (!kIsWeb || !isRecording || isPaused || _completed) return;
+    final text = model.fullText;
+    if (_webSimSpoken >= text.length) return;
+    final latin = RegExp(r'[A-Za-z]').allMatches(text).length;
+    // 英文约 13 字符/秒，中文约 5 字/秒；计时器 100ms 一跳。
+    _webSimSpoken += (latin * 2 > text.length ? 1.3 : 0.5);
+    final end = _webSimSpoken.ceil().clamp(0, text.length);
+    _onPartial(text.substring(0, end));
+  }
+
   void _finish() {
     _completed = true;
     _wantListening = false;
@@ -567,6 +584,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
       _recordTimer?.cancel();
       // 计时器 100ms 刷新，保证按钮计时走格。
       _recordTimer = Timer.periodic(const Duration(milliseconds: 100), (_) {
+        _webSimulateReading();
         notifyListeners();
       });
       DiagLog.instance.log('record_start');
@@ -850,6 +868,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     // 把灰字和旧位置刷回来，提词也就跟不上重念的进度了。
     _wantListening = false;
     _speechGeneration++;
+    _webSimSpoken = 0;
     await speech.stop();
     model.reset();
     scroll.jumpToTop();

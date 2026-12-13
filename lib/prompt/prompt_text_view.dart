@@ -137,11 +137,13 @@ class _SentenceRow extends StatelessWidget {
     if (state != PromptCharState.current || readCount <= 0) {
       return TextSpan(text: text);
     }
-    var count = 0;
     var boundary = 0;
     for (final rune in text.runes) {
       final character = String.fromCharCode(rune);
-      count += TextNormalizer.normalize(character).length;
+      // 按前缀整体归一化计数：英文缩写展开（I'm -> iam）后逐字计数会对不齐。
+      final count =
+          TextNormalizer.normalize(text.substring(0, boundary + character.length))
+              .length;
       if (count > readCount) break;
       boundary += character.length;
     }

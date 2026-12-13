@@ -35,8 +35,6 @@ class PromptRunnerPage extends StatefulWidget {
 class _PromptRunnerPageState extends State<PromptRunnerPage> {
   late final SelfiePromptController _controller;
   final _currentSentenceKey = GlobalKey();
-  // 上次已对齐到的句；-1 表示尚未对齐过，首句加载时也要走一次 alignTo 居中。
-  int _lastScrolledSentence = -1;
   String? _shownErrorKey;
   String? _previewError;
   String? _initError;
@@ -204,15 +202,29 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
       if (!mounted) return;
       _showErrorIfNeeded();
       _syncPreviewError();
-      if (!_settings.autoScroll || _controller.scroll.autoScrollPaused) return;
-      final sentence = _controller.model.currentSegmentIndex;
-      // 重来后回到第 0 句、已读前缀归零时也要重新居中（_lastScrolledSentence 可能已是 0）。
-      final atStart = sentence == 0 && _controller.model.readPrefix == 0;
-      if (sentence == _lastScrolledSentence && !atStart) return;
+      if (!_settings.autoScroll) {
+        _controller.scroll.stopFollowing();
+        return;
+      }
+      // 连续平滑跟随：目标按当前句已读比例小步前移，逐帧靠拢，
+      // 不再整句读完才跳。拖动暂停期间 followTo 只更新目标不抢位置。
+      final model = _controller.model;
+      final sentence = model.currentSegmentIndex;
+      final segment = model.segments.isEmpty
+          ? null
+          : model.segments[sentence.clamp(0, model.segments.length - 1)];
+      final fraction = segment == null || segment.normalizedLength == 0
+          ? 0.0
+          : ((model.readPrefix - segment.normStart) /
+                  segment.normalizedLength)
+              .clamp(0.0, 1.0);
       final row = _currentSentenceKey.currentContext?.findRenderObject();
       if (row == null) return;
-      _lastScrolledSentence = sentence;
-      _controller.scroll.alignTo(row);
+      // 录音页字号比设置大 6（见 _buildAudioMode），行高按实际字号算。
+      final fontSize = _controller.audioActive
+          ? (_settings.fontSize + 6).clamp(14.0, 34.0)
+          : _settings.fontSize;
+      _controller.scroll.followTo(row, fraction, fontSize * 1.6);
     });
   }
 

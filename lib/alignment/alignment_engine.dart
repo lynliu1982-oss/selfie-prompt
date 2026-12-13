@@ -36,6 +36,9 @@ class AlignmentEngine {
   int _segOffset = 0;
   int _speechOffset = 0;
 
+  /// 上一次累计识别文本（归一化），用于发现 ASR 回头修订已返回的文字。
+  List<String>? _lastCumulative;
+
   /// 向后匹配的窗口大小（归一化字符数）。
   final int windowSize;
 
@@ -112,6 +115,22 @@ class AlignmentEngine {
   /// Apple 的实时结果包含本次识别会话之前返回的文字。
   AlignmentResult updateCumulative(String recognized) {
     final speech = TextNormalizer.normalize(recognized);
+
+    // ASR 会回头修订已返回的文字（英文 partial 尤其常见：词形改写、
+    // 长度变化）。已消费偏移若落在被修订区之后，后面的字符全错位、
+    // 跟随会冻住。发现共同前缀短于已消费偏移时，把消费偏移退回
+    // 共同前缀处重新对齐（已读进度不回退，靠跳字/锚点重新接上）。
+    final last = _lastCumulative;
+    if (last != null && _speechOffset > 0) {
+      var common = 0;
+      while (common < last.length &&
+          common < speech.length &&
+          last[common] == speech[common]) {
+        common++;
+      }
+      if (common < _speechOffset) _speechOffset = common;
+    }
+    _lastCumulative = speech;
     while (_speechOffset < speech.length && _segIndex < _segments.length) {
       final segment = _segments[_segIndex];
       if (_segOffset == segment.length) {
@@ -150,17 +169,25 @@ class AlignmentEngine {
   }
 
   bool _resumeCumulative(List<String> speech, List<String> segment) {
-    const anchorLength = 3;
+    // 拉丁字母文本：一个词就好几个字符，3-4 字锚点太弱（the/ing 到处都是，
+    // 容易假命中），40 字窗口也只够约 7 个词。英文等拉丁语种改用
+    // 8 字锚点 + 200 字窗口；中文维持 3 字锚点 + 40 字窗口。
+    final latin = _isLatinDominant(segment);
+    final anchorLength = latin ? 8 : 3;
+    final resumeWindow = latin ? 200 : windowSize;
     final lastSpeechStart = speech.length - anchorLength;
     final lastTargetStart = segment.length - anchorLength;
-    final targetLimit = (_segOffset + windowSize).clamp(0, segment.length);
+    final targetLimit = (_segOffset + resumeWindow).clamp(0, segment.length);
     for (var target = _segOffset;
         target <= lastTargetStart && target < targetLimit;
         target++) {
       for (var spoken = _speechOffset; spoken <= lastSpeechStart; spoken++) {
-        if (speech[spoken] == segment[target] &&
-            speech[spoken + 1] == segment[target + 1] &&
-            speech[spoken + 2] == segment[target + 2]) {
+        var matched = 0;
+        while (matched < anchorLength &&
+            speech[spoken + matched] == segment[target + matched]) {
+          matched++;
+        }
+        if (matched == anchorLength) {
           _speechOffset = spoken + anchorLength;
           _segOffset = target + anchorLength;
           return true;
@@ -168,32 +195,34 @@ class AlignmentEngine {
       }
     }
 
-    // 句尾误读用三字确认。跳过还没读完的句子时用四字确认。
+    // 句尾误读用锚点确认。跳过还没读完的句子时用更长的锚点确认。
     // 向后扫后面全部段落：跳一整段（多句）也要能跟上，跳过的段因
     // readPrefix 前移在界面上自动变灰。
     // 锚点不限于后一句的句首：跳句后 ASR 常把新句开头一两个字念走样，
-    // 或用户直接从句中起读，只认句首连续 4 字就对不上、跟随会停在被跳过的句上。
-    // 改为在后一句内任意位置找连续 matchLength 字，命中即跳过去。
+    // 或用户直接从句中起读，只认句首连续锚点就对不上、跟随会停在被跳过的句上。
+    // 改为在后一句内任意位置找连续锚点，命中即跳过去。
+    final skipAnchor = latin ? 10 : 4;
     final matchLength =
-        segment.length - _segOffset <= anchorLength ? anchorLength : 4;
+        segment.length - _segOffset <= anchorLength ? anchorLength : skipAnchor;
     for (var nextSentence = _segIndex + 1;
         nextSentence < _segments.length;
         nextSentence++) {
       final next = _segments[nextSentence];
       if (next.isEmpty) continue;
-      if (next.length < matchLength) continue;
-      for (var target = 0;
-          target + matchLength <= next.length;
-          target++) {
+      // 下一句比锚点还短时用整句长度确认（中文至少 3 字、拉丁至少 4 字，
+      // 避免假命中）。
+      final need = matchLength <= next.length ? matchLength : next.length;
+      if (need < (latin ? 4 : 3)) continue;
+      for (var target = 0; target + need <= next.length; target++) {
         for (var spoken = _speechOffset;
-            spoken <= speech.length - matchLength;
+            spoken <= speech.length - need;
             spoken++) {
           var matched = 0;
-          while (matched < matchLength &&
+          while (matched < need &&
               speech[spoken + matched] == next[target + matched]) {
             matched++;
           }
-          if (matched == matchLength) {
+          if (matched == need) {
             _speechOffset = spoken + matched;
             _segIndex = nextSentence;
             _segOffset = target + matched;
@@ -205,7 +234,21 @@ class AlignmentEngine {
     return false;
   }
 
-  void beginSpeechSession() => _speechOffset = 0;
+  /// 该句是否以拉丁字母为主（英文等空格分词语种）。
+  static bool _isLatinDominant(List<String> segment) {
+    if (segment.isEmpty) return false;
+    var latin = 0;
+    for (final ch in segment) {
+      final code = ch.codeUnitAt(0);
+      if (code >= 0x61 && code <= 0x7A) latin++;
+    }
+    return latin * 2 > segment.length;
+  }
+
+  void beginSpeechSession() {
+    _speechOffset = 0;
+    _lastCumulative = null;
+  }
 
   /// 重置进度（用户点「重来」）。
   void reset() {

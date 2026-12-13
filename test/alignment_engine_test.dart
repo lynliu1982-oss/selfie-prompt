@@ -127,4 +127,47 @@ void main() {
     final result = engine.update('');
     expect(result.readPrefix, 0);
   });
+
+  // 英文长句：误识别 + 中途修订 + 缩写（I'll / Let's）都不应卡住跟随，
+  // 每条累计 partial 都要往前推进，最后读完整段。
+  test('english cumulative follow survives errors revisions contractions',
+      () {
+    const prompt =
+        'Hi everyone, welcome to my channel, and thanks for stopping by. '
+        'Today I want to share why I started making videos. '
+        'I have always loved recording everyday life: the places I visit, '
+        'the stories I hear, and the people I meet along the way. '
+        'For me, filming is not only about keeping memories, but also about sharing them. '
+        'If you enjoy this, follow along, and I will see you in the next one. '
+        'Let us grow together.';
+    final engine = AlignmentEngine(prompt);
+    final partials = <String>[
+      'Hi everyone welcome to my chennel',
+      'Hi everyone welcome to my channel and thanks for stopping by',
+      'Hi everyone welcome to my channel and thanks for stopping by today I want to share why I study',
+      // ASR 回头修订 study -> started making videos（长度变化）。
+      'Hi everyone welcome to my channel and thanks for stopping by today I want to share why I started making videos',
+      'Hi everyone welcome to my channel and thanks for stopping by today I want to share why I started making videos I have always loved recording every day life the places I visit the stories I here',
+      'Hi everyone welcome to my channel and thanks for stopping by today I want to share why I started making videos I have always loved recording every day life the places I visit the stories I hear and the people I meet along the way for me feeling is not only about keeping memories',
+      'Hi everyone welcome to my channel and thanks for stopping by today I want to share why I started making videos I have always loved recording every day life the places I visit the stories I hear and the people I meet along the way for me filming is not only about keeping memories but also about sharing them',
+      "Hi everyone welcome to my channel and thanks for stopping by today I want to share why I started making videos I have always loved recording every day life the places I visit the stories I hear and the people I meet along the way for me filming is not only about keeping memories but also about sharing them if you enjoy this follow along and I'll see you in the next one",
+      "Hi everyone welcome to my channel and thanks for stopping by today I want to share why I started making videos I have always loved recording every day life the places I visit the stories I hear and the people I meet along the way for me filming is not only about keeping memories but also about sharing them if you enjoy this follow along and I'll see you in the next one let's grow together",
+    ];
+    var prev = 0;
+    for (final partial in partials) {
+      final read = engine.updateCumulative(partial).readPrefix;
+      expect(read, greaterThan(prev), reason: 'stalled at: $partial');
+      prev = read;
+    }
+    expect(engine.readPrefix, engine.targetCount);
+  });
+
+  // 提示词写缩写、ASR 出全称（或反过来）也要对上。
+  test('contractions match expanded forms both ways', () {
+    final engine = AlignmentEngine("I'm happy and I can't wait. Let's go.");
+    final result = engine.updateCumulative(
+      'I am happy and I cannot wait let us go',
+    );
+    expect(result.readPrefix, engine.targetCount);
+  });
 }
