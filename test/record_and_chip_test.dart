@@ -149,6 +149,8 @@ void main() {
         expect(bar.right, lessThan(bounds('record-timer').left));
       }
       expect(find.byKey(const ValueKey('meter-bar-6')), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(bounds('control-content').bottom, closeTo(743, .1));
       final top = bounds('control-content').top;
       await tester.tap(find.text('Aa'));
       await tester.pump();
