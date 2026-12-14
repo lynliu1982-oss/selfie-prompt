@@ -869,6 +869,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
           // 提示板：只有它能移动/缩放（左上角标拖动、右上角标缩放，
           // 双击移动角标回默认），下沿停在控制面板上方，四角圆角。
           Positioned.fromRect(
+            key: const ValueKey('capture-board'),
             rect: panelRect,
             child: _PromptBoard(
               controller: _controller,
