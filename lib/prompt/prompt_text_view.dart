@@ -9,8 +9,10 @@ const Color kAccentYellow = Color(0xFFF59E0B);
 /// 提示词句列表：按句切割渲染三态。
 ///
 /// 句子保留当前行标记，句内按已读字符前缀灰化。
+/// 全部句子默认粗体，只用颜色分三态：粗细一变英文宽度就变，
+/// 换行会跟着跳，所以粗细全程不变，排版固定。
 /// - 已读：白色 40% 透明度，不可回退（除重来）
-/// - 当前行：白色 + 左侧 3px 黄色竖条，整行高亮
+/// - 当前行：白色，靠提词板上固定黄标定位
 /// - 未读：白色 100%
 class PromptSentenceList extends StatelessWidget {
   final GlobalKey? currentSentenceKey;
@@ -100,7 +102,6 @@ class _SentenceRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isCurrent = state == PromptCharState.current;
     return Container(
       constraints: BoxConstraints(minHeight: lineHeight),
       margin: const EdgeInsets.symmetric(vertical: 3),
@@ -123,7 +124,8 @@ class _SentenceRow extends StatelessWidget {
                 color: _color,
                 fontSize: fontSize,
                 height: 1.6,
-                fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
+                // 全部默认粗体：只变颜色不变粗细，英文换行不跳。
+                fontWeight: FontWeight.bold,
               ),
             ),
           ),

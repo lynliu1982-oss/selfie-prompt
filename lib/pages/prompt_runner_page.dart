@@ -15,6 +15,7 @@ import '../data/prompt_library.dart';
 import '../data/saved_recordings.dart';
 import '../diag/diag_log.dart';
 import '../i18n/app_strings.dart';
+import '../prompt/panel_geometry.dart';
 import '../prompt/prompt_text_view.dart';
 import 'playback_page.dart';
 
@@ -106,16 +107,16 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     });
   }
 
+  /// 右上角标拉大小：底部基线不变，往上拉从上面长高，
+  /// 往下拉从上面变矮；左右拉改宽度，左边缘不动。
   void _resizePanel(Offset delta) {
     final size = MediaQuery.of(context).size;
     final rect = _effectivePanelRect(size);
     setState(() {
-      _panelRect = Rect.fromLTWH(
-        rect.left,
-        rect.top,
-        (rect.width + delta.dx).clamp(240.0, size.width),
-        (rect.height + delta.dy)
-            .clamp(160.0, _maxBoardBottom(size) - rect.top),
+      _panelRect = resizeBoardFromTopRight(
+        rect,
+        delta,
+        maxWidth: size.width,
       );
     });
   }
@@ -1241,7 +1242,7 @@ class _PromptBoard extends StatelessWidget {
             onDoubleTap: onResetPanel,
           ),
         ),
-        // 右上角标：按住拖动改提示板大小。
+        // 右上角标：按住拖动改提示板大小，底部基线不变、从上面长高变矮。
         Positioned(
           top: 0,
           right: 0,
