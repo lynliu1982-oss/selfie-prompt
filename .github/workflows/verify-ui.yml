@@ -1,0 +1,19 @@
+name: Teleprompter UI check
+on:
+  push:
+    branches: [codex/verify-capture-bars-1797254518056]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test test/record_and_chip_test.dart test/language_overlay_test.dart test/prompt_bold_and_resize_test.dart --reporter expanded
