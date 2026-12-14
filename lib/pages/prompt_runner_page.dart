@@ -1336,11 +1336,23 @@ class _ControlColumn extends StatelessWidget {
             key: const ValueKey('record-timer'),
             decoration: const ShapeDecoration(color: Colors.black54, shape: StadiumBorder()),
             child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-              child: FittedBox(fit: BoxFit.scaleDown, child: Text(
-                controller.isStarting ? AppStrings.text(lang, 'startingVideo')
-                  : formatRecordElapsed(controller.recordingActive ? controller.recordElapsed : Duration.zero),
-                style: TextStyle(color: controller.isPaused ? AppColors.accent : Colors.white,
-                  fontSize: 15, fontFeatures: const [FontFeature.tabularFigures()]),
+              child: FittedBox(fit: BoxFit.scaleDown, child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // 计时器左边的红点：录制中呼吸（明暗+大小），
+                  // 暂停时常亮，没录时暗着。
+                  _BreathingDot(
+                    breathing: controller.recordingActive && !controller.isPaused,
+                    lit: controller.recordingActive,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    controller.isStarting ? AppStrings.text(lang, 'startingVideo')
+                      : formatRecordElapsed(controller.recordingActive ? controller.recordElapsed : Duration.zero),
+                    style: TextStyle(color: controller.isPaused ? AppColors.accent : Colors.white,
+                      fontSize: 15, fontFeatures: const [FontFeature.tabularFigures()]),
+                  ),
+                ],
               )),
             ),
           ))),
@@ -1367,11 +1379,11 @@ class _ControlColumn extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                 Row(children: [
-                  Expanded(child: Align(alignment: Alignment.centerLeft, child: Semantics(toggled: tracking, child: FilledButton(
+                  Expanded(child: Align(alignment: Alignment.centerLeft, child: Semantics(toggled: tracking, child: _Rimmed(child: FilledButton(
                     style: FilledButton.styleFrom(
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       backgroundColor: tracking ? AppColors.accent : AppColors.graphite,
-                      foregroundColor: tracking ? Colors.black : Colors.white).copyWith(foregroundBuilder: _rim),
+                      foregroundColor: tracking ? Colors.black : Colors.white),
                     onPressed: onTracking,
                     child: FittedBox(fit: BoxFit.scaleDown, child: Row(
                       mainAxisSize: MainAxisSize.min, children: [
@@ -1379,21 +1391,19 @@ class _ControlColumn extends StatelessWidget {
                         const SizedBox(width: 6),
                         Text(lang == 'en' ? 'Voice tracking' : AppStrings.text(lang, 'autoScroll')),
                       ])),
-                  )))),
+                  ))))),
                   const SizedBox(width: 6),
-                  IconButton.filled(
+                  _Rimmed(child: IconButton.filled(
                     tooltip: AppStrings.text(lang, 'fontSize'),
                     style: AppColors.toolStyle.copyWith(
-                      foregroundBuilder: _rim,
                       side: const WidgetStatePropertyAll(BorderSide.none)),
                     onPressed: onTypography,
-                    icon: const Text('Aa', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: AppColors.accent))),
-                  IconButton.filled(
+                    icon: const Text('Aa', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: AppColors.accent)))),
+                  _Rimmed(child: IconButton.filled(
                     tooltip: AppStrings.text(lang, 'sheetOpacity'),
                     style: AppColors.toolStyle.copyWith(
-                      foregroundBuilder: _rim,
                       side: const WidgetStatePropertyAll(BorderSide.none)),
-                    onPressed: onSettings, icon: const Icon(Icons.tune)),
+                    onPressed: onSettings, icon: const Icon(Icons.tune))),
                 ]),
                 const SizedBox(height: 10),
                     if (controller.isFallback || controller.isCompleted) ...[
@@ -1522,7 +1532,7 @@ class _ToolbarRow extends StatelessWidget {
       return Expanded(child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          SizedBox(width: double.infinity, height: 44, child: FilledButton(
+          SizedBox(width: double.infinity, height: 44, child: _Rimmed(child: FilledButton(
             style: FilledButton.styleFrom(
               padding: EdgeInsets.zero, minimumSize: Size.zero,
               backgroundColor: current ? const Color(0xFFD4212C) : AppColors.graphite,
@@ -1530,11 +1540,11 @@ class _ToolbarRow extends StatelessWidget {
               disabledBackgroundColor: AppColors.graphite,
               disabledForegroundColor: const Color(0x99FFCB20),
               side: BorderSide.none,
-              shape: const StadiumBorder()).copyWith(foregroundBuilder: _rim),
+              shape: const StadiumBorder()),
             onPressed: tap,
             child: Icon(current && active ? Icons.stop_rounded : icon,
               size: 26, semanticLabel: label),
-          )),
+          ))),
           const SizedBox(height: 5),
           FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1,
             style: const TextStyle(color: Colors.black, fontSize: 12, fontWeight: FontWeight.w600))),
@@ -1930,6 +1940,72 @@ class _MiniSwitch extends StatelessWidget {
   }
 }
 
+/// 计时器左边的红点：录制中呼吸（透明度与大小一起缓变），
+/// 暂停常亮，没录时暗着占位。
+class _BreathingDot extends StatefulWidget {
+  final bool breathing;
+  final bool lit;
+  const _BreathingDot({required this.breathing, required this.lit});
+
+  @override
+  State<_BreathingDot> createState() => _BreathingDotState();
+}
+
+class _BreathingDotState extends State<_BreathingDot>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.breathing) _ctrl.repeat(reverse: true);
+  }
+
+  @override
+  void didUpdateWidget(_BreathingDot old) {
+    super.didUpdateWidget(old);
+    if (widget.breathing && !_ctrl.isAnimating) {
+      _ctrl.repeat(reverse: true);
+    } else if (!widget.breathing && _ctrl.isAnimating) {
+      _ctrl.stop();
+      _ctrl.value = 1;
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (context, _) {
+        final t = Curves.easeInOut.transform(_ctrl.value);
+        final opacity = widget.breathing
+            ? 0.35 + 0.65 * t
+            : widget.lit
+                ? 1.0
+                : 0.35;
+        final size = widget.breathing ? 8.0 + 3.0 * t : 10.0;
+        return Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: const Color(0xFFE53935).withValues(alpha: opacity),
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// Six vertical capsules, illuminated left to right by microphone level.
 class _LevelMeter extends StatelessWidget {
   final double level;
@@ -1977,5 +2053,21 @@ class _SilverEdge extends CustomPainter {
   bool shouldRepaint(_SilverEdge oldDelegate) => false;
 }
 
-Widget _rim(BuildContext context, Set<WidgetState> states, Widget? child) =>
-    CustomPaint(foregroundPainter: const _SilverEdge(), child: child);
+/// 按钮银边：叠加层铺满整个按钮再画边线，和按钮边缘对齐。
+/// （不能用 foregroundBuilder：它只拿到内容尺寸，边线会缩到图标外框。）
+class _Rimmed extends StatelessWidget {
+  final Widget child;
+  const _Rimmed({required this.child});
+
+  @override
+  Widget build(BuildContext context) => Stack(
+        children: [
+          child,
+          const Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(foregroundPainter: _SilverEdge()),
+            ),
+          ),
+        ],
+      );
+}
