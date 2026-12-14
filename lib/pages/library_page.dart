@@ -147,10 +147,12 @@ class _LibraryPageState extends State<LibraryPage>
         content: Text(_t('deletePromptContent', {'t': item.title}), style: const TextStyle(color: AppColors.homeTextSecondary)),
         actions: [
           TextButton(
+            style: TextButton.styleFrom(foregroundColor: AppColors.homeText),
             onPressed: () => Navigator.of(context).pop(false),
             child: Text(_t('cancel')),
           ),
           TextButton(
+            style: TextButton.styleFrom(foregroundColor: AppColors.homeText),
             onPressed: () => Navigator.of(context).pop(true),
             child: Text(_t('delete'), style: const TextStyle(color: AppColors.danger)),
           ),
@@ -168,6 +170,8 @@ class _LibraryPageState extends State<LibraryPage>
       backgroundColor: AppColors.homeBackground,
       floatingActionButton: _tabIndex == 0
           ? FloatingActionButton.extended(
+                shape: const StadiumBorder(),
+                elevation: 2,
               onPressed: _create,
               backgroundColor: AppColors.accent,
               foregroundColor: const Color(0xFF1C1C1E),
@@ -184,7 +188,7 @@ class _LibraryPageState extends State<LibraryPage>
                 children: [
                   Expanded(
                     child: Text(
-                      _t('libraryTitle'),
+                    _t(_tabIndex == 0 ? 'libraryTitle' : 'savedTab'),
                       style: const TextStyle(
                         fontSize: 26,
                         fontWeight: FontWeight.w700,
@@ -193,23 +197,33 @@ class _LibraryPageState extends State<LibraryPage>
                     ),
                   ),
                   IconButton(
-                    onPressed: _openSettings,
-                    icon: const Icon(Icons.settings_outlined,
-                        color: AppColors.homeText),
+                  style: AppColors.toolStyle,
+                  onPressed: _openSettings,
+                  icon: const Icon(Icons.settings_outlined),
                     tooltip: _t('settings'),
                   ),
                 ],
               ),
             ),
-            TabBar(
-              controller: _tabController,
-              indicatorColor: AppColors.accent,
-              labelColor: AppColors.homeText,
-              unselectedLabelColor: AppColors.homeTextSecondary,
+            Container(
+              margin: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+              padding: const EdgeInsets.all(4),
+              decoration: const ShapeDecoration(
+                color: AppColors.graphite, shape: StadiumBorder()),
+              child: TabBar(
+                controller: _tabController,
+                dividerColor: Colors.transparent,
+                indicatorSize: TabBarIndicatorSize.tab,
+                indicator: const ShapeDecoration(
+                  color: AppColors.accent, shape: StadiumBorder()),
+                splashBorderRadius: BorderRadius.circular(30),
+                labelColor: AppColors.homeText,
+                unselectedLabelColor: Colors.white,
               tabs: [
                 Tab(text: _t('libraryTitle')),
                 Tab(text: _t('savedTab')),
               ],
+              ),
             ),
             Expanded(
               child: TabBarView(
@@ -263,9 +277,9 @@ class _PromptCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: AppColors.homeCard,
-      borderRadius: BorderRadius.circular(16),
+      shape: AppColors.cardShape,
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(22),
         onTap: onTap,
         onLongPress: onMenu,
         child: Padding(
@@ -276,8 +290,8 @@ class _PromptCard extends StatelessWidget {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: AppColors.accent.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(12),
+                  color: AppColors.graphite,
+                  borderRadius: BorderRadius.circular(20),
                 ),
                 child: const Icon(Icons.record_voice_over_outlined,
                     color: AppColors.accent, size: 22),
@@ -363,8 +377,9 @@ class _EmptyState extends StatelessWidget {
             OutlinedButton(
               onPressed: onRestore,
               style: OutlinedButton.styleFrom(
+                backgroundColor: AppColors.graphite,
                 foregroundColor: AppColors.accent,
-                side: const BorderSide(color: AppColors.accent),
+                side: BorderSide.none,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(22),
                 ),

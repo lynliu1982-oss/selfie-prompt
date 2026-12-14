@@ -1,23 +1,33 @@
 import 'package:flutter/material.dart';
 
-/// 全局视觉规范（深色 + 强调黄：全 App 统一用琥珀 #F59E0B，与首页“新建提示词”按钮一致）。
+/// Shared capture and library colors.
 class AppColors {
   static const background = Color(0xFF1C1C1E);
   static const surface = Color(0xFF2C2C2E);
   static const surfaceHigh = Color(0xFF3A3A3C);
-  static const accent = Color(0xFFF59E0B);
-  static const accentYellow = Color(0xFFF59E0B);
+  static const accent = Color(0xFFFFC914);
+  static const accentYellow = Color(0xFFFFC914);
   static const textPrimary = Colors.white;
   static const textSecondary = Color(0xB3FFFFFF);
   static const textTertiary = Color(0x66FFFFFF);
   static const danger = Color(0xFFFF453A);
 
   /// 主页浅色：浅灰底 + 白卡片 + 深灰字（拍摄页仍是深色）。
-  static const homeBackground = Color(0xFFF2F2F7);
-  static const homeCard = Colors.white;
+  static const homeBackground = Color(0xFFD4D4D6);
+  static const homeCard = Color(0xFFECECEE);
+  static const graphite = Color(0xFF555557);
+  static final toolStyle = IconButton.styleFrom(
+    backgroundColor: graphite, foregroundColor: accent,
+    side: const BorderSide(color: Color(0x35FFFFFF)),
+    minimumSize: const Size.square(44),
+  );
+  static const cardShape = RoundedRectangleBorder(
+    borderRadius: BorderRadius.all(Radius.circular(22)),
+    side: BorderSide(color: Color(0xC0FFFFFF)),
+  );
   static const homeText = Color(0xFF2C2C2E);
-  static const homeTextSecondary = Color(0xFF6E6E73);
-  static const homeTextTertiary = Color(0xFF8E8E93);
+  static const homeTextSecondary = Color(0xFF4C4C51);
+  static const homeTextTertiary = Color(0xFF606064);
 }
 
 ThemeData buildAppTheme() {

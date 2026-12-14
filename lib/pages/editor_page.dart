@@ -73,15 +73,20 @@ class _EditorPageState extends State<EditorPage> {
         .length;
 
     return Scaffold(
+      backgroundColor: AppColors.homeBackground,
       appBar: AppBar(
+        backgroundColor: AppColors.homeBackground,
+        iconTheme: const IconThemeData(color: AppColors.homeText),
+        titleTextStyle: const TextStyle(color: AppColors.homeText, fontSize: 18, fontWeight: FontWeight.w600),
         title: Text(widget.item == null ? _t('newPrompt') : _t('editPromptTitle')),
         actions: [
-          TextButton(
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.accent),
             onPressed: _canSave ? _save : null,
             child: Text(
               _t('save'),
               style: TextStyle(
-                color: _canSave ? AppColors.accent : AppColors.textTertiary,
+                color: AppColors.homeText,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -89,22 +94,24 @@ class _EditorPageState extends State<EditorPage> {
         ],
       ),
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+        child: Container(
+          decoration: const ShapeDecoration(color: AppColors.homeCard, shape: AppColors.cardShape),
+          margin: const EdgeInsets.all(12),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               TextField(
                 controller: _title,
                 textInputAction: TextInputAction.next,
-                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+                style: const TextStyle(color: AppColors.homeText, fontSize: 20, fontWeight: FontWeight.w600),
                 decoration: InputDecoration(
                   hintText: _t('titleHint'),
-                  hintStyle: const TextStyle(fontSize: 18, color: Colors.white30),
+                  hintStyle: const TextStyle(fontSize: 18, color: AppColors.homeTextTertiary),
                   border: InputBorder.none,
                 ),
               ),
-              const Divider(height: 20),
+              const Divider(height: 20, color: Colors.black12),
               Expanded(
                 child: TextField(
                   controller: _body,
@@ -112,10 +119,10 @@ class _EditorPageState extends State<EditorPage> {
                   expands: true,
                   textAlignVertical: TextAlignVertical.top,
                   keyboardType: TextInputType.multiline,
-                  style: const TextStyle(fontSize: 16, height: 1.7),
+                  style: const TextStyle(color: AppColors.homeText, fontSize: 16, height: 1.7),
                   decoration: InputDecoration(
                     hintText: _t('bodyHint'),
-                    hintStyle: const TextStyle(fontSize: 14, color: Colors.white30, height: 1.6),
+                    hintStyle: const TextStyle(fontSize: 14, color: AppColors.homeTextTertiary, height: 1.6),
                     border: InputBorder.none,
                   ),
                 ),
@@ -132,7 +139,7 @@ class _EditorPageState extends State<EditorPage> {
                       'w': _body.text.trim().length.toString(),
                     }),
                     style: const TextStyle(
-                        fontSize: 12, color: AppColors.textSecondary),
+                        fontSize: 12, color: AppColors.homeTextSecondary),
                   ),
                   const Spacer(),
                   if (_body.text.isNotEmpty)
@@ -140,7 +147,7 @@ class _EditorPageState extends State<EditorPage> {
                       onPressed: () => _body.clear(),
                       child: Text(_t('clear'),
                           style: const TextStyle(
-                              fontSize: 12, color: AppColors.textTertiary)),
+                              fontSize: 12, color: AppColors.homeTextSecondary)),
                     ),
                 ],
               ),

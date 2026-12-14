@@ -51,10 +51,15 @@ class _SettingsPageState extends State<SettingsPage> {
     final s = _library.settings;
 
     return Scaffold(
-      appBar: AppBar(title: Text(_t('settings'))),
+      backgroundColor: AppColors.homeBackground,
+      appBar: AppBar(
+        backgroundColor: AppColors.homeBackground,
+        foregroundColor: AppColors.homeText,
+        iconTheme: const IconThemeData(color: AppColors.homeText),
+        title: Text(_t('settings'), style: const TextStyle(color: AppColors.homeText))),
       body: ListView(
-        padding: const EdgeInsets.only(bottom: 32),
-        children: [
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 36),
+        children: <Widget>[
           _SliderTile(
             title: _t('fontSize'),
             subtitle: _t('fontSizeHint'),
@@ -79,20 +84,25 @@ class _SettingsPageState extends State<SettingsPage> {
           SwitchListTile(
             title: Text(_t('mirrorTitle'), style: const TextStyle(fontSize: 15)),
             subtitle: Text(_t('mirrorHint'),
-                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                style: const TextStyle(fontSize: 12, color: AppColors.homeTextSecondary)),
             activeTrackColor: AppColors.accent,
+            activeThumbColor: AppColors.homeText,
+            inactiveTrackColor: AppColors.graphite,
             value: s.mirror,
             onChanged: (v) => _update(s.copyWith(mirror: v)),
           ),
           SwitchListTile(
             title: Text(_t('autoScroll'), style: const TextStyle(fontSize: 15)),
             subtitle: Text(_t('autoScrollHint'),
-                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                style: const TextStyle(fontSize: 12, color: AppColors.homeTextSecondary)),
             activeTrackColor: AppColors.accent,
+            activeThumbColor: AppColors.homeText,
+            inactiveTrackColor: AppColors.graphite,
             value: s.autoScroll,
             onChanged: (v) => _update(s.copyWith(autoScroll: v)),
           ),
           // 语言：12 个直接列出来当按钮，不用再点开。
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
             child: Text(_t('language'), style: const TextStyle(fontSize: 15)),
@@ -111,8 +121,8 @@ class _SettingsPageState extends State<SettingsPage> {
                         horizontal: 14, vertical: 8),
                     decoration: BoxDecoration(
                       color: selected
-                          ? AppColors.accent.withValues(alpha: 0.18)
-                          : AppColors.surface,
+                        ? AppColors.accent
+                        : AppColors.graphite,
                       borderRadius: BorderRadius.circular(18),
                       border: Border.all(
                         color: selected
@@ -124,7 +134,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       entry.value,
                       style: TextStyle(
                         fontSize: 13,
-                        color: selected ? AppColors.accent : Colors.white,
+                        color: selected ? AppColors.homeText : Colors.white,
                         fontWeight: selected
                             ? FontWeight.w600
                             : FontWeight.normal,
@@ -135,15 +145,27 @@ class _SettingsPageState extends State<SettingsPage> {
               }).toList(),
             ),
           ),
+          ]),
           SwitchListTile(
             title: Text(_t('defaultPrompt'), style: const TextStyle(fontSize: 15)),
             subtitle: Text(_t('defaultPromptHint'),
-                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                style: const TextStyle(fontSize: 12, color: AppColors.homeTextSecondary)),
             activeTrackColor: AppColors.accent,
+            activeThumbColor: AppColors.homeText,
+            inactiveTrackColor: AppColors.graphite,
             value: s.showDefaultPrompt,
             onChanged: _toggleDefaultPrompt,
           ),
-        ],
+        ].map((tile) => Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Material(
+            shape: AppColors.cardShape,
+            color: AppColors.homeCard,
+            clipBehavior: Clip.antiAlias,
+            textStyle: const TextStyle(color: AppColors.homeText),
+            child: ListTileTheme(textColor: AppColors.homeText, child: tile),
+          ),
+        )).toList(),
       ),
     );
   }
@@ -184,16 +206,17 @@ class _SliderTile extends StatelessWidget {
               ),
               Text('${value.round()}$valueSuffix',
                   style: const TextStyle(
-                      fontSize: 14, color: AppColors.textSecondary)),
+                      fontSize: 14, color: AppColors.homeTextSecondary)),
             ],
           ),
           Text(subtitle,
-              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+              style: const TextStyle(fontSize: 12, color: AppColors.homeTextSecondary)),
           Slider(
             value: value,
             min: min,
             max: max,
             divisions: divisions,
+            inactiveColor: Colors.black26,
             activeColor: AppColors.accent,
             onChanged: onChanged,
           ),

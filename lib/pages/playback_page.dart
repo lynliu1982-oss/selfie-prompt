@@ -223,11 +223,9 @@ class _PlaybackPageState extends State<PlaybackPage> {
                       style: OutlinedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 15),
                         side: const BorderSide(color: Color(0x59FFFFFF)),
-                        backgroundColor: const Color(0x14FFFFFF),
+                        backgroundColor: AppColors.graphite,
                         foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
+                        shape: const StadiumBorder(),
                         textStyle: const TextStyle(fontSize: 17),
                       ),
                       child: Text(_t('discard')),
@@ -242,9 +240,7 @@ class _PlaybackPageState extends State<PlaybackPage> {
                         padding: const EdgeInsets.symmetric(vertical: 15),
                         backgroundColor: AppColors.accent,
                         foregroundColor: const Color(0xFF1A1200),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
+                        shape: const StadiumBorder(),
                         textStyle: const TextStyle(
                           fontSize: 17,
                           fontWeight: FontWeight.w600,

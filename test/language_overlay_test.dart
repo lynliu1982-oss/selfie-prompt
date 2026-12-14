@@ -64,7 +64,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final library = await PromptLibrary.load();
-    // 测试环境默认 locale 是英文，强制中文，齿轮下拉里的“语言”才能按中文找到。
+    // 测试环境默认 locale 是英文，强制中文，滑杆下拉里的“语言”才能按中文找到。
     await library.updateSettings(
       library.settings.copyWith(language: 'zh-Hans'),
     );
@@ -79,7 +79,7 @@ void main() {
   }
 
   Future<void> openLanguageGrid(WidgetTester tester) async {
-    await tester.tap(find.byIcon(Icons.settings));
+    await tester.tap(find.byIcon(Icons.tune));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     drainLayoutExceptions(tester);

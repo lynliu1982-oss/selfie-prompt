@@ -76,9 +76,18 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(home: PromptRunnerPage(library: library, item: library.items.first)),
     );
-    expect(find.text('提示词字号'), findsOneWidget);
-    expect(find.text('镜像'), findsOneWidget);
-    expect(find.text('自动滚动'), findsOneWidget);
+    expect(find.text('Aa'), findsOneWidget);
+    expect(find.byIcon(Icons.tune), findsOneWidget);
+    expect(find.byIcon(Icons.cameraswitch_outlined), findsOneWidget);
+    expect(library.settings.autoScroll, isTrue);
+    await tester.tap(find.byIcon(Icons.graphic_eq));
+    await tester.pump();
+    expect(library.settings.autoScroll, isFalse);
+    expect(find.byIcon(Icons.pan_tool_outlined), findsOneWidget);
+    expect((await PromptLibrary.load()).settings.autoScroll, isFalse);
+    await tester.tap(find.byIcon(Icons.pan_tool_outlined));
+    await tester.pump();
+    expect(library.settings.autoScroll, isTrue);
     expect(find.textContaining(RegExp(r'^\d+/\d+$')), findsNothing);
 
     await tester.pump(const Duration(milliseconds: 300));
@@ -94,7 +103,7 @@ void main() {
     );
     await pumpRunner(tester);
     await tester.pump();
-    expect(find.text('自动滚动'), findsOneWidget);
+    expect(find.byIcon(Icons.graphic_eq), findsOneWidget);
     expect(find.textContaining('识别：'), findsNothing);
   });
 

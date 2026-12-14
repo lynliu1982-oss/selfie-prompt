@@ -135,9 +135,9 @@ class _FolderCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: AppColors.homeCard,
-      borderRadius: BorderRadius.circular(16),
+      shape: AppColors.cardShape,
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(22),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 8, 16),
@@ -147,8 +147,8 @@ class _FolderCard extends StatelessWidget {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: AppColors.accent.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(12),
+                  color: AppColors.graphite,
+                  borderRadius: BorderRadius.circular(20),
                 ),
                 child: Icon(icon, color: AppColors.accent, size: 22),
               ),
@@ -176,7 +176,7 @@ class _FolderCard extends StatelessWidget {
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right, color: AppColors.textSecondary),
+              const Icon(Icons.chevron_right, color: AppColors.homeTextSecondary),
             ],
           ),
         ),
@@ -253,10 +253,12 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
         ),
         actions: [
           TextButton(
+            style: TextButton.styleFrom(foregroundColor: AppColors.homeText),
             onPressed: () => Navigator.of(context).pop(null),
             child: Text(_t('cancel')),
           ),
           TextButton(
+            style: TextButton.styleFrom(foregroundColor: AppColors.homeText),
             onPressed: () => Navigator.of(context).pop(controller.text.trim()),
             child: Text(_t('save')),
           ),
@@ -293,10 +295,12 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
         ),
         actions: [
           TextButton(
+            style: TextButton.styleFrom(foregroundColor: AppColors.homeText),
             onPressed: () => Navigator.of(context).pop(false),
             child: Text(_t('cancel')),
           ),
           TextButton(
+            style: TextButton.styleFrom(foregroundColor: AppColors.homeText),
             onPressed: () => Navigator.of(context).pop(true),
             child: Text(_t('delete'), style: const TextStyle(color: AppColors.danger)),
           ),
@@ -377,9 +381,9 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                   );
                   return Material(
                     color: AppColors.homeCard,
-                    borderRadius: BorderRadius.circular(16),
+                    shape: AppColors.cardShape,
                     child: InkWell(
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(22),
                       onTap: () => _preview(item),
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
@@ -389,8 +393,8 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                               width: 44,
                               height: 44,
                               decoration: BoxDecoration(
-                                color: AppColors.accent.withValues(alpha: 0.16),
-                                borderRadius: BorderRadius.circular(12),
+                                color: AppColors.graphite,
+                                borderRadius: BorderRadius.circular(20),
                               ),
                               child: Icon(
                                 _isVideo
@@ -500,7 +504,7 @@ class _VideoTileState extends State<_VideoTile> {
         Expanded(
           child: Material(
             color: AppColors.homeCard,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(20),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: widget.onTap,
@@ -515,7 +519,7 @@ class _VideoTileState extends State<_VideoTile> {
                         return Image.memory(bytes, fit: BoxFit.cover);
                       }
                       return Container(
-                        color: AppColors.homeCard,
+                        color: AppColors.graphite,
                         child: const Center(
                           child: Icon(
                             Icons.play_circle_outline,
@@ -549,7 +553,7 @@ class _VideoTileState extends State<_VideoTile> {
                           const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                       decoration: BoxDecoration(
                         color: Colors.black.withValues(alpha: 0.65),
-                        borderRadius: BorderRadius.circular(4),
+                                  borderRadius: BorderRadius.circular(22),
                       ),
                       child: Text(
                         duration,

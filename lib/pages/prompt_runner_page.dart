@@ -42,7 +42,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   bool _firstFrameLogged = false;
   Timer? _uiRefreshTimer;
 
-  /// 齿轮下拉面板是否展开；语言子列表是否展开。
+  /// 设置下拉面板是否展开；语言子列表是否展开。
   bool _settingsOpen = false;
   bool _languageOpen = false;
 
@@ -61,7 +61,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   double? _panelTop;
 
   double _maxBoardBottom(Size size) =>
-      (_panelTop ?? size.height - 140) - 8;
+      ((_panelTop ?? size.height - 190) - 54).clamp(160.0, size.height);
 
   Rect _effectivePanelRect(Size size) {
     final maxBottom = _maxBoardBottom(size);
@@ -75,7 +75,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
               )
             : Rect.fromLTWH(
                 12,
-                maxBottom - _defaultBoardHeight(size, maxBottom),
+                MediaQuery.paddingOf(context).top + 68,
                 size.width - 24,
                 _defaultBoardHeight(size, maxBottom),
               ));
@@ -89,9 +89,8 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     );
   }
 
-  /// 提示板默认高度：原默认高度（半屏减控制区）的 2/3。
   double _defaultBoardHeight(Size size, double maxBottom) =>
-      ((size.height * 0.5 - _controlHeight) * 2 / 3).clamp(160.0, maxBottom);
+      ((size.height - _controlHeight) * .29).clamp(160.0, maxBottom);
 
   void _movePanel(Offset delta) {
     final size = MediaQuery.of(context).size;
@@ -139,7 +138,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     _updateSettings(_settings.copyWith(clearPanelRect: true));
   }
 
-  /// 齿轮下拉挂在 Overlay 上（盖在提词、浮层、原生预览之上），而不放在 Stack 里。
+  /// 设置下拉挂在 Overlay 上（盖在提词、浮层、原生预览之上），而不放在 Stack 里。
   /// 构建 41 只把下拉移到 Stack 最后，真机上语言网格还是会被提词压住点不到，
   /// 根因是 Stack 内层级敌不过提词滚动区与原生预览的合成顺序；Overlay 是全 App
   /// 最上层，能彻底保证语言网格盖在提词上面、12 个都能点到。
@@ -192,6 +191,51 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
 
   String _t(String key, [Map<String, String>? params]) =>
       AppStrings.text(_lang, key, params);
+
+  Future<void> _toggleTracking() async {
+    final enabled = !_settings.autoScroll;
+    if (!enabled) _controller.scroll.stopFollowing();
+    await _updateSettings(_settings.copyWith(autoScroll: enabled));
+    if (mounted) _onControllerChanged();
+  }
+
+  Future<void> _showTypography() async {
+    _closeSettings();
+    var font = _settings.fontSize;
+    var opacity = _settings.sheetOpacity;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.homeCard,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: StatefulBuilder(builder: (context, refresh) {
+          Widget slider(String label, double value, double min, double max,
+              int divisions, String suffix, ValueChanged<double> update) {
+            return Column(children: [
+              Text('$label   ${value.round()}$suffix',
+                  style: const TextStyle(color: AppColors.homeText)),
+              Slider(value: value.clamp(min, max), min: min, max: max,
+                  divisions: divisions, inactiveColor: Colors.black26,
+                  onChanged: (v) => refresh(() => update(v))),
+            ]);
+          }
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              slider(_t('fontSize'), font, 14, 34, 10, '', (v) {
+                font = v;
+                _updateSettings(_settings.copyWith(fontSize: v));
+              }),
+              slider(_t('sheetOpacity'), opacity * 100, 0, 90, 9, '%', (v) {
+                opacity = v / 100;
+                _updateSettings(_settings.copyWith(sheetOpacity: opacity));
+              }),
+            ]),
+          );
+        }),
+      ),
+    );
+  }
 
   void _toggleSettings() {
     final willOpen = !_settingsOpen;
@@ -529,10 +573,13 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   }
 
   Future<void> _updateSettings(AppSettings settings) async {
+    final previousLanguage = _settings.language;
     await widget.library.updateSettings(settings);
-    // 语言变化同步给原生识别语种（正在监听时重启识别任务）。
-    unawaited(_controller.setRecognitionLanguage(settings.language));
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    if (previousLanguage != settings.language) {
+      unawaited(_controller.setRecognitionLanguage(settings.language));
+    }
+    setState(() {});
   }
 
   Future<void> _toggleMirror() async {
@@ -634,7 +681,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                         ),
                       ),
                       const SizedBox(height: 6),
-                      _DarkGlass(
+                      _SilverPanel(
                         child: Padding(
                           // 保留旧边框占用的 1 个逻辑像素，按钮坐标与原来一致。
                           padding: const EdgeInsets.symmetric(
@@ -784,7 +831,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
             ),
           ),
 
-          // 设置下拉展开时，点预览区任意位置收起；返回键 / 齿轮 / 下拉面板
+          // 设置下拉展开时，点预览区任意位置收起；返回键 / 下拉面板
           // 在它之上，不会被遮罩截获。
           if (_settingsOpen)
             Positioned.fill(
@@ -796,35 +843,27 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
             ),
 
           Positioned(
-            top: 0,
-            left: 16,
-            child: SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: _IconCircleButton(
-                  icon: Icons.arrow_back_ios_new,
-                  onTap: () => Navigator.of(context).maybePop(),
-                ),
+            top: MediaQuery.paddingOf(context).top + 6,
+            left: 14, right: 14,
+            child: Row(children: [
+              IconButton(
+                style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                icon: const Icon(Icons.arrow_back_ios_new, color: AppColors.accent),
+                onPressed: () => Navigator.maybePop(context),
               ),
-            ),
-          ),
-
-          Positioned(
-            top: 0,
-            right: 16,
-            child: SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.only(top: 12),
-                // 收音条已移到控制面板下面，这里只剩齿轮。
-                child: _IconCircleButton(
-                  icon: Icons.settings,
-                  yellowBackground: true,
-                  onTap: _toggleSettings,
+              const SizedBox(width: 10),
+              const Expanded(child: Text('Teleprompter',
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: Colors.white, fontSize: 18,
+                    fontWeight: FontWeight.w600))),
+              if (!kIsWeb && _previewError == null)
+                const DecoratedBox(
+                  decoration: ShapeDecoration(color: Colors.black54, shape: StadiumBorder()),
+                  child: Padding(padding: EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                    child: Text('720p', style: TextStyle(color: AppColors.accent,
+                        fontWeight: FontWeight.w600))),
                 ),
-              ),
-            ),
+            ]),
           ),
 
           // 提示板：只有它能移动/缩放（左上角标拖动、右上角标缩放，
@@ -846,12 +885,16 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
 
           // 控制区：独立组件固定在底部，不随提示板移动/缩放。
           Positioned(
-            left: 20,
-            right: 20,
-            bottom: 6,
+            left: 12, right: 12,
+            bottom: MediaQuery.paddingOf(context).bottom + 6,
             child: _ControlColumn(
               key: _controlKey,
               panelKey: _panelKey,
+              tracking: _settings.autoScroll,
+              onTracking: _toggleTracking,
+              onTypography: _showTypography,
+              onSettings: _toggleSettings,
+              onCamera: _toggleCamera,
               controller: _controller,
               lang: _lang,
               onPrimary: _onPrimary,
@@ -1019,91 +1062,16 @@ class _LightGlass extends StatelessWidget {
   }
 }
 
-/// 方向光照边线：右上与左下两处白色最亮，其余位置渐隐到透明，
-/// 像光打在边上的感觉。
-/// 圆钮边线：SweepGradient 扫掠，右上、左下亮、其余渐隐，
-/// 断续的感觉，不连成实线。
-class _LightEdgePainter extends CustomPainter {
-  final double strokeWidth;
-
-  const _LightEdgePainter({required this.strokeWidth});
-
-  SweepGradient get _lightGradient => SweepGradient(
-        colors: [
-          Colors.white.withValues(alpha: 0),
-          Colors.white.withValues(alpha: 0.35),
-          Colors.white.withValues(alpha: 1),
-          Colors.white.withValues(alpha: 0.35),
-          Colors.white.withValues(alpha: 0),
-          Colors.white.withValues(alpha: 0.35),
-          Colors.white.withValues(alpha: 1),
-          Colors.white.withValues(alpha: 0),
-        ],
-        stops: const [0.0, 0.2, 0.375, 0.55, 0.7, 0.8, 0.875, 1.0],
-      );
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
-      ..shader = _lightGradient.createShader(rect);
-    canvas.drawCircle(
-      rect.center,
-      (size.shortestSide - strokeWidth) / 2,
-      paint,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _LightEdgePainter oldDelegate) =>
-      strokeWidth != oldDelegate.strokeWidth;
-}
-
-/// 录像和录音控制面板共用的磨砂底板（素板，不泛光、不呼吸）。
-/// 底色是左上角返回箭头按钮的灰（#8E8E93），透明度保持原渐变
-/// （上 0x70、下 0x88）；无边线。
-/// 录制中 / 已暂停都长一个样：状态改由按钮和底行计时表示
-/// （录制时底行显示计时，暂停时三角按钮变绿）。录像录音共用同一套。
-class _DarkGlass extends StatelessWidget {
+class _SilverPanel extends StatelessWidget {
   final Widget child;
-
-  const _DarkGlass({super.key, required this.child});
+  const _SilverPanel({super.key, required this.child});
 
   @override
-  Widget build(BuildContext context) {
-    const radius = BorderRadius.all(Radius.circular(28));
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        borderRadius: radius,
-        boxShadow: [
-          BoxShadow(
-            color: Color(0x29000000),
-            blurRadius: 16,
-            offset: Offset(0, 6),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: radius,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-          child: DecoratedBox(
-            decoration: const BoxDecoration(
-              borderRadius: radius,
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0x708E8E93), Color(0x888E8E93)],
-              ),
-            ),
-            child: child,
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => _LightGlass(
+    borderRadius: BorderRadius.circular(24),
+    opacity: .49,
+    child: child,
+  );
 }
 
 class _IconCircleButton extends StatelessWidget {
@@ -1261,6 +1229,8 @@ class _PromptBoard extends StatelessWidget {
 /// recording、进度条），不随提示板移动/缩放。
 class _ControlColumn extends StatelessWidget {
   final GlobalKey panelKey;
+  final bool tracking;
+  final VoidCallback onTracking, onTypography, onSettings, onCamera;
   final SelfiePromptController controller;
   final String lang;
   final VoidCallback onPrimary;
@@ -1271,6 +1241,11 @@ class _ControlColumn extends StatelessWidget {
   const _ControlColumn({
     super.key,
     required this.panelKey,
+    required this.tracking,
+    required this.onTracking,
+    required this.onTypography,
+    required this.onSettings,
+    required this.onCamera,
     required this.controller,
     required this.lang,
     required this.onPrimary,
@@ -1330,28 +1305,70 @@ class _ControlColumn extends StatelessWidget {
                 ),
               ),
             ],
-            const SizedBox(height: 8),
-            // 收音条：面板外右上角。
-            Align(
-              alignment: Alignment.topRight,
-              child: ListenableBuilder(
-                listenable: controller,
-                builder: (context, _) =>
-                    _LevelMeter(level: controller.micLevel),
-              ),
+        Row(children: [
+          Expanded(child: Align(alignment: Alignment.centerLeft,
+            child: FittedBox(fit: BoxFit.scaleDown, child: DecoratedBox(
+              decoration: const ShapeDecoration(color: Colors.black54, shape: StadiumBorder()),
+              child: Padding(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                child: _LevelMeter(level: controller.micLevel)),
+            )),
+          )),
+          Flexible(child: DecoratedBox(
+            decoration: const ShapeDecoration(color: Colors.black54, shape: StadiumBorder()),
+            child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              child: FittedBox(fit: BoxFit.scaleDown, child: Text(
+                controller.isStarting ? AppStrings.text(lang, 'startingVideo')
+                  : formatRecordElapsed(controller.recordingActive ? controller.recordElapsed : Duration.zero),
+                style: TextStyle(color: controller.isPaused ? AppColors.accent : Colors.white,
+                  fontSize: 15, fontFeatures: const [FontFeature.tabularFigures()]),
+              )),
             ),
-            const SizedBox(height: 6),
+          )),
+          Expanded(child: Align(alignment: Alignment.centerRight, child: IconButton(
+            tooltip: AppStrings.text(lang, 'flipCamera'),
+            style: IconButton.styleFrom(backgroundColor: Colors.black54),
+            onPressed: controller.recordingActive ? null : onCamera,
+            icon: const Icon(Icons.cameraswitch_outlined),
+          ))),
+        ]),
+        const SizedBox(height: 6),
             // 降级 / 完成模式的小胶囊放在面板内的操作行上方。
-            _DarkGlass(
+            _SilverPanel(
               key: panelKey,
               child: Padding(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
+              horizontal: 10,
                   vertical: 10,
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                Row(children: [
+                  Expanded(child: Align(alignment: Alignment.centerLeft, child: Semantics(toggled: tracking, child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      backgroundColor: tracking ? AppColors.accent : AppColors.graphite,
+                      foregroundColor: tracking ? Colors.black : Colors.white),
+                    onPressed: onTracking,
+                    child: FittedBox(fit: BoxFit.scaleDown, child: Row(
+                      mainAxisSize: MainAxisSize.min, children: [
+                        Icon(tracking ? Icons.graphic_eq : Icons.pan_tool_outlined, size: 20),
+                        const SizedBox(width: 6),
+                        Text(lang == 'en' ? 'Voice tracking' : AppStrings.text(lang, 'autoScroll')),
+                      ])),
+                  )))),
+                  const SizedBox(width: 6),
+                  IconButton.filled(
+                    tooltip: AppStrings.text(lang, 'fontSize'),
+                    style: AppColors.toolStyle,
+                    onPressed: onTypography,
+                    icon: const Text('Aa', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: AppColors.accent))),
+                  IconButton.filled(
+                    tooltip: AppStrings.text(lang, 'settings'),
+                    style: AppColors.toolStyle,
+                    onPressed: onSettings, icon: const Icon(Icons.tune)),
+                ]),
+                const SizedBox(height: 10),
                     if (controller.isFallback || controller.isCompleted) ...[
                       Center(
                         child: _PrimaryPill(
@@ -1380,59 +1397,8 @@ class _ControlColumn extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 6),
-            // recording：面板下面，无框（红点 + 文字）；没录时空行占位，布局不跳。
-            SizedBox(
-              height: 24,
-              child: Center(
-                child: ListenableBuilder(
-                  listenable: controller,
-                  builder: (context, _) {
-                    if (!controller.recordingActive) {
-                      return const SizedBox.shrink();
-                    }
-                    if (controller.isStarting) {
-                      return Text(
-                        AppStrings.text(lang, 'startingVideo'),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      );
-                    }
-                    return Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 12,
-                          height: 12,
-                          decoration: BoxDecoration(
-                            color: controller.isPaused
-                                ? AppColors.accent
-                                : const Color(0xFFE53935),
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Text(
-                          controller.isPaused
-                              ? '${AppStrings.text(lang, 'paused')} ${formatRecordElapsed(controller.recordElapsed)}'
-                              : '${AppStrings.text(lang, 'recording')} ${formatRecordElapsed(controller.recordElapsed)}',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              ),
-            ),
-            const SizedBox(height: 6),
-            _ProgressBar(controller: controller),
+        const SizedBox(height: 5),
+        _ProgressBar(controller: controller),
           ],
     );
   }
@@ -1498,117 +1464,6 @@ class _ProgressBar extends StatelessWidget {
   }
 }
 
-/// 工具栏圆钮：52px 深色半透明圆圈 + 方向光照圈边（右上、左下亮，其余渐隐），照参考图抄。
-/// 填充是深灰半透明（白 12% 盖在磨砂上，比面板略亮一档）+ 12 模糊；
-/// 圈边是 1px 白 45%；里面是 26px 白色细线条图标；描述字 11px 白色在圆圈下面。
-/// 录制钮不用这个（它是 52px 白圈套红圈的同心圆，见 _RecordButton）。
-class _CircleButton extends StatelessWidget {
-  final Widget icon;
-
-  const _CircleButton({required this.icon});
-
-  @override
-  Widget build(BuildContext context) {
-    // 方向光照圈边：右上、左下亮，其余渐隐；画在填充上面。
-    return CustomPaint(
-      foregroundPainter: const _LightEdgePainter(strokeWidth: 1),
-      child: Container(
-        width: 52,
-        height: 52,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.22),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: ClipOval(
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-            child: Container(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                // 暗底（黑 45%），白图标在黄色面板上才看得清。
-                color: Colors.black.withValues(alpha: 0.45),
-              ),
-              child: Center(child: icon),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 暂停 glyph：两根纯白细竖条（细线条风格；实心的 Icons.pause 在圈里太沉）。
-class _PauseGlyph extends StatelessWidget {
-  const _PauseGlyph();
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 4,
-          height: 18,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(2),
-          ),
-        ),
-        const SizedBox(width: 6),
-        Container(
-          width: 4,
-          height: 18,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(2),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// 继续 glyph：纯白细线三角描边（细线条风格；实心的 Icons.play_arrow 在圈里太沉）。
-class _PlayGlyph extends StatelessWidget {
-  const _PlayGlyph();
-
-  @override
-  Widget build(BuildContext context) {
-    return const CustomPaint(
-      size: Size(22, 22),
-      painter: _TriangleOutlinePainter(),
-    );
-  }
-}
-
-class _TriangleOutlinePainter extends CustomPainter {
-  const _TriangleOutlinePainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      // 暂停时三角变绿（代替以前的绿圈泛光）：_PlayGlyph 只在暂停时出现。
-      ..color = const Color(0xFF34C759)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2
-      ..strokeJoin = StrokeJoin.round;
-    final path = Path()
-      ..moveTo(size.width * 0.28, size.height * 0.16)
-      ..lineTo(size.width * 0.28, size.height * 0.84)
-      ..lineTo(size.width * 0.84, size.height * 0.5)
-      ..close();
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
 
 /// 录像和录音共用的底部工具栏。暂停钮始终占位，录制时可用。
 class _ToolbarRow extends StatelessWidget {
@@ -1640,218 +1495,38 @@ class _ToolbarRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 左侧放重来 + 暂停（52 + 20 + 52 = 124）；右侧等宽，只放切模式钮（靠右）。
-    const sideWidth = 124.0;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: sideWidth,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _ToolbarIconButton(
-                label: AppStrings.text(lang, 'retake'),
-                icon: const Icon(
-                  Icons.refresh,
-                  color: Colors.white,
-                  size: 26,
-                ),
-                onTap: onRetake,
-              ),
-              const SizedBox(width: 20),
-              _ToolbarIconButton(
-                label: AppStrings.text(lang, paused ? 'resume' : 'pause'),
-                icon: paused ? const _PlayGlyph() : const _PauseGlyph(),
-                onTap: pauseEnabled ? onPause : null,
-              ),
-            ],
-          ),
-        ),
-        // 中间：录像钮。录像模式时是红圈，点它录制 / 停止；
-        // 录音模式时是正常颜色，点它切回录像。
-        Expanded(
-          child: Align(
-            alignment: Alignment.topCenter,
-            child: _RecordButton(
-              lang: lang,
-              modeIcon: Icons.videocam,
-              modeLabel: AppStrings.text(lang, 'video'),
-              isCurrentMode: !isAudio,
-              active: isAudio ? false : active,
-              starting: isAudio ? false : starting,
-              onTap: isAudio ? onSelectVideo : onRecord,
-            ),
-          ),
-        ),
-        // 右侧：录音钮，只一个。录音模式时是红圈，点它录制 / 停止；
-        // 录像模式时是正常颜色，点它切到录音。位置永远在右、不动。
-        SizedBox(
-          width: sideWidth,
-          child: Align(
-            alignment: Alignment.topRight,
-            child: _RecordButton(
-              lang: lang,
-              modeIcon: Icons.mic,
-              modeLabel: AppStrings.text(lang, 'audioRecord'),
-              isCurrentMode: isAudio,
-              active: isAudio ? active : false,
-              starting: isAudio ? starting : false,
-              onTap: isAudio ? onRecord : onSelectAudio,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
+    Widget action(String key, IconData icon, VoidCallback? tap, {bool current = false}) {
+      final label = AppStrings.text(lang, current && starting ? 'starting' : key);
+      return Expanded(child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          SizedBox(width: double.infinity, height: 44, child: FilledButton(
+            style: FilledButton.styleFrom(
+              padding: EdgeInsets.zero, minimumSize: Size.zero,
+              backgroundColor: current ? const Color(0xFFD4212C) : AppColors.graphite,
+              foregroundColor: current ? Colors.white : AppColors.accent,
+              disabledBackgroundColor: AppColors.graphite,
+              disabledForegroundColor: const Color(0x99FFCB20),
+              side: const BorderSide(color: Color(0x35FFFFFF)),
+              shape: const StadiumBorder()),
+            onPressed: tap,
+            child: Icon(current && active ? Icons.stop_rounded : icon,
+              size: 26, semanticLabel: label),
+          )),
+          const SizedBox(height: 5),
+          FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1,
+            style: const TextStyle(color: Colors.black, fontSize: 12, fontWeight: FontWeight.w600))),
+        ]),
+      ));
+    }
 
-/// 工具栏小钮：26px 图标套在 52px 圆圈里（方向光照圈边），
-/// 下方使用 11px 白色说明文字。
-class _ToolbarIconButton extends StatelessWidget {
-  final String label;
-  final Widget icon;
-  final VoidCallback? onTap;
-
-  const _ToolbarIconButton({
-    required this.label,
-    required this.icon,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: SizedBox(
-        width: 52,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Opacity(
-              opacity: onTap == null ? 0.35 : 1.0,
-              child: _CircleButton(icon: icon),
-            ),
-            const SizedBox(height: 5),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 11,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// 模式录制钮：录像 / 录音各一个，各待原位、永不换位。
-/// 当前模式的钮是红圈（38px 红实心圆 + 白图标，没录时白图标、在录/启动中白方块），
-/// 点它就是录制 / 停止；另一个模式的钮是正常颜色（暗底圆 + 白图标），
-/// 下方白字在录制时显示计时，启动时显示启动状态，
-/// 平时显示模式名（录像 / 录音）。
-class _RecordButton extends StatelessWidget {
-  final String lang;
-  final IconData modeIcon;
-  final String modeLabel;
-  final bool isCurrentMode;
-  final bool active;
-  final bool starting;
-  final VoidCallback onTap;
-
-  const _RecordButton({
-    required this.lang,
-    required this.modeIcon,
-    required this.modeLabel,
-    required this.isCurrentMode,
-    required this.active,
-    required this.starting,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    // 计时已移到面板底行，这里只显示模式名（启动中显示启动状态）。
-    final label = starting ? AppStrings.text(lang, 'starting') : modeLabel;
-    return GestureDetector(
-      onTap: onTap,
-      child: SizedBox(
-        width: 52,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (isCurrentMode)
-              // 红圈：方向光照外圈（右上、左下亮）+ 红实心圆。
-              CustomPaint(
-                foregroundPainter: const _LightEdgePainter(strokeWidth: 2),
-                child: Container(
-                  width: 52,
-                  height: 52,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.25),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  // 内圈红色实心圆（38px，与白环之间留约 5px 间隙透出面板底）；
-                  // 没录时红圆中央是白色模式图标；录制中 / 启动中红圆中央画白色方块（停止指示）。
-                  child: Center(
-                    child: Container(
-                      width: 38,
-                      height: 38,
-                      decoration: const BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: AppColors.danger,
-                      ),
-                      child: active
-                          ? Center(
-                              child: Container(
-                                width: 18,
-                                height: 18,
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(3),
-                                ),
-                              ),
-                            )
-                          : Center(
-                              child: Icon(
-                                modeIcon,
-                                color: Colors.white,
-                                size: 20,
-                              ),
-                            ),
-                    ),
-                  ),
-                ),
-              )
-            else
-              // 正常颜色：暗底圆 + 白图标（和重来 / 暂停同款）。
-              _CircleButton(
-                icon: Icon(modeIcon, color: Colors.white, size: 26),
-              ),
-            const SizedBox(height: 5),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 11,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      action('retake', Icons.refresh, onRetake),
+      action(paused ? 'resume' : 'pause', paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+          pauseEnabled ? onPause : null),
+      action('video', Icons.videocam, isAudio ? onSelectVideo : onRecord, current: !isAudio),
+      action('audioRecord', Icons.mic_none, isAudio ? onRecord : onSelectAudio, current: isAudio),
+    ]);
   }
 }
 
@@ -1894,7 +1569,7 @@ class _PrimaryPill extends StatelessWidget {
   }
 }
 
-/// 齿轮下拉：点齿轮后，设置标签一个个从齿轮下面逐个掉下来（依次出现动画），
+/// 设置下拉：点齿轮后，设置标签一个个从齿轮下面逐个掉下来（依次出现动画），
 /// 每个标签是独立的浅色磨砂玻璃药丸（不是一整块面板）。
 /// 顺序：字号（最宽，里面是滑轨）、镜像、自动滚动、翻转镜头、语言。
 class _SettingsDropdown extends StatefulWidget {
@@ -1980,7 +1655,7 @@ class _SettingsDropdownState extends State<_SettingsDropdown>
     // 按可见项依次排药丸（录音页隐藏镜像和翻转镜头两颗），掉下动画按可见顺序依次错开。
     final pills = <Widget>[];
     // 字号药丸（最宽 252，里面是滑轨 14–34、步进 2、默认 24）。
-    pills.add(
+    if (!widget.showCameraItems) pills.add(
       _LightGlass(
         width: 252,
         height: 50,
@@ -2038,7 +1713,7 @@ class _SettingsDropdownState extends State<_SettingsDropdown>
       );
     }
     // 自动滚动。
-    pills.add(
+    if (!widget.showCameraItems) pills.add(
       _SettingsPill(
         label: t('autoScroll'),
         child: _MiniSwitch(
@@ -2167,7 +1842,7 @@ class _SettingsDropdownState extends State<_SettingsDropdown>
   }
 }
 
-/// 齿轮下拉里的设置药丸：统一 252 宽、靠右对齐，字贴左、开关 / 数值贴右。
+/// 设置下拉里的设置药丸：统一 252 宽、靠右对齐，字贴左、开关 / 数值贴右。
 /// 与字号药丸、语言宫格同宽：160 时英文长标签（Follow reading）+ 开关
 /// 会超出内容宽，开关被推出药丸右缘裁掉，Language 与 English 也会挤在一起。
 class _SettingsPill extends StatelessWidget {
@@ -2242,7 +1917,7 @@ class _LevelMeter extends StatelessWidget {
 
   const _LevelMeter({required this.level});
 
-  static const int dotCount = 5;
+  static const int dotCount = 12;
 
   @override
   Widget build(BuildContext context) {
@@ -2254,20 +1929,11 @@ class _LevelMeter extends StatelessWidget {
         return AnimatedContainer(
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOut,
-          width: 11,
-          height: 11,
-          margin: EdgeInsets.only(right: i == dotCount - 1 ? 0 : 8),
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: AppColors.accent.withValues(alpha: 0.18 + 0.82 * v),
-            boxShadow: v > 0.05
-                ? [
-                    BoxShadow(
-                      color: AppColors.accent.withValues(alpha: 0.55 * v),
-                      blurRadius: 6 + 8 * v,
-                    ),
-                  ]
-                : null,
+        width: 3, height: 11,
+        margin: EdgeInsets.only(right: i == dotCount - 1 ? 0 : 2),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(3),
+          color: Color.lerp(Colors.white24, const Color(0xFF32DB68), v),
           ),
         );
       }),
