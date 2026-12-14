@@ -149,6 +149,8 @@ void main() {
         expect(bar.right, lessThan(bounds('record-timer').left));
       }
       expect(find.byKey(const ValueKey('meter-bar-6')), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(bounds('control-content').bottom, closeTo(743, .1));
       final top = bounds('control-content').top;
       await tester.tap(find.text('Aa'));
       await tester.pump();
@@ -165,6 +167,13 @@ void main() {
       await tester.tap(find.byIcon(Icons.tune));
       await tester.pump();
       expect(find.byType(Slider), findsNothing);
+      final start = bounds('capture-board');
+      await tester.dragFrom(start.topCenter + const Offset(0, 39), const Offset(0, 90));
+      await tester.pump();
+      final moved = bounds('capture-board');
+      expect(moved.top, greaterThan(start.top));
+      expect(moved.size, start.size);
+      expect(library.settings.panelTop, closeTo(moved.top / 750, .001));
       await tester.drag(find.byIcon(Icons.open_with), const Offset(0, 650));
       await tester.pump(const Duration(milliseconds: 350));
       final board = bounds('capture-board');

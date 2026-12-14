@@ -868,7 +868,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
             ]),
           ),
 
-          // 提示板：只有它能移动/缩放（左上角标拖动、右上角标缩放，
+          // 提示板：只有它能移动/缩放（顶部拖动、右上角标缩放，
           // 双击移动角标回默认），下沿停在控制面板上方，四角圆角。
           Positioned.fromRect(
             key: const ValueKey('capture-board'),
@@ -889,7 +889,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
           // 控制区：独立组件固定在底部，不随提示板移动/缩放。
           Positioned(
             left: 12, right: 12,
-            bottom: MediaQuery.paddingOf(context).bottom + 6,
+            bottom: MediaQuery.paddingOf(context).bottom.clamp(6.0, double.infinity),
             child: _ControlColumn(
               key: _controlKey,
               panelKey: _panelKey,
@@ -1206,6 +1206,16 @@ class _PromptBoard extends StatelessWidget {
             ),
           ),
         ),
+        // 与角标等高的拖动区。角标在上层，保留各自的手势。
+        Positioned(
+          left: 0, right: 0, top: 0, height: 44,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onBackgroundTap,
+            onPanUpdate: (details) => onMovePanel(details.delta),
+            onPanEnd: (_) => onPanelDragEnd(),
+          ),
+        ),
         // 左上角标：按住拖动移动提示板，双击回到默认位。
         Positioned(
           top: 0,
@@ -1233,7 +1243,7 @@ class _PromptBoard extends StatelessWidget {
 }
 
 /// 控制区：独立组件固定在底部（已录信息、收音条、控制面板、
-/// recording、进度条），不随提示板移动/缩放。
+/// recording），不随提示板移动/缩放。
 class _ControlColumn extends StatelessWidget {
   final GlobalKey panelKey;
   final bool tracking;
@@ -1417,8 +1427,6 @@ class _ControlColumn extends StatelessWidget {
                 ),
               ),
             ),
-        const SizedBox(height: 5),
-        _ProgressBar(controller: controller),
           ],
     );
   }
@@ -1464,26 +1472,6 @@ class _PanelHandle extends StatelessWidget {
     );
   }
 }
-
-class _ProgressBar extends StatelessWidget {
-  final SelfiePromptController controller;
-
-  const _ProgressBar({required this.controller});
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(2),
-      child: LinearProgressIndicator(
-        value: controller.model.progress,
-        minHeight: 3,
-        backgroundColor: AppColors.surface,
-        valueColor: const AlwaysStoppedAnimation(AppColors.accent),
-      ),
-    );
-  }
-}
-
 
 /// 录像和录音共用的底部工具栏。暂停钮始终占位，录制时可用。
 class _ToolbarRow extends StatelessWidget {
