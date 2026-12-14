@@ -1396,12 +1396,16 @@ class _ControlColumn extends StatelessWidget {
                   _Rimmed(child: IconButton.filled(
                     tooltip: AppStrings.text(lang, 'fontSize'),
                     style: AppColors.toolStyle.copyWith(
+                      padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       side: const WidgetStatePropertyAll(BorderSide.none)),
                     onPressed: onTypography,
                     icon: const Text('Aa', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: AppColors.accent)))),
                   _Rimmed(child: IconButton.filled(
                     tooltip: AppStrings.text(lang, 'sheetOpacity'),
                     style: AppColors.toolStyle.copyWith(
+                      padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       side: const WidgetStatePropertyAll(BorderSide.none)),
                     onPressed: onSettings, icon: const Icon(Icons.tune))),
                 ]),
@@ -2053,21 +2057,15 @@ class _SilverEdge extends CustomPainter {
   bool shouldRepaint(_SilverEdge oldDelegate) => false;
 }
 
-/// 按钮银边：叠加层铺满整个按钮再画边线，和按钮边缘对齐。
-/// （不能用 foregroundBuilder：它只拿到内容尺寸，边线会缩到图标外框。）
+/// 按钮银边：CustomPaint 直接包住按钮，画布尺寸就是按钮尺寸，
+/// 边线正好贴按钮边缘。（不能用 foregroundBuilder：它只拿到内容
+/// 尺寸，边线会缩到图标外框；也不能用 Stack 叠加：按钮会在
+/// Stack 里缩到内容大小、图标跑到左上角。）
 class _Rimmed extends StatelessWidget {
   final Widget child;
   const _Rimmed({required this.child});
 
   @override
-  Widget build(BuildContext context) => Stack(
-        children: [
-          child,
-          const Positioned.fill(
-            child: IgnorePointer(
-              child: CustomPaint(foregroundPainter: _SilverEdge()),
-            ),
-          ),
-        ],
-      );
+  Widget build(BuildContext context) =>
+      CustomPaint(foregroundPainter: const _SilverEdge(), child: child);
 }
