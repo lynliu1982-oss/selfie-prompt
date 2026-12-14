@@ -1,6 +1,7 @@
 name: iOS build
 on:
-  workflow_dispatch:
+  push:
+    branches: [codex/testflight-67-silver]
 jobs:
   build:
     uses: lynliu1982-oss/ios-build-public/.github/workflows/build-ios.yml@main
@@ -9,3 +10,55 @@ jobs:
       team-id: Z7Q6D9UZ85
       provisioning-profile-name: 'Selfie Prompt Distribution'
     secrets: inherit
+  verify:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check Apple processing and tester availability
+        env:
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          P8: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          ruby <<'RUBY'
+          require 'openssl'
+          require 'net/http'
+          require 'json'
+          require 'base64'
+          $stdout.sync = true
+          def enc(s)
+            Base64.urlsafe_encode64(s,padding:false)
+          end
+          def get(path,params={})
+            uri=URI("https://api.appstoreconnect.apple.com/v1/"+path)
+            uri.query=URI.encode_www_form(params)
+            token=enc({alg:'ES256',kid:ENV.fetch('KEY_ID'),typ:'JWT'}.to_json)+'.'+enc({iss:ENV.fetch('ISSUER'),exp:Time.now.to_i+600,aud:'appstoreconnect-v1'}.to_json)
+            sig=OpenSSL::PKey.read(ENV.fetch('P8')).sign('SHA256',token)
+            token+='.'+enc(OpenSSL::ASN1.decode(sig).value.map{|n| n.value.to_s(2).rjust(32,"\x00")}.join)
+            res=Net::HTTP.get_response(uri,{'Authorization'=>'Bearer '+token})
+            abort("Apple HTTP "+res.code) unless res.code=='200'
+            JSON.parse(res.body)['data']
+          end
+          app=get('apps',{'filter[bundleId]'=>'com.lennywang1331.selfieprompt'}).first.fetch('id')
+          52.times do
+            b=get('builds',{'filter[app]'=>app,'filter[version]'=>'67','sort'=>'-uploadedDate'}).first
+            if b
+              state=b['attributes']['processingState']
+              puts "Build 67: "+state
+              abort(state) if %w[INVALID FAILED].include?(state)
+              if state=='VALID'
+                id=b['id']
+                detail=get("builds/#{id}/buildBetaDetail")['attributes']
+                puts "Internal: #{detail['internalBuildState']} External: #{detail['externalBuildState']}"
+                groups=get("builds/#{id}/betaGroups")
+                puts "Internal groups: #{groups.count{|g| g['attributes']['isInternalGroup']}}"
+                exit 0
+              end
+            else
+              puts 'Waiting for build 67'
+            end
+            sleep 20
+          end
+          abort('Processing pending')
+          RUBY
