@@ -34,6 +34,8 @@ class PromptRunnerPage extends StatefulWidget {
   State<PromptRunnerPage> createState() => _PromptRunnerPageState();
 }
 
+enum _Adjustment { font, opacity }
+
 class _PromptRunnerPageState extends State<PromptRunnerPage> {
   late final SelfiePromptController _controller;
   final _currentSentenceKey = GlobalKey();
@@ -54,14 +56,14 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
 
   /// 底部控制区实测高度（算提示板默认高度用）与控制面板上沿位置：
   /// 提示板默认底沿略高于控制面板上沿，拖动/缩放也不越过这条线；
-  /// 收音圆点在控制面板右上角，可以压在提示板底沿上面。
+  /// 提词板可滑入收音条所在区域，保留与控制面板的 4 点间距。
   final _controlKey = GlobalKey();
   final _panelKey = GlobalKey();
   double _controlHeight = 176;
   double? _panelTop;
 
   double _maxBoardBottom(Size size) =>
-      ((_panelTop ?? size.height - 190) - 54).clamp(160.0, size.height);
+      ((_panelTop ?? size.height - 190) - 4).clamp(160.0, size.height);
 
   Rect _effectivePanelRect(Size size) {
     final maxBottom = _maxBoardBottom(size);
@@ -199,40 +201,45 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     if (mounted) _onControllerChanged();
   }
 
-  Future<void> _showTypography() async {
-    _closeSettings();
-    var font = _settings.fontSize;
-    var opacity = _settings.sheetOpacity;
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: AppColors.homeCard,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: StatefulBuilder(builder: (context, refresh) {
-          Widget slider(String label, double value, double min, double max,
-              int divisions, String suffix, ValueChanged<double> update) {
-            return Column(children: [
-              Text('$label   ${value.round()}$suffix',
-                  style: const TextStyle(color: AppColors.homeText)),
-              Slider(value: value.clamp(min, max), min: min, max: max,
-                  divisions: divisions, inactiveColor: Colors.black26,
-                  onChanged: (v) => refresh(() => update(v))),
-            ]);
-          }
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              slider(_t('fontSize'), font, 14, 34, 10, '', (v) {
-                font = v;
-                _updateSettings(_settings.copyWith(fontSize: v));
-              }),
-              slider(_t('sheetOpacity'), opacity * 100, 0, 90, 9, '%', (v) {
-                opacity = v / 100;
-                _updateSettings(_settings.copyWith(sheetOpacity: opacity));
-              }),
-            ]),
-          );
-        }),
+  _Adjustment? _adjustment;
+
+  void _toggleAdjustment(_Adjustment item) {
+    setState(() => _adjustment = _adjustment == item ? null : item);
+  }
+
+  Widget? _adjustmentBar() {
+    final item = _adjustment;
+    if (item == null) return null;
+    final font = item == _Adjustment.font;
+    final value = font ? _settings.fontSize : _settings.sheetOpacity * 100;
+    return _LightGlass(
+      height: 50,
+      opacity: .78,
+      borderRadius: BorderRadius.circular(25),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: Row(children: [
+          Flexible(flex: 2, child: FittedBox(fit: BoxFit.scaleDown,
+            child: Text(_t(font ? 'fontSize' : 'sheetOpacity'),
+              style: const TextStyle(color: AppColors.homeText)))),
+          Expanded(flex: 4, child: Slider(
+            key: ValueKey(item),
+            min: font ? 14 : 0, max: font ? 34 : 90,
+            divisions: font ? 10 : 9,
+            activeColor: AppColors.accent,
+            inactiveColor: Colors.black26, thumbColor: Colors.white,
+            value: value.clamp(font ? 14.0 : 0.0, font ? 34.0 : 90.0),
+            onChanged: (v) {
+              unawaited(_updateSettings(font
+                  ? _settings.copyWith(fontSize: v)
+                  : _settings.copyWith(sheetOpacity: v / 100)));
+              setState(() {});
+            },
+          )),
+          Text(font ? '${value.round()}' : '${value.round()}%',
+            style: const TextStyle(color: AppColors.homeText,
+              fontFeatures: [FontFeature.tabularFigures()])),
+        ]),
       ),
     );
   }
@@ -251,8 +258,9 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   }
 
   void _closeSettings() {
-    if (!_settingsOpen && !_languageOpen) return;
+    if (!_settingsOpen && !_languageOpen && _adjustment == null) return;
     setState(() {
+      _adjustment = null;
       _settingsOpen = false;
       _languageOpen = false;
     });
@@ -549,6 +557,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     if (_controller.recordingActive) {
       return;
     }
+    _closeSettings();
     _controller.enterAudioMode();
   }
 
@@ -557,6 +566,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     if (_controller.isAudioStarting || _controller.isAudioRecording) {
       return;
     }
+    _closeSettings();
     _controller.exitAudioMode();
   }
 
@@ -625,6 +635,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     child: Stack(
+                      key: const ValueKey('audio-board'),
                       children: [
                         GestureDetector(
                           onTap: _closeSettings,
@@ -831,9 +842,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
             ),
           ),
 
-          // 设置下拉展开时，点预览区任意位置收起；返回键 / 下拉面板
-          // 在它之上，不会被遮罩截获。
-          if (_settingsOpen)
+          if (_adjustment != null)
             Positioned.fill(
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
@@ -893,8 +902,9 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
               panelKey: _panelKey,
               tracking: _settings.autoScroll,
               onTracking: _toggleTracking,
-              onTypography: _showTypography,
-              onSettings: _toggleSettings,
+              adjustmentBar: _adjustmentBar(),
+              onTypography: () => _toggleAdjustment(_Adjustment.font),
+              onSettings: () => _toggleAdjustment(_Adjustment.opacity),
               onCamera: _toggleCamera,
               controller: _controller,
               lang: _lang,
@@ -1018,12 +1028,14 @@ class _LightGlass extends StatelessWidget {
   final double? height;
   final BorderRadiusGeometry borderRadius;
   final double opacity;
+  final Color tint;
   final Widget child;
 
   const _LightGlass({
     this.width,
     this.height,
     required this.borderRadius,
+    this.tint = Colors.white,
     this.opacity = 0.5,
     required this.child,
   });
@@ -1049,7 +1061,7 @@ class _LightGlass extends StatelessWidget {
           filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
           child: Container(
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: opacity),
+            color: tint.withValues(alpha: opacity),
               borderRadius: borderRadius,
               border: Border.all(
                 color: Colors.white.withValues(alpha: 0.55),
@@ -1070,7 +1082,8 @@ class _SilverPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _LightGlass(
     borderRadius: BorderRadius.circular(24),
-    opacity: .49,
+    tint: const Color(0xFFCCD2DC),
+    opacity: .76,
     child: child,
   );
 }
@@ -1231,6 +1244,7 @@ class _PromptBoard extends StatelessWidget {
 class _ControlColumn extends StatelessWidget {
   final GlobalKey panelKey;
   final bool tracking;
+  final Widget? adjustmentBar;
   final VoidCallback onTracking, onTypography, onSettings, onCamera;
   final SelfiePromptController controller;
   final String lang;
@@ -1243,6 +1257,7 @@ class _ControlColumn extends StatelessWidget {
     super.key,
     required this.panelKey,
     required this.tracking,
+    required this.adjustmentBar,
     required this.onTracking,
     required this.onTypography,
     required this.onSettings,
@@ -1306,7 +1321,7 @@ class _ControlColumn extends StatelessWidget {
                 ),
               ),
             ],
-        Row(children: [
+        Row(textDirection: TextDirection.ltr, children: [
           Expanded(child: Align(alignment: Alignment.centerLeft,
             child: FittedBox(fit: BoxFit.scaleDown, child: DecoratedBox(
               decoration: const ShapeDecoration(color: Colors.black54, shape: StadiumBorder()),
@@ -1314,7 +1329,8 @@ class _ControlColumn extends StatelessWidget {
                 child: _LevelMeter(level: controller.micLevel)),
             )),
           )),
-          Flexible(child: DecoratedBox(
+          Expanded(child: Center(child: DecoratedBox(
+            key: const ValueKey('record-timer'),
             decoration: const ShapeDecoration(color: Colors.black54, shape: StadiumBorder()),
             child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
               child: FittedBox(fit: BoxFit.scaleDown, child: Text(
@@ -1324,8 +1340,9 @@ class _ControlColumn extends StatelessWidget {
                   fontSize: 15, fontFeatures: const [FontFeature.tabularFigures()]),
               )),
             ),
-          )),
+          ))),
           Expanded(child: Align(alignment: Alignment.centerRight, child: IconButton(
+            key: const ValueKey('flip-camera'),
             tooltip: AppStrings.text(lang, 'flipCamera'),
             style: IconButton.styleFrom(backgroundColor: Colors.black54),
             onPressed: controller.recordingActive ? null : onCamera,
@@ -1333,10 +1350,15 @@ class _ControlColumn extends StatelessWidget {
           ))),
         ]),
         const SizedBox(height: 6),
+        if (adjustmentBar != null) ...[
+          adjustmentBar!,
+          const SizedBox(height: 6),
+        ],
             // 降级 / 完成模式的小胶囊放在面板内的操作行上方。
             _SilverPanel(
               key: panelKey,
               child: Padding(
+                key: const ValueKey("control-content"),
                 padding: const EdgeInsets.symmetric(
               horizontal: 10,
                   vertical: 10,
@@ -1349,7 +1371,7 @@ class _ControlColumn extends StatelessWidget {
                     style: FilledButton.styleFrom(
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       backgroundColor: tracking ? AppColors.accent : AppColors.graphite,
-                      foregroundColor: tracking ? Colors.black : Colors.white),
+                      foregroundColor: tracking ? Colors.black : Colors.white).copyWith(foregroundBuilder: _rim),
                     onPressed: onTracking,
                     child: FittedBox(fit: BoxFit.scaleDown, child: Row(
                       mainAxisSize: MainAxisSize.min, children: [
@@ -1361,12 +1383,16 @@ class _ControlColumn extends StatelessWidget {
                   const SizedBox(width: 6),
                   IconButton.filled(
                     tooltip: AppStrings.text(lang, 'fontSize'),
-                    style: AppColors.toolStyle,
+                    style: AppColors.toolStyle.copyWith(
+                      foregroundBuilder: _rim,
+                      side: const WidgetStatePropertyAll(BorderSide.none)),
                     onPressed: onTypography,
                     icon: const Text('Aa', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: AppColors.accent))),
                   IconButton.filled(
-                    tooltip: AppStrings.text(lang, 'settings'),
-                    style: AppColors.toolStyle,
+                    tooltip: AppStrings.text(lang, 'sheetOpacity'),
+                    style: AppColors.toolStyle.copyWith(
+                      foregroundBuilder: _rim,
+                      side: const WidgetStatePropertyAll(BorderSide.none)),
                     onPressed: onSettings, icon: const Icon(Icons.tune)),
                 ]),
                 const SizedBox(height: 10),
@@ -1508,8 +1534,8 @@ class _ToolbarRow extends StatelessWidget {
               foregroundColor: current ? Colors.white : AppColors.accent,
               disabledBackgroundColor: AppColors.graphite,
               disabledForegroundColor: const Color(0x99FFCB20),
-              side: const BorderSide(color: Color(0x35FFFFFF)),
-              shape: const StadiumBorder()),
+              side: BorderSide.none,
+              shape: const StadiumBorder()).copyWith(foregroundBuilder: _rim),
             onPressed: tap,
             child: Icon(current && active ? Icons.stop_rounded : icon,
               size: 26, semanticLabel: label),
@@ -1868,14 +1894,13 @@ class _SettingsPill extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              label,
-              style: const TextStyle(
-                color: Color(0xFF1C1C1E),
-                fontSize: 14,
-              ),
-            ),
-            child,
+            Flexible(child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(label, style: const TextStyle(
+                color: Color(0xFF1C1C1E), fontSize: 14)),
+            )),
+            const SizedBox(width: 6),
+            Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: child)),
           ],
         ),
       ),
@@ -1910,34 +1935,51 @@ class _MiniSwitch extends StatelessWidget {
   }
 }
 
-/// 右上角分段电平条：16 根等高竖条，按电平从左往右点亮绿色，其余灰色；不做连续渐变。
-/// 收音指示：五个黄色圆点，无外框无底；声音越大亮的圆点越多，
-/// 每个圆点按电平柔和渐亮（带一点光晕），不生硬跳变。
+/// Six vertical capsules, illuminated left to right by microphone level.
 class _LevelMeter extends StatelessWidget {
   final double level;
-
   const _LevelMeter({required this.level});
 
-  static const int dotCount = 12;
-
   @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: List.generate(dotCount, (i) {
-        // 每个圆点在自己的电平区间内渐亮，区间略重叠，衔接更柔。
-        final v = ((level * dotCount - i) * 1.4).clamp(0.0, 1.0);
-        return AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOut,
-        width: 3, height: 11,
-        margin: EdgeInsets.only(right: i == dotCount - 1 ? 0 : 2),
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    textDirection: TextDirection.ltr,
+    children: List.generate(6, (i) {
+      final strength = (level * 6 - i).clamp(0.0, 1.0);
+      return AnimatedContainer(
+        key: ValueKey('meter-bar-$i'),
+        duration: const Duration(milliseconds: 100),
+        width: 5, height: 16,
+        margin: EdgeInsets.only(right: i == 5 ? 0 : 3),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(3),
-          color: Color.lerp(Colors.white24, const Color(0xFF32DB68), v),
-          ),
-        );
-      }),
-    );
-  }
+          color: AppColors.accent.withValues(alpha: .27 + .73 * strength),
+        ),
+      );
+    }),
+  );
 }
+
+class _SilverEdge extends CustomPainter {
+  const _SilverEdge();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = (Offset.zero & size).deflate(.5);
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter, end: Alignment.bottomCenter,
+        colors: [Color(0xFAFFFFFF), Color(0x80FFFFFF), Color(0x45FFFFFF)],
+        stops: [0, .32, 1],
+      ).createShader(rect);
+    canvas.drawRRect(RRect.fromRectAndRadius(rect, Radius.circular(rect.height / 2)), paint);
+  }
+
+  @override
+  bool shouldRepaint(_SilverEdge oldDelegate) => false;
+}
+
+Widget _rim(BuildContext context, Set<WidgetState> states, Widget? child) =>
+    CustomPaint(foregroundPainter: const _SilverEdge(), child: child);

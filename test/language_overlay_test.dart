@@ -64,7 +64,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final library = await PromptLibrary.load();
-    // 测试环境默认 locale 是英文，强制中文，滑杆下拉里的“语言”才能按中文找到。
+    // 测试环境默认 locale 是英文，强制中文，录音页设置下拉里的“语言”才能按中文找到。
     await library.updateSettings(
       library.settings.copyWith(
         language: 'zh-Hans',
@@ -83,7 +83,9 @@ void main() {
   }
 
   Future<void> openLanguageGrid(WidgetTester tester) async {
-    await tester.tap(find.byIcon(Icons.tune));
+    await tester.tap(find.byIcon(Icons.mic_none));
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.settings));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     drainLayoutExceptions(tester);
@@ -101,9 +103,9 @@ void main() {
     await openLanguageGrid(tester);
 
     final gridRect = tester.getRect(find.byType(GridView));
-    final board = tester.getRect(find.byKey(const ValueKey('capture-board')));
+    final board = tester.getRect(find.byKey(const ValueKey('audio-board')));
     expect(gridRect.overlaps(board), isTrue);
-    expect(gridRect.top, lessThan(board.top));
+    expect(board.contains(gridRect.center), isTrue);
     expect(library.settings.language, 'zh-Hans');
   });
 
@@ -115,7 +117,7 @@ void main() {
     final target = find.text('العربية');
     expect(target, findsOneWidget);
     final targetRect = tester.getRect(target);
-    final board = tester.getRect(find.byKey(const ValueKey('capture-board')));
+    final board = tester.getRect(find.byKey(const ValueKey('audio-board')));
     expect(board.contains(targetRect.center), isTrue);
 
     await tester.tap(target);
