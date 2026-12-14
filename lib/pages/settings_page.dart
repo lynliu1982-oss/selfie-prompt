@@ -86,8 +86,10 @@ class _SettingsPageState extends State<SettingsPage> {
             subtitle: Text(_t('mirrorHint'),
                 style: const TextStyle(fontSize: 12, color: AppColors.homeTextSecondary)),
             activeTrackColor: AppColors.accent,
-            activeThumbColor: AppColors.homeText,
-            inactiveTrackColor: AppColors.graphite,
+            activeThumbColor: Colors.white,
+            inactiveThumbColor: Colors.white,
+            trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+            inactiveTrackColor: const Color(0xFFC7C8CD),
             value: s.mirror,
             onChanged: (v) => _update(s.copyWith(mirror: v)),
           ),
@@ -96,8 +98,10 @@ class _SettingsPageState extends State<SettingsPage> {
             subtitle: Text(_t('autoScrollHint'),
                 style: const TextStyle(fontSize: 12, color: AppColors.homeTextSecondary)),
             activeTrackColor: AppColors.accent,
-            activeThumbColor: AppColors.homeText,
-            inactiveTrackColor: AppColors.graphite,
+            activeThumbColor: Colors.white,
+            inactiveThumbColor: Colors.white,
+            trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+            inactiveTrackColor: const Color(0xFFC7C8CD),
             value: s.autoScroll,
             onChanged: (v) => _update(s.copyWith(autoScroll: v)),
           ),
@@ -122,19 +126,19 @@ class _SettingsPageState extends State<SettingsPage> {
                     decoration: BoxDecoration(
                       color: selected
                         ? AppColors.accent
-                        : AppColors.graphite,
+                        : AppColors.lightControl,
                       borderRadius: BorderRadius.circular(18),
                       border: Border.all(
                         color: selected
                             ? AppColors.accent
-                            : Colors.white.withValues(alpha: 0.12),
+                            : Colors.white70,
                       ),
                     ),
                     child: Text(
                       entry.value,
                       style: TextStyle(
                         fontSize: 13,
-                        color: selected ? AppColors.homeText : Colors.white,
+                        color: selected ? AppColors.homeText : AppColors.homeTextSecondary,
                         fontWeight: selected
                             ? FontWeight.w600
                             : FontWeight.normal,
@@ -151,8 +155,10 @@ class _SettingsPageState extends State<SettingsPage> {
             subtitle: Text(_t('defaultPromptHint'),
                 style: const TextStyle(fontSize: 12, color: AppColors.homeTextSecondary)),
             activeTrackColor: AppColors.accent,
-            activeThumbColor: AppColors.homeText,
-            inactiveTrackColor: AppColors.graphite,
+            activeThumbColor: Colors.white,
+            inactiveThumbColor: Colors.white,
+            trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+            inactiveTrackColor: const Color(0xFFC7C8CD),
             value: s.showDefaultPrompt,
             onChanged: _toggleDefaultPrompt,
           ),
