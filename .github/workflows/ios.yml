@@ -1,17 +1,9 @@
-name: iOS build
+name: Verify internal TestFlight availability
 on:
   push:
     branches: [codex/testflight-67-silver]
 jobs:
-  build:
-    uses: lynliu1982-oss/ios-build-public/.github/workflows/build-ios.yml@main
-    with:
-      bundle-id: com.lennywang1331.selfieprompt
-      team-id: Z7Q6D9UZ85
-      provisioning-profile-name: 'Selfie Prompt Distribution'
-    secrets: inherit
   verify:
-    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -51,8 +43,13 @@ jobs:
                 id=b['id']
                 detail=get("builds/#{id}/buildBetaDetail")['attributes']
                 puts "Internal: #{detail['internalBuildState']} External: #{detail['externalBuildState']}"
-                groups=get("builds/#{id}/betaGroups")
-                puts "Internal groups: #{groups.count{|g| g['attributes']['isInternalGroup']}}"
+                groups=get('betaGroups',{'filter[app]'=>app,'limit'=>'200'}).select{|g| g['attributes']['isInternalGroup']}
+                puts "Internal groups: #{groups.size}"
+                groups.each do |g|
+                  puts "Auto: #{g['attributes']['hasAccessToAllBuilds']}"
+                  builds=get("betaGroups/#{g['id']}/builds",{'limit'=>'200'})
+                  puts "Includes 66: #{builds.any?{|x| x['attributes']['version']=='66'}} Includes 67: #{builds.any?{|x| x['id']==id}}"
+                end
                 exit 0
               end
             else
