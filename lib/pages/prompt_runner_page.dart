@@ -1430,7 +1430,7 @@ class _ControlColumn extends StatelessWidget {
                             value: controller.model.progress,
                             minHeight: 2,
                             backgroundColor: const Color(0x120F1822),
-                            valueColor: const AlwaysStoppedAnimation(Color(0x340F1822)),
+                            valueColor: const AlwaysStoppedAnimation(AppColors.accent),
                             stopIndicatorRadius: 0,
                             trackGap: 0,
                           ),
