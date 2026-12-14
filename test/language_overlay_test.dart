@@ -66,7 +66,11 @@ void main() {
     final library = await PromptLibrary.load();
     // 测试环境默认 locale 是英文，强制中文，滑杆下拉里的“语言”才能按中文找到。
     await library.updateSettings(
-      library.settings.copyWith(language: 'zh-Hans'),
+      library.settings.copyWith(
+        language: 'zh-Hans',
+        // 模拟用户把提词板拖到语言列表下半部。
+        panelLeft: .03, panelTop: .39, panelWidth: .94, panelHeight: .25,
+      ),
     );
     await tester.pumpWidget(
       MaterialApp(
@@ -97,18 +101,9 @@ void main() {
     await openLanguageGrid(tester);
 
     final gridRect = tester.getRect(find.byType(GridView));
-    final height =
-        tester.view.physicalSize.height / tester.view.devicePixelRatio;
-    final sheetTop = height / 2; // 录像模式 sheet 占底部一半
-    // ignore: avoid_print
-    print(
-      'screen=${tester.view.physicalSize} grid=$gridRect '
-      'sheetTop=$sheetTop overlap=${gridRect.bottom - sheetTop}',
-    );
-    // 宫格上沿在提词板之上、下沿伸进提词板区域：这是下拉的结构，下拉在 Overlay 里，
-    // 视觉上必须靠实心白底浮在上面（见“宫格底色是实心白”）。
-    expect(gridRect.top, lessThan(sheetTop));
-    expect(gridRect.bottom, greaterThan(sheetTop));
+    final board = tester.getRect(find.byKey(const ValueKey('capture-board')));
+    expect(gridRect.overlaps(board), isTrue);
+    expect(gridRect.top, lessThan(board.top));
     expect(library.settings.language, 'zh-Hans');
   });
 
@@ -120,9 +115,8 @@ void main() {
     final target = find.text('العربية');
     expect(target, findsOneWidget);
     final targetRect = tester.getRect(target);
-    final height =
-        tester.view.physicalSize.height / tester.view.devicePixelRatio;
-    expect(targetRect.center.dy, greaterThan(height / 2));
+    final board = tester.getRect(find.byKey(const ValueKey('capture-board')));
+    expect(board.contains(targetRect.center), isTrue);
 
     await tester.tap(target);
     await tester.pump();
