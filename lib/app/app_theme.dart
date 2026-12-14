@@ -15,6 +15,7 @@ class AppColors {
   /// 主页浅色：浅灰底 + 白卡片 + 深灰字（拍摄页仍是深色）。
   static const homeBackground = Color(0xFFD4D4D6);
   static const homeCard = Color(0xFFECECEE);
+  static const lightControl = Color(0xFFDEDFE3);
   static const graphite = Color(0xFF555557);
   static final toolStyle = IconButton.styleFrom(
     backgroundColor: graphite, foregroundColor: accent,

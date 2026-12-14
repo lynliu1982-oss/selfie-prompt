@@ -131,4 +131,46 @@ void main() {
 
     expect(find.byType(SnackBar), findsNothing);
   });
+
+  for (final width in [320.0, 390.0]) {
+    testWidgets('Capture positions and individual sliders at $width', (tester) async {
+      tester.view.physicalSize = Size(width, 750);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final library = await pumpRunner(tester);
+      await tester.pump();
+      Rect bounds(String id) => tester.getRect(find.byKey(ValueKey(id)));
+      expect(bounds('record-timer').center.dx, closeTo(width / 2, .1));
+      expect(bounds('flip-camera').right, closeTo(width - 12, .1));
+      for (var i = 0; i < 6; i++) {
+        final bar = bounds('meter-bar-$i');
+        expect(bar.height, greaterThan(bar.width));
+        expect(bar.right, lessThan(bounds('record-timer').left));
+      }
+      expect(find.byKey(const ValueKey('meter-bar-6')), findsNothing);
+      final top = bounds('control-content').top;
+      await tester.tap(find.text('Aa'));
+      await tester.pump();
+      expect(find.byType(Slider), findsOneWidget);
+      expect(tester.widget<Slider>(find.byType(Slider)).max, 34);
+      await tester.tap(find.byIcon(Icons.tune));
+      await tester.pump();
+      expect(find.byType(Slider), findsOneWidget);
+      expect(tester.widget<Slider>(find.byType(Slider)).max, 90);
+      await tester.drag(find.byType(Slider), const Offset(120, 0));
+      await tester.pump();
+      expect(library.settings.sheetOpacity, greaterThan(.3));
+      expect(bounds('control-content').top, closeTo(top, .1));
+      await tester.tap(find.byIcon(Icons.tune));
+      await tester.pump();
+      expect(find.byType(Slider), findsNothing);
+      await tester.drag(find.byIcon(Icons.open_with), const Offset(0, 650));
+      await tester.pump(const Duration(milliseconds: 350));
+      final board = bounds('capture-board');
+      expect(top - board.bottom, closeTo(5, .1)); // Includes one point of panel border.
+      expect(board.overlaps(bounds('meter-bar-0')), isTrue);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

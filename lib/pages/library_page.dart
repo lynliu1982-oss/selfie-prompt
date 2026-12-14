@@ -209,7 +209,7 @@ class _LibraryPageState extends State<LibraryPage>
               margin: const EdgeInsets.fromLTRB(16, 4, 16, 14),
               padding: const EdgeInsets.all(4),
               decoration: const ShapeDecoration(
-                color: AppColors.graphite, shape: StadiumBorder()),
+                color: AppColors.homeCard, shape: StadiumBorder(side: BorderSide(color: Colors.white70))),
               child: TabBar(
                 controller: _tabController,
                 dividerColor: Colors.transparent,
@@ -218,7 +218,7 @@ class _LibraryPageState extends State<LibraryPage>
                   color: AppColors.accent, shape: StadiumBorder()),
                 splashBorderRadius: BorderRadius.circular(30),
                 labelColor: AppColors.homeText,
-                unselectedLabelColor: Colors.white,
+                unselectedLabelColor: AppColors.homeTextSecondary,
               tabs: [
                 Tab(text: _t('libraryTitle')),
                 Tab(text: _t('savedTab')),
