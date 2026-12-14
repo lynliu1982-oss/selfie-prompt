@@ -1960,13 +1960,14 @@ class _SilverEdge extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final rect = (Offset.zero & size).deflate(.5);
+    const edgeWidth = 0.6;
+    final rect = (Offset.zero & size).deflate(edgeWidth / 2);
     final paint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1
+      ..strokeWidth = edgeWidth
       ..shader = const LinearGradient(
         begin: Alignment.topCenter, end: Alignment.bottomCenter,
-        colors: [Color(0xFAFFFFFF), Color(0x80FFFFFF), Color(0x45FFFFFF)],
+        colors: [Color(0xC0FFFFFF), Color(0x70FFFFFF), Color(0x40FFFFFF)],
         stops: [0, .32, 1],
       ).createShader(rect);
     canvas.drawRRect(RRect.fromRectAndRadius(rect, Radius.circular(rect.height / 2)), paint);
