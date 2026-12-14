@@ -135,7 +135,8 @@ class _SentenceRow extends StatelessWidget {
   }
 
   TextSpan _textSpan() {
-    final text = segment.text.trimRight();
+    // 句首空格（英文句号后的空格）也去掉，不然第二句起整体右缩一格。
+    final text = segment.text.trim();
     if (state != PromptCharState.current || readCount <= 0) {
       return TextSpan(text: text);
     }

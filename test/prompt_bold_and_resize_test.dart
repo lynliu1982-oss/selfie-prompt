@@ -41,6 +41,8 @@ void main() {
     for (var i = 0; i < 3; i++) {
       final text = tester.widget<Text>(find.byType(Text).at(i));
       expect(text.style?.fontWeight, FontWeight.bold, reason: '句 $i');
+      // 句首不留空格，第二句起不右缩。
+      expect(text.textSpan?.toPlainText(), isNot(startsWith(' ')));
     }
     final before = sentenceSizes();
 

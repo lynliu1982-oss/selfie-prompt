@@ -1382,6 +1382,11 @@ class _ControlColumn extends StatelessWidget {
                   Expanded(child: Align(alignment: Alignment.centerLeft, child: Semantics(toggled: tracking, child: _Rimmed(child: FilledButton(
                     style: FilledButton.styleFrom(
                       padding: const EdgeInsets.symmetric(horizontal: 12),
+                      // 去掉默认点击区内缩：布局尺寸就是按钮本身，
+                      // 银边才贴得住黄色边缘，不会大一圈错位。
+                      minimumSize: const Size(0, 44),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: const StadiumBorder(),
                       backgroundColor: tracking ? AppColors.accent : AppColors.graphite,
                       foregroundColor: tracking ? Colors.black : Colors.white),
                     onPressed: onTracking,
