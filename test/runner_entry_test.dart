@@ -46,6 +46,39 @@ void main() {
     });
   });
 
+  testWidgets('capture board toggle and adjustment labels', (tester) async {
+    tester.view.physicalSize = const Size(375, 812);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final library = await PromptLibrary.load();
+    await library.updateSettings(library.settings.copyWith(language: 'en'));
+    await tester.pumpWidget(MaterialApp(
+      home: PromptRunnerPage(library: library, item: library.items.first),
+    ));
+    await tester.pump(const Duration(milliseconds: 300));
+    final toggle = find.byKey(const ValueKey('toggle-prompt-board'));
+    final board = find.byKey(const ValueKey('capture-board'));
+    final text = find.descendant(of: board, matching: find.byType(Scrollable));
+    expect(text, findsWidgets);
+    await tester.tap(toggle);
+    await tester.pump();
+    expect(text, findsNothing);
+    expect(find.byIcon(Icons.visibility_off_outlined), findsOneWidget);
+    await tester.tap(toggle);
+    await tester.pump();
+    expect(text, findsWidgets);
+    await tester.tap(find.text('Aa'));
+    await tester.pump();
+    final size = tester.widget<Text>(find.text('Font size')).style!.fontSize;
+    await tester.tap(find.byIcon(Icons.tune));
+    await tester.pump();
+    final opacity = tester.widget<Text>(find.text('Prompt board opacity'));
+    expect(opacity.style!.fontSize, size);
+    expect(opacity.softWrap, isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('直接 pump 提词页首帧不抛异常', (tester) async {
     final library = await PromptLibrary.load();
     await tester.pumpWidget(

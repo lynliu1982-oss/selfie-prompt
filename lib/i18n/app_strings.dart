@@ -143,6 +143,7 @@ class AppStrings {
 
   static const Map<String, Map<String, String>> _table = {
     'zh': {
+      'promptBoard': '提词板',
       'retake': '重来',
       'pause': '暂停',
       'resume': '继续',
@@ -280,6 +281,7 @@ class AppStrings {
       'hintUnknown': '正在准备…',
     },
     'zh-Hant': {
+      'promptBoard': '提詞板',
       'retake': '重來',
       'pause': '暫停',
       'resume': '繼續',
@@ -417,6 +419,7 @@ class AppStrings {
       'hintUnknown': '正在準備…',
     },
     'en': {
+      'promptBoard': 'Prompt board',
       'retake': 'Retake',
       'pause': 'Pause',
       'resume': 'Resume',
@@ -559,6 +562,7 @@ class AppStrings {
       'hintUnknown': 'Preparing…',
     },
     'ja': {
+      'promptBoard': 'プロンプター',
       'retake': 'やり直し',
       'pause': '一時停止',
       'resume': '再開',
@@ -692,6 +696,7 @@ class AppStrings {
       'hintUnknown': '準備中…',
     },
     'ko': {
+      'promptBoard': '프롬프터',
       'retake': '다시 하기',
       'pause': '일시정지',
       'resume': '계속',
@@ -825,6 +830,7 @@ class AppStrings {
       'hintUnknown': '준비 중…',
     },
     'es': {
+      'promptBoard': 'Panel de texto',
       'retake': 'Repetir',
       'pause': 'Pausa',
       'resume': 'Continuar',
@@ -962,6 +968,7 @@ class AppStrings {
       'hintUnknown': 'Preparando…',
     },
     'fr': {
+      'promptBoard': 'Panneau de texte',
       'retake': 'Recommencer',
       'pause': 'Pause',
       'resume': 'Reprendre',
@@ -1101,6 +1108,7 @@ class AppStrings {
       'hintUnknown': 'Préparation…',
     },
     'de': {
+      'promptBoard': 'Texttafel',
       'retake': 'Neu beginnen',
       'pause': 'Pause',
       'resume': 'Fortsetzen',
@@ -1239,6 +1247,7 @@ class AppStrings {
       'hintUnknown': 'Wird vorbereitet…',
     },
     'pt': {
+      'promptBoard': 'Painel de texto',
       'retake': 'Recomeçar',
       'pause': 'Pausar',
       'resume': 'Continuar',
@@ -1376,6 +1385,7 @@ class AppStrings {
       'hintUnknown': 'Preparando…',
     },
     'ru': {
+      'promptBoard': 'Панель текста',
       'retake': 'Начать заново',
       'pause': 'Пауза',
       'resume': 'Продолжить',
@@ -1513,6 +1523,7 @@ class AppStrings {
       'hintUnknown': 'Подготовка…',
     },
     'ar': {
+      'promptBoard': 'لوحة النص',
       'retake': 'إعادة',
       'pause': 'إيقاف مؤقت',
       'resume': 'متابعة',

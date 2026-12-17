@@ -201,7 +201,20 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     if (mounted) _onControllerChanged();
   }
 
+  bool _boardVisible = true;
   _Adjustment? _adjustment;
+
+  void _toggleBoard() {
+    setState(() {
+      _boardVisible = !_boardVisible;
+      _adjustment = null;
+    });
+    if (_boardVisible) {
+      _onControllerChanged();
+    } else {
+      _controller.scroll.stopFollowing();
+    }
+  }
 
   void _toggleAdjustment(_Adjustment item) {
     setState(() => _adjustment = _adjustment == item ? null : item);
@@ -213,16 +226,27 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     final font = item == _Adjustment.font;
     final value = font ? _settings.fontSize : _settings.sheetOpacity * 100;
     return _LightGlass(
-      height: 50,
       opacity: .78,
       borderRadius: BorderRadius.circular(25),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14),
         child: Row(children: [
-          Flexible(flex: 2, child: FittedBox(fit: BoxFit.scaleDown,
-            child: Text(_t(font ? 'fontSize' : 'sheetOpacity'),
-              style: const TextStyle(color: AppColors.homeText)))),
-          Expanded(flex: 4, child: Slider(
+          Expanded(
+            flex: 2,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Text(
+                _t(font ? 'fontSize' : 'sheetOpacity'),
+                softWrap: true,
+                style: const TextStyle(
+                  color: AppColors.homeText,
+                  fontSize: 15,
+                  height: 1.2,
+                ),
+              ),
+            ),
+          ),
+          Expanded(flex: 3, child: Slider(
             key: ValueKey(item),
             min: font ? 14 : 0, max: font ? 34 : 90,
             divisions: font ? 10 : 9,
@@ -347,6 +371,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _syncPreviewError();
+      if (!_controller.audioActive && !_boardVisible) return;
       if (!_settings.autoScroll) {
         _controller.scroll.stopFollowing();
         return;
@@ -873,16 +898,19 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
           Positioned.fromRect(
             key: const ValueKey('capture-board'),
             rect: panelRect,
-            child: _PromptBoard(
-              controller: _controller,
-              currentSentenceKey: _currentSentenceKey,
-              fontSize: _settings.fontSize,
-              sheetOpacity: _settings.sheetOpacity,
-              onMovePanel: _movePanel,
-              onResizePanel: _resizePanel,
-              onPanelDragEnd: _persistPanelRect,
-              onResetPanel: _resetPanel,
-              onBackgroundTap: _closeSettings,
+            child: Offstage(
+              offstage: !_boardVisible,
+              child: _PromptBoard(
+                controller: _controller,
+                currentSentenceKey: _currentSentenceKey,
+                fontSize: _settings.fontSize,
+                sheetOpacity: _settings.sheetOpacity,
+                onMovePanel: _movePanel,
+                onResizePanel: _resizePanel,
+                onPanelDragEnd: _persistPanelRect,
+                onResetPanel: _resetPanel,
+                onBackgroundTap: _closeSettings,
+              ),
             ),
           ),
 
@@ -893,6 +921,8 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
             child: _ControlColumn(
               key: _controlKey,
               panelKey: _panelKey,
+              boardVisible: _boardVisible,
+              onToggleBoard: _toggleBoard,
               tracking: _settings.autoScroll,
               onTracking: _toggleTracking,
               adjustmentBar: _adjustmentBar(),
@@ -1246,6 +1276,8 @@ class _PromptBoard extends StatelessWidget {
 /// recording），不随提示板移动/缩放。
 class _ControlColumn extends StatelessWidget {
   final GlobalKey panelKey;
+  final bool boardVisible;
+  final VoidCallback onToggleBoard;
   final bool tracking;
   final Widget? adjustmentBar;
   final VoidCallback onTracking, onTypography, onSettings, onCamera;
@@ -1259,6 +1291,8 @@ class _ControlColumn extends StatelessWidget {
   const _ControlColumn({
     super.key,
     required this.panelKey,
+    required this.boardVisible,
+    required this.onToggleBoard,
     required this.tracking,
     required this.adjustmentBar,
     required this.onTracking,
@@ -1398,6 +1432,28 @@ class _ControlColumn extends StatelessWidget {
                       ])),
                   ))))),
                   const SizedBox(width: 6),
+                  Semantics(
+                    toggled: boardVisible,
+                    child: _Rimmed(
+                      child: IconButton.filled(
+                        key: const ValueKey('toggle-prompt-board'),
+                        tooltip: AppStrings.text(lang, 'promptBoard'),
+                        style: IconButton.styleFrom(
+                          minimumSize: const Size.square(44),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          padding: EdgeInsets.zero,
+                          backgroundColor: boardVisible
+                              ? AppColors.accent
+                              : AppColors.graphite,
+                          foregroundColor: boardVisible ? Colors.black : Colors.white,
+                        ),
+                        onPressed: onToggleBoard,
+                        icon: Icon(boardVisible
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined),
+                      ),
+                    ),
+                  ),
                   _Rimmed(child: IconButton.filled(
                     tooltip: AppStrings.text(lang, 'fontSize'),
                     style: AppColors.toolStyle.copyWith(
