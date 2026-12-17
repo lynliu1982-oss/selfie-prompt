@@ -136,6 +136,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
 
   /// 识别 tap 同一缓冲区回推的实时电平（0~1），仅用于右上角分段电平条。
   double micLevel = 0;
+  final Stopwatch _readingClock = Stopwatch()..start();
 
   /// 本次识别使用的语种与引擎类型（只来自原生回传，Dart 不猜语种）。
   RecognitionLocale? recognitionLocale;
@@ -380,7 +381,11 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
       silentTooLong = false;
       _cancelSilentTimer();
     }
-    model.updateFromSpeech(words, cumulative: true);
+    model.updateFromSpeech(
+      words,
+      cumulative: true,
+      nowMs: _readingClock.elapsedMilliseconds,
+    );
     if (model.progress >= 0.999 && !_completed) _finish();
     notifyListeners();
   }
@@ -943,6 +948,9 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
         notifyListeners();
       case AudioLevelEvent(:final level):
         micLevel = level;
+        if (speech.isListening && !isPaused && !isAudioPaused && !_completed) {
+          model.updateVoiceLevel(level, _readingClock.elapsedMilliseconds);
+        }
         notifyListeners();
       case RecognitionEvent():
         break;
@@ -952,6 +960,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) {
+      model.resetPrediction();
       _wasListeningBeforePause = speech.isListening;
       _wantListening = false;
       speech.stop();

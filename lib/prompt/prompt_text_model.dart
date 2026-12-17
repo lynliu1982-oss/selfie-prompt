@@ -33,6 +33,57 @@ class PromptTextModel extends ChangeNotifier {
   int readPrefix = 0;
   int currentIndex = 0;
 
+  // 预测仅用于显示。识别位置、跨句和读完判定始终以 readPrefix 为准。
+  int _previewPrefix = 0;
+  int get displayPrefix => _previewPrefix > readPrefix ? _previewPrefix : readPrefix;
+  int? _lastAdvanceMs;
+  int? _lastVoiceMs;
+  double _charactersPerSecond = 0;
+
+  void resetPrediction() {
+    _previewPrefix = readPrefix;
+    _lastAdvanceMs = null;
+    _lastVoiceMs = null;
+    _charactersPerSecond = 0;
+  }
+
+  void updateVoiceLevel(double level, int nowMs) {
+    final last = _lastAdvanceMs;
+    if (level < 0.10) {
+      if (_lastVoiceMs != null && nowMs - _lastVoiceMs! > 250) {
+        _charactersPerSecond = 0;
+        _lastAdvanceMs = null;
+      }
+      return;
+    }
+    _lastVoiceMs = nowMs;
+    if (last == null || _charactersPerSecond == 0) return;
+    final elapsed = nowMs - last;
+    if (elapsed < 0 || elapsed > 550 || segments.isEmpty) return;
+    final lead = ((_charactersPerSecond * (elapsed + 180)) / 1000)
+        .floor().clamp(0, 3);
+    if (readPrefix + lead <= displayPrefix) return;
+    final segment = segments[currentSegmentIndex];
+    // 不提前越过句末，也不把尚未开始的新句涂灰。
+    if (readPrefix <= segment.normStart || readPrefix >= segment.normEnd) return;
+    _previewPrefix = (readPrefix + lead).clamp(readPrefix, segment.normEnd - 1);
+  }
+
+  void _trackRate(int delta, int nowMs) {
+    final last = _lastAdvanceMs;
+    _lastAdvanceMs = nowMs;
+    if (last == null || nowMs - last > 1200 || delta > 16) {
+      _charactersPerSecond = 0;
+      return;
+    }
+    final elapsed = nowMs - last;
+    if (elapsed < 50) return;
+    final rate = (delta * 1000 / elapsed).clamp(0.0, 16.0);
+    _charactersPerSecond = _charactersPerSecond == 0
+        ? rate
+        : _charactersPerSecond * 0.55 + rate * 0.45;
+  }
+
   PromptTextModel(this.fullText)
       : _engine = AlignmentEngine(fullText),
         segments = _buildSegments(fullText);
@@ -55,12 +106,18 @@ class PromptTextModel extends ChangeNotifier {
       targetCount == 0 ? 0 : readPrefix / targetCount;
 
   /// 用最新识别文本驱动对齐。
-  void beginSpeechSession() => _engine.beginSpeechSession();
+  void beginSpeechSession() {
+    resetPrediction();
+    _engine.beginSpeechSession();
+  }
 
-  void updateFromSpeech(String recognized, {bool cumulative = false}) {
+  void updateFromSpeech(String recognized, {bool cumulative = false, int? nowMs}) {
     final result = cumulative
         ? _engine.updateCumulative(recognized)
         : _engine.update(recognized);
+    if (nowMs != null && result.readPrefix > readPrefix) {
+      _trackRate(result.readPrefix - readPrefix, nowMs);
+    }
     readPrefix = result.readPrefix;
     currentIndex = result.currentIndex;
     notifyListeners();
@@ -83,6 +140,7 @@ class PromptTextModel extends ChangeNotifier {
     _engine.reset();
     readPrefix = 0;
     currentIndex = 0;
+    resetPrediction();
     notifyListeners();
   }
 

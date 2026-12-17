@@ -41,6 +41,7 @@ class PromptSentenceList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final currentSentence = model.currentSegmentIndex;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -51,10 +52,10 @@ class PromptSentenceList extends StatelessWidget {
             const SizedBox(height: 5)
           else
             _SentenceRow(
-              key: i == model.currentSegmentIndex ? currentSentenceKey : null,
+              key: i == currentSentence ? currentSentenceKey : null,
               segment: model.segments[i],
               state: model.stateOf(model.segments[i]),
-              readCount: model.readPrefix - model.segments[i].normStart,
+              readCount: model.displayPrefix - model.segments[i].normStart,
               fontSize: fontSize,
               lineHeight: lineHeight,
               unreadColor: unreadColor,
@@ -67,7 +68,7 @@ class PromptSentenceList extends StatelessWidget {
   }
 }
 
-class _SentenceRow extends StatelessWidget {
+class _SentenceRow extends StatefulWidget {
   final PromptSegment segment;
   final PromptCharState state;
   final int readCount;
@@ -89,21 +90,26 @@ class _SentenceRow extends StatelessWidget {
     required this.currentColor,
   });
 
+  @override
+  State<_SentenceRow> createState() => _SentenceRowState();
+}
+
+class _SentenceRowState extends State<_SentenceRow> {
   Color get _color {
-    switch (state) {
+    switch (widget.state) {
       case PromptCharState.read:
-        return readColor;
+        return widget.readColor;
       case PromptCharState.current:
-        return currentColor;
+        return widget.currentColor;
       case PromptCharState.unread:
-        return unreadColor;
+        return widget.unreadColor;
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      constraints: BoxConstraints(minHeight: lineHeight),
+      constraints: BoxConstraints(minHeight: widget.lineHeight),
       margin: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -112,7 +118,7 @@ class _SentenceRow extends StatelessWidget {
           // 这里留 3px 透明占位，文字横坐标不动。
           Container(
             width: 3,
-            height: lineHeight,
+            height: widget.lineHeight,
             color: Colors.transparent,
           ),
           const SizedBox(width: 10),
@@ -122,7 +128,7 @@ class _SentenceRow extends StatelessWidget {
               textAlign: TextAlign.left,
               style: TextStyle(
                 color: _color,
-                fontSize: fontSize,
+                fontSize: widget.fontSize,
                 height: 1.6,
                 // 全部默认粗体：只变颜色不变粗细，英文换行不跳。
                 fontWeight: FontWeight.bold,
@@ -136,28 +142,45 @@ class _SentenceRow extends StatelessWidget {
 
   TextSpan _textSpan() {
     // 句首空格（英文句号后的空格）也去掉，不然第二句起整体右缩一格。
-    final text = segment.text.trim();
-    if (state != PromptCharState.current || readCount <= 0) {
+    final text = widget.segment.text.trim();
+    if (widget.state != PromptCharState.current || widget.readCount <= 0) {
       return TextSpan(text: text);
     }
-    var boundary = 0;
-    for (final rune in text.runes) {
+    final boundary = _boundary(text);
+    return TextSpan(
+      children: [
+        TextSpan(
+          text: text.substring(0, boundary),
+          style: TextStyle(color: widget.readColor),
+        ),
+        TextSpan(text: text.substring(boundary)),
+      ],
+    );
+  }
+
+  String? _cachedText;
+  int? _cachedCount;
+  int _cachedBoundary = 0;
+
+  int _boundary(String text) {
+    if (_cachedText == text && _cachedCount == widget.readCount) {
+      return _cachedBoundary;
+    }
+    var boundary = _cachedText == text && (_cachedCount ?? 0) < widget.readCount
+        ? _cachedBoundary
+        : 0;
+    for (final rune in text.substring(boundary).runes) {
       final character = String.fromCharCode(rune);
       // 按前缀整体归一化计数：英文缩写展开（I'm -> iam）后逐字计数会对不齐。
       final count =
           TextNormalizer.normalize(text.substring(0, boundary + character.length))
               .length;
-      if (count > readCount) break;
+      if (count > widget.readCount) break;
       boundary += character.length;
     }
-    return TextSpan(
-      children: [
-        TextSpan(
-          text: text.substring(0, boundary),
-          style: TextStyle(color: readColor),
-        ),
-        TextSpan(text: text.substring(boundary)),
-      ],
-    );
+    _cachedText = text;
+    _cachedCount = widget.readCount;
+    _cachedBoundary = boundary;
+    return boundary;
   }
 }

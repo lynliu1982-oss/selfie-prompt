@@ -197,7 +197,10 @@ class _LibraryPageState extends State<LibraryPage>
                     ),
                   ),
                   IconButton(
-                  style: AppColors.toolStyle,
+                    style: AppColors.toolStyle.copyWith(
+                      backgroundColor: const WidgetStatePropertyAll(AppColors.lightControl),
+                      foregroundColor: const WidgetStatePropertyAll(AppColors.homeText),
+                    ),
                   onPressed: _openSettings,
                   icon: const Icon(Icons.settings_outlined),
                     tooltip: _t('settings'),
@@ -290,11 +293,11 @@ class _PromptCard extends StatelessWidget {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: AppColors.graphite,
+                  color: AppColors.lightControl,
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: const Icon(Icons.record_voice_over_outlined,
-                    color: AppColors.accent, size: 22),
+                    color: AppColors.homeText, size: 22),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -377,8 +380,8 @@ class _EmptyState extends StatelessWidget {
             OutlinedButton(
               onPressed: onRestore,
               style: OutlinedButton.styleFrom(
-                backgroundColor: AppColors.graphite,
-                foregroundColor: AppColors.accent,
+                backgroundColor: AppColors.lightControl,
+                foregroundColor: AppColors.homeText,
                 side: BorderSide.none,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(22),

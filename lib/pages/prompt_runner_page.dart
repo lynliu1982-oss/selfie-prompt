@@ -360,7 +360,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
           : model.segments[sentence.clamp(0, model.segments.length - 1)];
       final fraction = segment == null || segment.normalizedLength == 0
           ? 0.0
-          : ((model.readPrefix - segment.normStart) /
+          : ((model.displayPrefix - segment.normStart) /
                   segment.normalizedLength)
               .clamp(0.0, 1.0);
       final row = _currentSentenceKey.currentContext?.findRenderObject();
