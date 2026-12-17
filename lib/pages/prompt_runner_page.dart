@@ -12,7 +12,6 @@ import '../capture/record_format.dart';
 import '../coordinator/selfie_prompt_controller.dart';
 import '../data/local_file.dart';
 import '../data/prompt_library.dart';
-import '../data/saved_recordings.dart';
 import '../diag/diag_log.dart';
 import '../i18n/app_strings.dart';
 import '../prompt/panel_geometry.dart';
@@ -23,11 +22,13 @@ import 'playback_page.dart';
 class PromptRunnerPage extends StatefulWidget {
   final PromptLibrary library;
   final PromptItem item;
+  final bool fromEditor;
 
   const PromptRunnerPage({
     super.key,
     required this.library,
     required this.item,
+    this.fromEditor = false,
   });
 
   @override
@@ -201,7 +202,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     if (mounted) _onControllerChanged();
   }
 
-  bool _boardVisible = true;
+  late bool _boardVisible = !widget.fromEditor;
   _Adjustment? _adjustment;
 
   void _toggleBoard() {
@@ -416,23 +417,29 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     }
   }
 
-  /// 录完进回放页：从头播放，画面下左放弃、右存储；返回 true=存储。
-  Future<bool> _showPlayback({
+  Future<void> _showPlayback({
     required String path,
     required bool isAudio,
     required double durationSeconds,
+    required int sizeBytes,
   }) async {
-    final decision = await Navigator.of(context).push<PlaybackDecision>(
-      MaterialPageRoute(
-        builder: (_) => PlaybackPage(
-          path: path,
-          isAudio: isAudio,
-          durationSeconds: durationSeconds,
-          lang: _lang,
-        ),
-      ),
-    );
-    return decision == PlaybackDecision.store;
+    try {
+      await _controller.suspendForPlayback();
+      if (!mounted) return;
+      final decision = await Navigator.of(context).push<PlaybackDecision>(
+        MaterialPageRoute(builder: (_) => PlaybackPage(
+          path: path, isAudio: isAudio, durationSeconds: durationSeconds,
+          lang: _lang, languageSetting: _settings.language,
+          sizeBytes: sizeBytes, title: widget.item.title,
+        )),
+      );
+      if (decision == PlaybackDecision.discard) await _deleteFile(path);
+    } finally {
+      if (mounted) {
+        _controller.clearLastRecordingResult();
+        await _controller.resumeAfterPlayback();
+      }
+    }
   }
 
   Future<void> _deleteFile(String path) async {
@@ -453,34 +460,12 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
       if (_controller.isRecording) {
         final video = await _controller.stopRecording();
         if (video != null && mounted) {
-          final save = await _showPlayback(
+          await _showPlayback(
             path: video.path,
             isAudio: false,
             durationSeconds: video.duration,
+            sizeBytes: video.fileSizeBytes ?? 0,
           );
-          if (!mounted) return;
-          if (save) {
-            try {
-              final album = await _controller.saveVideoToAlbum(video.path);
-              await SavedRecordings.instance.add(SavedItem(
-                id: video.path.split('/').last,
-                kind: 'video',
-                path: video.path,
-                assetId: album.assetId,
-                duration: video.duration,
-                sizeBytes: video.fileSizeBytes ?? 0,
-                createdAtMs: DateTime.now().millisecondsSinceEpoch,
-                promptTitle: widget.item.title,
-                title: widget.item.title,
-              ));
-              if (!mounted) return;
-            } on NativeCaptureException catch (_) {
-            }
-          } else {
-            await _deleteFile(video.path);
-            _controller.clearLastRecordingResult();
-            if (!mounted) return;
-          }
         }
       } else {
         await _controller.startRecording();
@@ -504,29 +489,12 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
       if (_controller.isAudioRecording) {
         final audio = await _controller.stopAudioRecording();
         if (audio != null && mounted) {
-          final save = await _showPlayback(
+          await _showPlayback(
             path: audio.path,
             isAudio: true,
             durationSeconds: audio.duration,
+            sizeBytes: audio.fileSizeBytes ?? 0,
           );
-          if (!mounted) return;
-          if (save) {
-            await SavedRecordings.instance.add(SavedItem(
-              id: audio.path.split('/').last,
-              kind: 'audio',
-              path: audio.path,
-              duration: audio.duration,
-              sizeBytes: audio.fileSizeBytes ?? 0,
-              createdAtMs: DateTime.now().millisecondsSinceEpoch,
-              promptTitle: widget.item.title,
-              title: widget.item.title,
-            ));
-            if (!mounted) return;
-          } else {
-            await _deleteFile(audio.path);
-            _controller.clearLastRecordingResult();
-            if (!mounted) return;
-          }
         }
       } else {
         await _controller.startAudioRecording();

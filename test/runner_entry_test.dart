@@ -46,6 +46,30 @@ void main() {
     });
   });
 
+  testWidgets('editor opens the shared recorder with a hidden empty board', (tester) async {
+    tester.view.physicalSize = const Size(375,812);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final library = await PromptLibrary.load();
+    await library.updateSettings(library.settings.copyWith(language: 'en'));
+    await tester.pumpWidget(MaterialApp(home: LibraryPage(library: library)));
+    await tester.tap(find.descendant(of: find.byType(TabBar),matching: find.text('Edit')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.videocam_outlined).first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    final page = tester.widget<PromptRunnerPage>(find.byType(PromptRunnerPage));
+    expect(page.fromEditor, isTrue);
+    expect(page.item.text, isEmpty);
+    expect(find.byIcon(Icons.visibility_off_outlined), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('toggle-prompt-board')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('capture-board')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('capture board toggle and adjustment labels', (tester) async {
     tester.view.physicalSize = const Size(375, 812);
     tester.view.devicePixelRatio = 1;

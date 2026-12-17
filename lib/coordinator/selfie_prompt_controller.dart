@@ -260,6 +260,24 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     notifyListeners();
   }
 
+  bool _inPlayback = false;
+  Future<void> suspendForPlayback() async {
+    _inPlayback = true;
+    _wantListening = false;
+    _speechGeneration++;
+    _cancelSilentTimer();
+    try {
+      await speech.stop();
+    } catch (error) {
+      debugPrint('Stop recognition: $error');
+    }
+  }
+
+  Future<void> resumeAfterPlayback() async {
+    _inPlayback = false;
+    if (!_disposed && model.fullText.isNotEmpty) await ensureListeningForRecording();
+  }
+
   bool _startingSpeech = false;
 
   /// 听写会话代次：每次新起监听 +1；重来时 +1 作废旧会话。
@@ -268,7 +286,7 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
   int _speechGeneration = 0;
 
   Future<void> _startListening() async {
-    if (_startingSpeech || speech.isListening) return;
+    if (_inPlayback || model.fullText.isEmpty || _startingSpeech || speech.isListening) return;
     _startingSpeech = true;
     if (!speech.isListening) model.beginSpeechSession();
     _wantListening = true;

@@ -7,18 +7,18 @@ import 'package:flutter/services.dart';
 import '../app/app_theme.dart';
 import '../i18n/app_strings.dart';
 
-/// 回放页结果：放弃（删掉）或存储。
+import 'clip_editor.dart';
+
 enum PlaybackDecision { discard, store }
 
-/// 录完回放页：视频/录音从头自动播放，画面下左放弃、右存储。
-///
-/// 点画面暂停/继续，播完点画面从头再播。返回 [PlaybackDecision]，
-/// 实际删文件 / 存相册由提词页执行。
 class PlaybackPage extends StatefulWidget {
   final String path;
   final bool isAudio;
   final double durationSeconds;
   final String lang;
+  final String languageSetting;
+  final int sizeBytes;
+  final String title;
 
   const PlaybackPage({
     super.key,
@@ -26,6 +26,9 @@ class PlaybackPage extends StatefulWidget {
     required this.isAudio,
     required this.durationSeconds,
     required this.lang,
+    this.languageSetting = 'system',
+    this.sizeBytes = 0,
+    this.title = '',
   });
 
   @override
@@ -39,6 +42,45 @@ class _PlaybackPageState extends State<PlaybackPage> {
   late double _duration = widget.durationSeconds;
   bool _playing = true;
   bool _ended = false;
+  bool _busy = false;
+  bool _saved = false;
+
+  Future<void> _handleAction(bool edit) async {
+    if (_busy || (!edit && _saved)) return;
+    if (_playing) _togglePlay();
+    setState(() => _busy = true);
+    try {
+      if (edit) {
+        await ClipEditor.open(context,widget.languageSetting,path:widget.path,title:widget.title);
+      } else {
+        final warning = await ClipEditor.save(
+          path: widget.path, audio: widget.isAudio, duration: widget.durationSeconds,
+          bytes: widget.sizeBytes, title: widget.title, lang: widget.lang,
+        );
+        if (!mounted) return;
+        setState(() => _saved = true);
+        if (warning != null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(warning)));
+      }
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _button(String key, bool primary, VoidCallback? tap) => Expanded(
+    child: FilledButton(
+      onPressed: _busy ? null : tap,
+      style: FilledButton.styleFrom(
+        padding: const EdgeInsets.symmetric(vertical: 15,horizontal: 8),
+        backgroundColor: primary ? AppColors.accent : AppColors.graphite,
+        foregroundColor: primary ? Colors.black : Colors.white,
+        disabledBackgroundColor: AppColors.graphite, disabledForegroundColor: Colors.white60,
+        shape: const StadiumBorder(), textStyle: const TextStyle(fontSize: 17,fontWeight: FontWeight.w600),
+      ),
+      child: FittedBox(fit: BoxFit.scaleDown,child: Text(_t(key),maxLines: 1)),
+    ),
+  );
 
   String _t(String key) => AppStrings.text(widget.lang, key);
 
@@ -111,7 +153,9 @@ class _PlaybackPageState extends State<PlaybackPage> {
     final progress = _duration <= 0
         ? 0.0
         : (_position / _duration).clamp(0.0, 1.0);
-    return Scaffold(
+    return PopScope<PlaybackDecision>(
+      canPop: !_busy && _saved,
+      child: Scaffold(
       backgroundColor: Colors.black,
       body: SafeArea(
         child: Column(
@@ -205,56 +249,34 @@ class _PlaybackPageState extends State<PlaybackPage> {
                   Positioned.fill(
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onTap: _togglePlay,
+                      onTap: _busy ? null : _togglePlay,
                       child: const ColoredBox(color: Colors.transparent),
                     ),
                   ),
+                  if (_saved)
+                    PositionedDirectional(top: 8,start: 8,child: IconButton.filledTonal(
+                      onPressed: _busy ? null : () => Navigator.pop(context,PlaybackDecision.store),
+                      icon: const Icon(Icons.arrow_back),
+                    )),
                 ],
               ),
             ),
+            if (_busy) const LinearProgressIndicator(color: AppColors.accent),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 26),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () =>
-                          Navigator.of(context).pop(PlaybackDecision.discard),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 15),
-                        side: const BorderSide(color: Color(0x59FFFFFF)),
-                        backgroundColor: AppColors.graphite,
-                        foregroundColor: Colors.white,
-                        shape: const StadiumBorder(),
-                        textStyle: const TextStyle(fontSize: 17),
-                      ),
-                      child: Text(_t('discard')),
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: () =>
-                          Navigator.of(context).pop(PlaybackDecision.store),
-                      style: FilledButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 15),
-                        backgroundColor: AppColors.accent,
-                        foregroundColor: const Color(0xFF1A1200),
-                        shape: const StadiumBorder(),
-                        textStyle: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      child: Text(_t('store')),
-                    ),
-                  ),
+              padding: const EdgeInsets.fromLTRB(16,18,16,26),
+              child: Row(children: [
+                if (!_saved) ...[
+                  _button('discard',false,() => Navigator.pop(context,PlaybackDecision.discard)),
+                  const SizedBox(width: 8),
                 ],
-              ),
+                _button('goEdit',_saved,() => _handleAction(true)),
+                const SizedBox(width: 8),
+                _button(_saved ? 'savedTab' : 'store',!_saved,_saved ? null : () => _handleAction(false)),
+              ]),
             ),
           ],
         ),
       ),
-    );
+    ));
   }
 }

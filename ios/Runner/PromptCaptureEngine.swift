@@ -1933,6 +1933,12 @@ final class PromptCaptureBridge: NSObject {
 
     private func handle(call: FlutterMethodCall, result: @escaping FlutterResult) {
         switch call.method {
+        case "editClip":
+            let arguments = call.arguments as? [String: Any] ?? [:]
+            Task { @MainActor in
+                ClipPresenter.open(arguments, result: result)
+            }
+
         case "requestAuth":
             engine.requestPermissions { grants in
                 result(grants)

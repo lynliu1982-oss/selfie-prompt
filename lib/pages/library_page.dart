@@ -4,6 +4,7 @@ import '../app/app_theme.dart';
 import '../data/prompt_library.dart';
 import '../diag/diag_log.dart';
 import '../i18n/app_strings.dart';
+import 'clip_editor.dart';
 import 'editor_page.dart';
 import 'prompt_runner_page.dart';
 import 'saved_page.dart';
@@ -33,7 +34,7 @@ class _LibraryPageState extends State<LibraryPage>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
     _tabController.addListener(() {
       if (mounted && _tabController.index != _tabIndex) {
         setState(() => _tabIndex = _tabController.index);
@@ -80,14 +81,14 @@ class _LibraryPageState extends State<LibraryPage>
     }
   }
 
-  Future<void> _start(PromptItem item) async {
+  Future<void> _start(PromptItem item, {bool fromEditor = false}) async {
     DiagLog.instance.log('tap_card', {'itemId': item.id});
     DiagLog.instance.log('library_tap', {'itemId': item.id});
     DiagLog.instance.log('prompt_tap', {'itemId': item.id});
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) =>
-            PromptRunnerPage(library: widget.library, item: item),
+            PromptRunnerPage(library: widget.library, item: item, fromEditor: fromEditor),
       ),
     );
     if (mounted) {
@@ -188,7 +189,7 @@ class _LibraryPageState extends State<LibraryPage>
                 children: [
                   Expanded(
                     child: Text(
-                    _t(_tabIndex == 0 ? 'libraryTitle' : 'savedTab'),
+                    _t(const ['libraryTitle','editTab','savedTab'][_tabIndex]),
                       style: const TextStyle(
                         fontSize: 26,
                         fontWeight: FontWeight.w700,
@@ -224,6 +225,7 @@ class _LibraryPageState extends State<LibraryPage>
                 unselectedLabelColor: AppColors.homeTextSecondary,
               tabs: [
                 Tab(text: _t('libraryTitle')),
+                Tab(text: _t('editTab')),
                 Tab(text: _t('savedTab')),
               ],
               ),
@@ -252,7 +254,12 @@ class _LibraryPageState extends State<LibraryPage>
                             );
                           },
                         ),
-                  SavedPage(library: widget.library),
+                  ClipHome(
+                    setting: widget.library.settings.language,
+                    onRecord: () => _start(PromptItem(id:'', title:'', text:''), fromEditor:true),
+                    onSaved: () => _tabController.animateTo(2),
+                  ),
+                  SavedPage(key: ValueKey(_tabIndex == 2), library: widget.library),
                 ],
               ),
             ),

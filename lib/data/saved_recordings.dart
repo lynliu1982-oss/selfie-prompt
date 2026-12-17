@@ -101,7 +101,11 @@ class SavedRecordings {
   bool _loaded = false;
 
   /// 读出台账，并去掉文件已不存在的脏条目。
-  Future<List<SavedItem>> load() async {
+  Future<List<SavedItem>>? _loading;
+  Future<List<SavedItem>> load() =>
+      _loading ??= _read().whenComplete(() => _loading = null);
+
+  Future<List<SavedItem>> _read() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_key);
     final items = <SavedItem>[];
@@ -153,7 +157,7 @@ class SavedRecordings {
       _items.where((item) => item.kind == kind).length;
 
   Future<void> add(SavedItem item) async {
-    if (!_loaded) await load();
+    if (!_loaded || _loading != null) await load();
     _items.removeWhere((e) => e.id == item.id);
     _items.insert(0, item);
     await _persist();
@@ -162,7 +166,7 @@ class SavedRecordings {
   /// 改一条的标题（null / 空字符串当作清空，回退显示提示词标题）；
   /// 只改台账，不碰文件。
   Future<void> updateTitle(String id, String? title) async {
-    if (!_loaded) await load();
+    if (!_loaded || _loading != null) await load();
     final index = _items.indexWhere((e) => e.id == id);
     if (index < 0) return;
     final item = _items[index];
@@ -185,7 +189,7 @@ class SavedRecordings {
   /// 删除一条：删台账 + 删沙盒文件；相册副本由调用方先调原生删
   /// （deleteFromAlbum），这里不碰相册。
   Future<void> remove(String id) async {
-    if (!_loaded) await load();
+    if (!_loaded || _loading != null) await load();
     final index = _items.indexWhere((e) => e.id == id);
     if (index < 0) return;
     final item = _items.removeAt(index);
