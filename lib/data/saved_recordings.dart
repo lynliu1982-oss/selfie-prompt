@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'local_file.dart';
@@ -100,7 +101,12 @@ class SavedRecordings {
   List<SavedItem> _items = [];
   bool _loaded = false;
 
-  /// 读出台账，并去掉文件已不存在的脏条目。
+  // Keep unavailable entries in the index. An iOS update can move Documents.
+  static const _channel = MethodChannel('selfie_prompt/capture');
+  final _unavailable = <SavedItem>[];
+  final _unparsed = <dynamic>[];
+  String? _documents;
+
   Future<List<SavedItem>>? _loading;
   Future<List<SavedItem>> load() =>
       _loading ??= _read().whenComplete(() => _loading = null);
@@ -108,40 +114,72 @@ class SavedRecordings {
   Future<List<SavedItem>> _read() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_key);
-    final items = <SavedItem>[];
+    final available = <String,SavedItem>{};
+    final unavailable = <String,SavedItem>{};
+    final unparsed = <dynamic>[];
+    String? docs;
+    try {
+      docs = await _channel.invokeMethod<String>('getDocumentsDir');
+    } catch (_) {
+      // Keep the original paths if the platform channel isn't ready.
+    }
+    if (docs != null && docs.isEmpty) docs = null;
+    List<dynamic> entries = [];
     if (raw != null && raw.isNotEmpty) {
       try {
-        final decoded = jsonDecode(raw);
-        if (decoded is List) {
-          for (final entry in decoded) {
-            if (entry is Map<String, dynamic>) {
-              final item = SavedItem.fromJson(entry);
-              if (item.id.isNotEmpty && item.path.isNotEmpty) {
-                items.add(item);
-              }
-            } else if (entry is Map) {
-              final item = SavedItem.fromJson(
-                entry.map((k, v) => MapEntry(k.toString(), v)),
-              );
-              if (item.id.isNotEmpty && item.path.isNotEmpty) {
-                items.add(item);
-              }
-            }
-          }
-        }
+        entries = jsonDecode(raw) as List<dynamic>;
       } catch (_) {
-        // 台账损坏时清空重建，不阻塞首页。
-        items.clear();
+        if (!prefs.containsKey('saved_recordings_unreadable')) {
+          await prefs.setString('saved_recordings_unreadable',raw);
+        }
       }
     }
-    final kept = <SavedItem>[];
-    for (final item in items) {
-      if (await localFileExists(item.path)) kept.add(item);
+    for (final entry in entries) {
+      try {
+        final json = Map<String,dynamic>.from(entry as Map);
+        final name = (json['path'] as String).split('/').last;
+        if (name.isEmpty || name == '.' || name == '..') throw const FormatException();
+        if (docs != null) json['path'] = '$docs/$name';
+        final item = SavedItem.fromJson(json);
+        if (item.id.isEmpty) throw const FormatException();
+        if (await localFileExists(item.path)) {
+          available[name] = item;
+        } else {
+          unavailable[name] = item;
+        }
+      } catch (_) {
+        unparsed.add(entry);
+      }
     }
-    kept.sort((a, b) => b.createdAtMs.compareTo(a.createdAtMs));
-    _items = kept;
+
+    // Rebuild lost rows from playable recordings, never from the Photos library.
+    var recovered = false;
+    if (docs != null) {
+      try {
+        final found = await _channel.invokeListMethod<dynamic>(
+          'recoverRecordings', {'known': available.keys.toList()},
+        );
+        for (final row in found ?? const []) {
+          final json = Map<String,dynamic>.from(row as Map);
+          final name = json['id'] as String;
+          if (available.containsKey(name) || name.contains('/') ||
+              json['path'] != '$docs/$name') continue;
+          available[name] = unavailable.remove(name) ?? SavedItem.fromJson(json);
+          recovered = true;
+        }
+      } on PlatformException {
+        // Retry at next load without removing old records.
+      } on MissingPluginException {
+        // No native media scanner on web.
+      }
+    }
+    _documents = docs;
+    _unavailable..clear()..addAll(unavailable.values);
+    _unparsed..clear()..addAll(unparsed);
+    _items = available.values.toList()
+      ..sort((a,b) => b.createdAtMs.compareTo(a.createdAtMs));
     _loaded = true;
-    await _persist();
+    if (recovered) await _persist();
     return List.unmodifiable(_items);
   }
 
@@ -158,6 +196,7 @@ class SavedRecordings {
 
   Future<void> add(SavedItem item) async {
     if (!_loaded || _loading != null) await load();
+    _unavailable.removeWhere((e) => e.id == item.id);
     _items.removeWhere((e) => e.id == item.id);
     _items.insert(0, item);
     await _persist();
@@ -201,7 +240,15 @@ class SavedRecordings {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       _key,
-      jsonEncode(_items.map((e) => e.toJson()).toList()),
+      jsonEncode([
+        for (final item in [..._items, ..._unavailable])
+          {
+            ...item.toJson(),
+            if (_documents != null && item.path.startsWith('$_documents/'))
+              'path': item.path.split('/').last,
+          },
+        ..._unparsed,
+      ]),
     );
   }
 }

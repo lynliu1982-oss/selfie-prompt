@@ -1903,6 +1903,41 @@ extension PromptCaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate,
 
 /// MethodChannel `selfie_prompt/capture` + EventChannel `selfie_prompt/capture_events` 绑定。
 final class PromptCaptureBridge: NSObject {
+    // A recording in progress or awaiting Save in this session must stay private.
+    private let recoveryCutoff = Date()
+
+    private func recoverRecordings(known: Set<String>, result: @escaping FlutterResult) {
+        let cutoff = recoveryCutoff
+        DispatchQueue.global(qos: .utility).async {
+            let manager = FileManager.default
+            let docs = manager.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey]
+            let files = (try? manager.contentsOfDirectory(at: docs,
+                includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])) ?? []
+            var rows = [[String: Any]]()
+            let pattern = #"^prompt_(capture_[0-9]{8}_[0-9]{6}(_merged)?[.]mp4|audio_[0-9]{8}_[0-9]{6}(_merged)?[.]m4a|edit_[A-Fa-f0-9-]{36}[.](mp4|m4a))$"#
+            for file in files {
+                let name = file.lastPathComponent
+                guard !known.contains(name),
+                      name.range(of: pattern, options: .regularExpression) != nil,
+                      let values = try? file.resourceValues(forKeys: keys),
+                      values.isRegularFile == true, values.isSymbolicLink != true,
+                      let size = values.fileSize, size > 0,
+                      let date = values.contentModificationDate, date < cutoff else { continue }
+                let asset = AVURLAsset(url: file)
+                let duration = asset.duration.seconds
+                let isVideo = file.pathExtension == "mp4"
+                guard duration.isFinite, duration > 0, asset.isPlayable,
+                      !asset.tracks(withMediaType: isVideo ? .video : .audio).isEmpty else { continue }
+                rows.append(["id": name, "path": file.path, "kind": isVideo ? "video" : "audio",
+                             "duration": duration, "sizeBytes": size,
+                             "createdAtMs": Int64(date.timeIntervalSince1970 * 1000)])
+            }
+            let output = rows
+            DispatchQueue.main.async { result(output) }
+        }
+    }
+
     static let shared = PromptCaptureBridge()
 
     private let engine = PromptCaptureEngine.shared
@@ -2099,6 +2134,10 @@ final class PromptCaptureBridge: NSObject {
             engine.cancelRecord {
                 result(["cancelled": true])
             }
+
+        case "recoverRecordings":
+            let args = call.arguments as? [String: Any]
+            recoverRecordings(known: Set(args?["known"] as? [String] ?? []), result: result)
 
         case "getDocumentsDir":
             let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
