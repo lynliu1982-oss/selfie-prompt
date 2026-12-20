@@ -194,21 +194,23 @@ class _LibraryPageState extends State<LibraryPage>
       body: AnimatedBuilder(
         animation: _tabController.animation!,
         builder: (context, child) {
-          // Same gradient axis on every tab; only the color balance
-          // drifts with the swipe, so the background never flips.
+          // Gradient axis rotates around the center per tab
+          // (90 -> 60 -> 30 degrees), interpolated with the swipe.
           const palettes = [
             [Color(0xFFB2E6D4), Color(0xFFF0F2E2), Color(0xFFFCDEC9)],
             [Color(0xFFC4EAD9), Color(0xFFF3F0E0), Color(0xFFFBD8C4)],
             [Color(0xFFD8EEDD), Color(0xFFF6EEDF), Color(0xFFFAD2BE)],
           ];
+          const dirs = [Offset(0.0, 1.0), Offset(0.5, 0.866), Offset(0.866, 0.5)];
           final v = _tabController.animation!.value.clamp(0.0, 2.0);
           final i = v.floor().clamp(0, 1);
           final t = v - i;
+          final dir = Offset.lerp(dirs[i], dirs[i + 1], t)!;
           return Container(
             decoration: BoxDecoration(
               gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
+                begin: Alignment(-dir.dx, -dir.dy),
+                end: Alignment(dir.dx, dir.dy),
                 colors: [
                   for (var k = 0; k < 3; k++)
                     Color.lerp(palettes[i][k], palettes[i + 1][k], t)!,
