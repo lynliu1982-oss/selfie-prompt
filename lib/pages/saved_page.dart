@@ -325,6 +325,7 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      extendBodyBehindAppBar: true,
       backgroundColor: Colors.transparent,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
@@ -351,7 +352,7 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
               )
             : _isVideo
                 ? GridView.builder(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+                    padding: const EdgeInsets.fromLTRB(16, 64, 16, 32),
                     gridDelegate:
                         const SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: 3,
@@ -373,7 +374,7 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                     },
                   )
                 : ListView.separated(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+                padding: const EdgeInsets.fromLTRB(16, 64, 16, 32),
                 itemCount: _items.length,
                 separatorBuilder: (_, __) => const SizedBox(height: 10),
                 itemBuilder: (context, index) {

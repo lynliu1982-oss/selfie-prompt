@@ -71,6 +71,7 @@ class _EditorPageState extends State<EditorPage> {
     final stats = PromptStats.measure(_body.text, _lang);
 
     return Scaffold(
+      extendBodyBehindAppBar: true,
       backgroundColor: Colors.transparent,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
@@ -94,7 +95,7 @@ class _EditorPageState extends State<EditorPage> {
       body: GradientBackground(child: SafeArea(
         child: Container(
           decoration: const ShapeDecoration(color: AppColors.homeCard, shape: AppColors.cardShape),
-          margin: const EdgeInsets.all(12),
+          margin: const EdgeInsets.fromLTRB(12, 68, 12, 12),
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
