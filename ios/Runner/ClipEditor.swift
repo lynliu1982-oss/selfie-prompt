@@ -205,6 +205,38 @@ private struct ClipEditor: View {
     func clock(_ value:Double) -> String {
         String(format:"%02d:%02d",Int(value)/60,Int(value)%60)
     }
+    private func editCaption(_ row: Phrase) {
+        guard !row.pause, row.marked.isEmpty else { return }
+        studio.player.pause()
+        draft = row.text
+        editing = row
+    }
+
+    @ViewBuilder
+    private func captionOverlay(expanded: Bool) -> some View {
+        if subtitles, let id = studio.active,
+           let row = studio.phrases.first(where: { $0.id == id }), !row.pause {
+            Text(row.visibleText)
+                .font(expanded ? Font.headline : Font.caption.bold())
+                .foregroundStyle(.white).shadow(radius:2)
+                .multilineTextAlignment(.center)
+                .padding(4).background(.black.opacity(0.42))
+                .padding(.horizontal,8).frame(minHeight:44)
+                .contentShape(Rectangle())
+                .gesture(LongPressGesture(minimumDuration:0.4)
+                    .exclusively(before:TapGesture())
+                    .onEnded { gesture in
+                        switch gesture {
+                        case .first: editCaption(row)
+                        case .second: studio.toggle()
+                        }
+                    })
+                .accessibilityAction(named: Text(editLabel)) { editCaption(row) }
+                .padding(.horizontal,expanded ? 16 : 58)
+                .padding(.bottom,expanded ? 72 : 6)
+        }
+    }
+
     var preview: some View {
         ZStack(alignment:.bottom) {
             if studio.audioOnly {
@@ -212,9 +244,7 @@ private struct ClipEditor: View {
             } else {
                 Surface(player:studio.player).background(Color.black).onTapGesture{studio.toggle()}
             }
-            if subtitles, let id = studio.active, let row = studio.phrases.first(where:{$0.id == id}), !row.pause {
-                Text(row.visibleText).font(.caption.bold()).foregroundStyle(.white).shadow(radius:2).padding(4).background(.black.opacity(0.42)).padding(.bottom,16).allowsHitTesting(false)
-            }
+            captionOverlay(expanded: false)
         }
     }
     var controls: some View {
@@ -295,9 +325,7 @@ private struct ClipEditor: View {
             }
             if !row.pause {
                 Button {
-                    studio.player.pause()
-                    draft = row.text
-                    editing = row
+                    editCaption(row)
                 } label: {
                     Image(systemName:row.original == nil ? "pencil" : "pencil.circle.fill")
                         .foregroundStyle(row.original == nil ? Color.secondary : CutPalette.mark)
@@ -448,7 +476,10 @@ private struct ClipEditor: View {
                 .clipShape(RoundedRectangle(cornerRadius: 20)).padding(.horizontal, 12)
             actions
         }.fullScreenCover(isPresented:$fullscreen) {
-            VideoPlayer(player:studio.player).overlay(alignment:.topLeading) { Button(t("back")) { fullscreen = false }.padding(10).background(.regularMaterial,in:Capsule()).padding() }
+            VideoPlayer(player:studio.player)
+                .overlay(alignment:.bottom) { captionOverlay(expanded: true) }
+                .sheet(item:$editing) { row in captionSheet(row) }
+                .overlay(alignment:.topLeading) { Button(t("back")) { fullscreen = false }.padding(10).background(.regularMaterial,in:Capsule()).padding() }
         }
     }
     var body: some View {
@@ -512,7 +543,7 @@ private struct ClipEditor: View {
                 change(rows)
             }
         }
-        .sheet(item:$editing) { row in captionSheet(row) }
+        .sheet(item:Binding(get:{ fullscreen ? nil : editing },set:{ editing = $0 })) { row in captionSheet(row) }
         .alert(t("notice"),isPresented:Binding(get:{ !studio.error.isEmpty },set:{ if !$0 { studio.error = "" } })) {
             Button(t("done")) {}
             Button(t("settings")) { UIApplication.shared.open(URL(string:UIApplication.openSettingsURLString)!) }

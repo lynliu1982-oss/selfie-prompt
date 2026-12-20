@@ -1,4 +1,4 @@
-name: TestFlight build 75
+name: TestFlight build 76
 on:
   push:
     branches: [main]
@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   build-ios:
-    if: github.event.head_commit.message == 'Remove instructions from the Edit home card and upload build 75'
+    if: github.event.head_commit.message == 'Long press the displayed caption to edit it in preview and fullscreen for build 76'
     runs-on: macos-15
     timeout-minutes: 25
     steps:
