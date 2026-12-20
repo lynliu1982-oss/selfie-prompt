@@ -26,6 +26,7 @@ class _LibraryPageState extends State<LibraryPage>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
   int _tabIndex = 0;
+  int _titleIndex = 0;
 
   /// 当前界面文案语言（跟随 App 语言设置）。
   String get _lang => AppStrings.resolve(widget.library.settings.language);
@@ -40,6 +41,14 @@ class _LibraryPageState extends State<LibraryPage>
     _tabController.addListener(() {
       if (mounted && _tabController.index != _tabIndex) {
         setState(() => _tabIndex = _tabController.index);
+      }
+    });
+    // Title swaps only after the page settles, so it never overlaps
+    // the outgoing page mid-swipe.
+    _tabController.animation!.addStatusListener((status) {
+      if (status == AnimationStatus.completed && mounted &&
+          _titleIndex != _tabController.index) {
+        setState(() => _titleIndex = _tabController.index);
       }
     });
     DiagLog.instance.log('library_open', {'count': widget.library.items.length});
@@ -212,7 +221,7 @@ class _LibraryPageState extends State<LibraryPage>
                 children: [
                   Expanded(
                     child: Text(
-                    _t(const ['libraryTitle','editTab','savedTab'][_tabIndex]),
+                    _t(const ['libraryTitle','editTab','savedTab'][_titleIndex]),
                       style: const TextStyle(
                         fontSize: 26,
                         fontWeight: FontWeight.w700,
@@ -291,7 +300,7 @@ class _LibraryPageState extends State<LibraryPage>
                     onRecord: () => _start(PromptItem(id:'', title:'', text:''), fromEditor:true),
                     onSaved: () => _tabController.animateTo(2),
                   ),
-                  SavedPage(key: ValueKey(_tabIndex == 2), library: widget.library),
+                  SavedPage(key: const ValueKey('saved'), library: widget.library),
                 ],
               ),
             ),
