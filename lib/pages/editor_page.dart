@@ -92,7 +92,7 @@ class _EditorPageState extends State<EditorPage> {
           ),
         ],
       ),
-      body: GradientBackground(child: SafeArea(
+      body: GradientBackground(child: SafeArea(top: false,
         child: Container(
           decoration: const ShapeDecoration(color: AppColors.homeCard, shape: AppColors.cardShape),
           margin: const EdgeInsets.fromLTRB(12, 68, 12, 12),

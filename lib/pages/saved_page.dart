@@ -339,7 +339,7 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
           ),
         ),
       ),
-      body: GradientBackground(child: SafeArea(
+      body: GradientBackground(child: SafeArea(top: false,
         child: _items.isEmpty
             ? Center(
                 child: Text(
