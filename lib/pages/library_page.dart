@@ -9,6 +9,7 @@ import 'clip_editor.dart';
 import 'editor_page.dart';
 import 'prompt_runner_page.dart';
 import 'saved_page.dart';
+import 'review_card.dart';
 import 'settings_page.dart';
 
 /// 首页：提示词库。
@@ -235,26 +236,35 @@ class _LibraryPageState extends State<LibraryPage>
               child: TabBarView(
                 controller: _tabController,
                 children: [
-                  items.isEmpty
-                      ? _EmptyState(
-                          lang: _lang,
-                          onRestore: () => widget.library.restoreSample(),
+                  CustomScrollView(
+                    slivers: [
+                      SliverToBoxAdapter(child: ReviewCard(lang: _lang)),
+                      if (items.isEmpty)
+                        SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: _EmptyState(
+                            lang: _lang,
+                            onRestore: () => widget.library.restoreSample(),
+                          ),
                         )
-                      : ListView.separated(
+                      else
+                        SliverPadding(
                           padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-                          itemCount: items.length,
-                          separatorBuilder: (_, __) =>
-                              const SizedBox(height: 10),
-                          itemBuilder: (context, index) {
-                            final item = items[index];
-                            return _PromptCard(
-                              item: item,
-                              lang: _lang,
-                              onTap: () => _start(item),
-                              onMenu: () => _showItemMenu(item),
-                            );
-                          },
+                          sliver: SliverList.separated(
+                            itemCount: items.length,
+                            separatorBuilder: (_, __) => const SizedBox(height: 10),
+                            itemBuilder: (context, index) {
+                              final item = items[index];
+                              return _PromptCard(
+                                item: item, lang: _lang,
+                                onTap: () => _start(item),
+                                onMenu: () => _showItemMenu(item),
+                              );
+                            },
+                          ),
                         ),
+                    ],
+                  ),
                   ClipHome(
                     setting: widget.library.settings.language,
                     onRecord: () => _start(PromptItem(id:'', title:'', text:''), fromEditor:true),

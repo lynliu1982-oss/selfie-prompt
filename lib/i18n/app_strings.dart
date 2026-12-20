@@ -143,6 +143,10 @@ class AppStrings {
 
   static const Map<String, Map<String, String>> _table = {
     'zh': {
+      'reviewTitle': "您的支持是我的动力",
+      'reviewRate': "去 App Store 评价",
+      'reviewClose': "关闭",
+      'reviewFailure': "暂时无法打开评价页，请稍后再试。",
       'editTab': '剪辑',
       'goEdit': '去剪辑',
       'importMovie': '导入视频',
@@ -304,6 +308,10 @@ class AppStrings {
       'hintUnknown': '正在准备…',
     },
     'zh-Hant': {
+      'reviewTitle': "您的支持是我的動力",
+      'reviewRate': "前往 App Store 評分",
+      'reviewClose': "關閉",
+      'reviewFailure': "暫時無法開啟評分頁面，請稍後再試。",
       'editTab': '剪輯',
       'goEdit': '去剪輯',
       'importMovie': '匯入影片',
@@ -465,6 +473,10 @@ class AppStrings {
       'hintUnknown': '正在準備…',
     },
     'en': {
+      'reviewTitle': "Your support means a lot",
+      'reviewRate': "Rate on the App Store",
+      'reviewClose': "Close",
+      'reviewFailure': "Couldn’t open the App Store. Try again.",
       'editTab': 'Edit',
       'goEdit': 'Edit',
       'importMovie': 'Import video',
@@ -634,6 +646,10 @@ class AppStrings {
       'hintUnknown': 'Preparing…',
     },
     'ja': {
+      'reviewTitle': "応援ありがとうございます",
+      'reviewRate': "App Store で評価する",
+      'reviewClose': "閉じる",
+      'reviewFailure': "App Store を開けませんでした。もう一度お試しください。",
       'editTab': '編集',
       'goEdit': '編集へ',
       'importMovie': '動画を読み込む',
@@ -791,6 +807,10 @@ class AppStrings {
       'hintUnknown': '準備中…',
     },
     'ko': {
+      'reviewTitle': "응원해 주셔서 감사합니다",
+      'reviewRate': "App Store에서 평가하기",
+      'reviewClose': "닫기",
+      'reviewFailure': "App Store를 열 수 없습니다. 다시 시도하세요.",
       'editTab': '편집',
       'goEdit': '편집하기',
       'importMovie': '동영상 가져오기',
@@ -948,6 +968,10 @@ class AppStrings {
       'hintUnknown': '준비 중…',
     },
     'es': {
+      'reviewTitle': "Tu apoyo significa mucho",
+      'reviewRate': "Valorar en el App Store",
+      'reviewClose': "Cerrar",
+      'reviewFailure': "No se pudo abrir el App Store. Inténtalo de nuevo.",
       'editTab': 'Editar',
       'goEdit': 'Editar',
       'importMovie': 'Importar vídeo',
@@ -1109,6 +1133,10 @@ class AppStrings {
       'hintUnknown': 'Preparando…',
     },
     'fr': {
+      'reviewTitle': "Votre soutien compte",
+      'reviewRate': "Noter sur l’App Store",
+      'reviewClose': "Fermer",
+      'reviewFailure': "Impossible d’ouvrir l’App Store. Réessayez.",
       'editTab': 'Montage',
       'goEdit': 'Monter',
       'importMovie': 'Importer une vidéo',
@@ -1272,6 +1300,10 @@ class AppStrings {
       'hintUnknown': 'Préparation…',
     },
     'de': {
+      'reviewTitle': "Deine Unterstützung zählt",
+      'reviewRate': "Im App Store bewerten",
+      'reviewClose': "Schließen",
+      'reviewFailure': "App Store konnte nicht geöffnet werden. Bitte erneut versuchen.",
       'editTab': 'Schnitt',
       'goEdit': 'Schneiden',
       'importMovie': 'Video importieren',
@@ -1434,6 +1466,10 @@ class AppStrings {
       'hintUnknown': 'Wird vorbereitet…',
     },
     'pt': {
+      'reviewTitle': "Seu apoio faz a diferença",
+      'reviewRate': "Avaliar na App Store",
+      'reviewClose': "Fechar",
+      'reviewFailure': "Não foi possível abrir a App Store. Tente novamente.",
       'editTab': 'Editar',
       'goEdit': 'Editar',
       'importMovie': 'Importar vídeo',
@@ -1595,6 +1631,10 @@ class AppStrings {
       'hintUnknown': 'Preparando…',
     },
     'ru': {
+      'reviewTitle': "Ваша поддержка важна",
+      'reviewRate': "Оценить в App Store",
+      'reviewClose': "Закрыть",
+      'reviewFailure': "Не удалось открыть App Store. Попробуйте ещё раз.",
       'editTab': 'Монтаж',
       'goEdit': 'Монтаж',
       'importMovie': 'Импорт видео',
@@ -1756,6 +1796,10 @@ class AppStrings {
       'hintUnknown': 'Подготовка…',
     },
     'ar': {
+      'reviewTitle': "دعمك يعني لي الكثير",
+      'reviewRate': "قيّم التطبيق في App Store",
+      'reviewClose': "إغلاق",
+      'reviewFailure': "تعذر فتح App Store. حاول مرة أخرى.",
       'editTab': 'تحرير',
       'goEdit': 'تحرير',
       'importMovie': 'استيراد فيديو',
