@@ -71,9 +71,9 @@ class _EditorPageState extends State<EditorPage> {
     final stats = PromptStats.measure(_body.text, _lang);
 
     return Scaffold(
-      backgroundColor: AppColors.homeBackground,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        backgroundColor: AppColors.homeBackground,
+        backgroundColor: Colors.transparent,
         iconTheme: const IconThemeData(color: AppColors.homeText),
         titleTextStyle: const TextStyle(color: AppColors.homeText, fontSize: 18, fontWeight: FontWeight.w600),
         title: Text(widget.item == null ? _t('newPrompt') : _t('editPromptTitle')),
@@ -91,7 +91,7 @@ class _EditorPageState extends State<EditorPage> {
           ),
         ],
       ),
-      body: SafeArea(
+      body: GradientBackground(child: SafeArea(
         child: Container(
           decoration: const ShapeDecoration(color: AppColors.homeCard, shape: AppColors.cardShape),
           margin: const EdgeInsets.all(12),
@@ -147,6 +147,7 @@ class _EditorPageState extends State<EditorPage> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

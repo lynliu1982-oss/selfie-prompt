@@ -194,19 +194,25 @@ class _LibraryPageState extends State<LibraryPage>
       body: AnimatedBuilder(
         animation: _tabController.animation!,
         builder: (context, child) {
-          // Gradient direction follows the swipe continuously, no jump
-          // when the tab settles.
-          const begins = [Alignment.topLeft, Alignment.topRight, Alignment.bottomLeft];
-          const ends = [Alignment.bottomRight, Alignment.bottomLeft, Alignment.topRight];
+          // Same gradient axis on every tab; only the color balance
+          // drifts with the swipe, so the background never flips.
+          const palettes = [
+            [Color(0xFFB2E6D4), Color(0xFFF0F2E2), Color(0xFFFCDEC9)],
+            [Color(0xFFC4EAD9), Color(0xFFF3F0E0), Color(0xFFFBD8C4)],
+            [Color(0xFFD8EEDD), Color(0xFFF6EEDF), Color(0xFFFAD2BE)],
+          ];
           final v = _tabController.animation!.value.clamp(0.0, 2.0);
           final i = v.floor().clamp(0, 1);
           final t = v - i;
           return Container(
             decoration: BoxDecoration(
               gradient: LinearGradient(
-                begin: Alignment.lerp(begins[i], begins[i + 1], t)!,
-                end: Alignment.lerp(ends[i], ends[i + 1], t)!,
-                colors: const [Color(0xFFB2E6D4), Color(0xFFF0F2E2), Color(0xFFFCDEC9)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  for (var k = 0; k < 3; k++)
+                    Color.lerp(palettes[i][k], palettes[i + 1][k], t)!,
+                ],
               ),
             ),
             child: child,

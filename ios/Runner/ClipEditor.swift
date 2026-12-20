@@ -40,8 +40,17 @@ private enum CutPalette {
 private extension View {
     func cutCanvas() -> some View {
         frame(maxWidth:.infinity,maxHeight:.infinity)
-            .background(CutPalette.canvas.ignoresSafeArea())
-            .toolbarBackground(CutPalette.canvas,for:.navigationBar)
+            .background(
+                LinearGradient(
+                    colors: [
+                        Color(red:0.698,green:0.902,blue:0.831),
+                        Color(red:0.941,green:0.949,blue:0.886),
+                        Color(red:0.988,green:0.871,blue:0.788),
+                    ],
+                    startPoint:.topLeading,endPoint:.bottomTrailing
+                ).ignoresSafeArea()
+            )
+            .toolbarBackground(.hidden,for:.navigationBar)
             .toolbarBackground(.visible,for:.navigationBar)
     }
 }

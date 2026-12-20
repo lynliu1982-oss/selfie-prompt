@@ -51,13 +51,13 @@ class _SettingsPageState extends State<SettingsPage> {
     final s = _library.settings;
 
     return Scaffold(
-      backgroundColor: AppColors.homeBackground,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        backgroundColor: AppColors.homeBackground,
+        backgroundColor: Colors.transparent,
         foregroundColor: AppColors.homeText,
         iconTheme: const IconThemeData(color: AppColors.homeText),
         title: Text(_t('settings'), style: const TextStyle(color: AppColors.homeText))),
-      body: ListView(
+      body: GradientBackground(child: ListView(
         padding: const EdgeInsets.fromLTRB(14, 8, 14, 36),
         children: <Widget>[
           _SliderTile(
@@ -172,6 +172,7 @@ class _SettingsPageState extends State<SettingsPage> {
             child: ListTileTheme(textColor: AppColors.homeText, child: tile),
           ),
         )).toList(),
+      ),
       ),
     );
   }

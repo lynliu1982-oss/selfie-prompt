@@ -323,9 +323,9 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.homeBackground,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        backgroundColor: AppColors.homeBackground,
+        backgroundColor: Colors.transparent,
         foregroundColor: AppColors.homeText,
         title: Text(
           _t(_isVideo ? 'savedVideos' : 'savedAudios'),
@@ -336,7 +336,7 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
           ),
         ),
       ),
-      body: SafeArea(
+      body: GradientBackground(child: SafeArea(
         child: _items.isEmpty
             ? Center(
                 child: Text(
@@ -456,6 +456,7 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                   );
                 },
               ),
+      ),
       ),
     );
   }
