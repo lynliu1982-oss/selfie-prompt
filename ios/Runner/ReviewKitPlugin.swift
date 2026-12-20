@@ -14,7 +14,7 @@ final class ReviewKitPlugin: NSObject {
     private static var dismissed = false
     private static var opening = false
 
-    static func register(_ registrar: FlutterPluginRegistrar) {
+    static func register(_ registrar: FlutterApplicationRegistrar) {
         let bridge = FlutterMethodChannel(name:"selfie_prompt/review",binaryMessenger:registrar.messenger())
         channel = bridge
         bridge.setMethodCallHandler { call, result in
