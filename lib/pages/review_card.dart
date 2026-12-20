@@ -83,12 +83,8 @@ class _ReviewCardState extends State<ReviewCard> {
         Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(12,14,38,12),
           child: Row(children: [
-            const Flexible(flex: 1, child: FittedBox(child: ExcludeSemantics(
-              child: SizedBox(width:78,height:78,child: Stack(alignment: Alignment.center,children:[
-                Icon(Icons.drafts_rounded,size:76,color:Color(0xFFE3A550)),
-                Positioned(top:3,child: Icon(Icons.favorite_rounded,size:44,color:Color(0xFFFFB508))),
-                Positioned(bottom:0,child: Icon(Icons.mail_rounded,size:64,color:Color(0xFFFFE4A7))),
-              ])),
+            Flexible(flex: 1, child: FittedBox(child: ExcludeSemantics(
+              child: Image.asset('assets/review-envelope.png',width:84,height:84,fit:BoxFit.contain),
             ))),
             const SizedBox(width: 8),
             Expanded(flex: 3,child: Column(mainAxisSize: MainAxisSize.min,children:[

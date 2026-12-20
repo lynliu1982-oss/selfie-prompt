@@ -170,7 +170,7 @@ class _LibraryPageState extends State<LibraryPage>
     final items = widget.library.items;
 
     return Scaffold(
-      backgroundColor: AppColors.homeBackground,
+      backgroundColor: Colors.transparent,
       floatingActionButton: _tabIndex == 0
           ? FloatingActionButton.extended(
                 shape: const StadiumBorder(),
@@ -182,7 +182,16 @@ class _LibraryPageState extends State<LibraryPage>
               label: Text(_t('newPrompt')),
             )
           : null,
-      body: SafeArea(
+      body: AnimatedContainer(
+        duration: const Duration(milliseconds: 450),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: const [Alignment.topLeft, Alignment.topRight, Alignment.bottomLeft][_tabIndex],
+            end: const [Alignment.bottomRight, Alignment.bottomLeft, Alignment.topRight][_tabIndex],
+            colors: const [Color(0xFFB2E6D4), Color(0xFFF0F2E2), Color(0xFFFCDEC9)],
+          ),
+        ),
+        child: SafeArea(
         child: Column(
           children: [
             Padding(
@@ -275,6 +284,7 @@ class _LibraryPageState extends State<LibraryPage>
               ),
             ),
           ],
+        ),
         ),
       ),
     );
