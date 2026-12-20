@@ -24,7 +24,7 @@ class PromptStats {
   };
 
   static int sentenceCount(String body) =>
-      _end.split(body).where(_word.hasMatch).length;
+      body.split(_end).where(_word.hasMatch).length;
 
   factory PromptStats.measure(String body, String lang) {
     var sentences = 0;
