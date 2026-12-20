@@ -103,7 +103,7 @@ void main() {
     await tester.tap(keyed('sheetOpacity'));
     await tester.pump();
     await tester.drag(find.byIcon(Icons.open_with),const Offset(-65,0));
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
     expect(library.settings.landscapeBoard,isNotNull);
     expect(library.settings.hasPanelRect,isFalse);
     final moved = tester.getRect(board);
