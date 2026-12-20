@@ -242,7 +242,14 @@ private struct ClipEditor: View {
             if studio.audioOnly {
                 Image(systemName:"waveform").font(.system(size:52)).frame(maxWidth:.infinity,maxHeight:.infinity).onTapGesture{studio.toggle()}
             } else {
-                Surface(player:studio.player).background(Color.black).onTapGesture{studio.toggle()}
+                Surface(player:studio.player).background(Color.black)
+                    .overlay {
+                        if let poster = studio.openingPoster {
+                            Image(uiImage:poster).resizable().scaledToFit().frame(maxWidth:.infinity,maxHeight:.infinity)
+                                .background(Color.black).allowsHitTesting(false)
+                        }
+                    }
+                    .onTapGesture { studio.toggle() }
             }
             captionOverlay(expanded: false)
         }
@@ -269,7 +276,7 @@ private struct ClipEditor: View {
             Button {
                 if let rows = future.popLast() { history.append(studio.phrases); change(rows,record:false) }
             } label: { Image(systemName:"arrow.uturn.forward") }.disabled(future.isEmpty)
-            if !studio.audioOnly { Button { fullscreen = true } label: { Image(systemName:"arrow.up.left.and.arrow.down.right") } }
+            if !studio.audioOnly { Button { studio.openingPoster = nil; fullscreen = true } label: { Image(systemName:"arrow.up.left.and.arrow.down.right") } }
         }.font(.subheadline).padding(.horizontal)
     }
     @State private var wordTarget: Phrase?

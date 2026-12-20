@@ -25,6 +25,7 @@ enum Failure: Error { case video, speech, permission, empty, export }
     @Published var error = ""
     @Published var audioOnly = false
     let player = AVPlayer()
+    @Published var openingPoster: UIImage?
     var source: URL?
     @Published var downloading = false
     var composition: AVMutableComposition?
@@ -46,9 +47,11 @@ enum Failure: Error { case video, speech, permission, empty, export }
     }
     var duration: Double { captions.last?.end ?? 0 }
     func seek(_ second: Double) {
+        openingPoster = nil
         player.seek(to:CMTime(seconds:second,preferredTimescale:60000),toleranceBefore:.zero,toleranceAfter:.zero)
     }
     func toggle() {
+        openingPoster = nil
         if player.rate != 0 { player.pause(); playing = false }
         else if composition != nil {
             if position >= duration - 0.05 { seek(0) }
@@ -139,9 +142,46 @@ enum Failure: Error { case video, speech, permission, empty, export }
         source = url
         phrases = rows
         try rebuild(play:false)
+        if !audioOnly, let movie = composition {
+            openingPoster = await Self.openingImage(movie, length: duration)
+        }
+    }
+
+    // Use an early, better exposed still only for the idle preview.
+    // The player, subtitle times and export all keep the original start.
+    private static func openingImage(_ asset: AVAsset, length: Double) async -> UIImage? {
+        guard length.isFinite, length > 0 else { return nil }
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 960, height: 960)
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 24)
+        var best: CGImage?
+        var brightest = -1.0
+        for time in [0.0, 0.16, 0.38, 0.72, 1.1] where time < length {
+            guard let frame = try? await generator.image(at: CMTime(seconds:time,preferredTimescale:600)),
+                  let sample = CGContext(data:nil,width:32,height:32,bitsPerComponent:8,
+                      bytesPerRow:32,space:CGColorSpaceCreateDeviceGray(),bitmapInfo:CGImageAlphaInfo.none.rawValue)
+            else { continue }
+            sample.draw(frame.image,in:CGRect(x:0,y:0,width:32,height:32))
+            guard let data = sample.data else { continue }
+            let bytes = data.assumingMemoryBound(to:UInt8.self)
+            var sum = 0
+            for y in 4..<28 {
+                for x in 6..<26 { sum += Int(bytes[y * 32 + x]) }
+            }
+            let light = Double(sum) / 480
+            if best == nil || light > brightest + 10 {
+                best = frame.image
+                brightest = light
+            }
+            if brightest >= 76 { break }
+        }
+        return best.map { UIImage(cgImage:$0) }
     }
 
     func rebuild(play: Bool = true) throws {
+        openingPoster = nil
         player.pause()
         player.replaceCurrentItem(with:nil)
         composition = nil

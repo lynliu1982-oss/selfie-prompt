@@ -284,6 +284,10 @@ class NativeCaptureService {
   }
 
   /// 开始录像（前置视频 + 麦克风音频，写 H.264/AAC mp4）。
+  Future<void> prepareExposure() async {
+    if (!kIsWeb) await _methodChannel.invokeMethod<void>('prepareExposure');
+  }
+
   Future<void> startRecord() async {
     if (kIsWeb) {
       _webRecording = true;

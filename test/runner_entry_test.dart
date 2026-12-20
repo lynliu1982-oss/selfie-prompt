@@ -70,6 +70,54 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('landscape rail, board and rotation', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(844,390);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final library = await PromptLibrary.load();
+    await tester.pumpWidget(MaterialApp(home: PromptRunnerPage(
+        library: library, item: library.items.first)));
+    await tester.pump(const Duration(milliseconds: 300));
+    Finder keyed(String key) => find.byKey(ValueKey(key));
+    final board = keyed('capture-board');
+    final rail = keyed('control-content');
+    for (final size in [const Size(844,390),const Size(568,320)]) {
+      tester.view.physicalSize = size;
+      await tester.pump();
+      final area = tester.getRect(rail);
+      final rect = tester.getRect(board);
+      expect(area.left, greaterThan(size.width * .7));
+      expect(rect.right, lessThan(area.left));
+      expect(rect.height, greaterThan(rect.width));
+      expect(area.bottom, lessThanOrEqualTo(size.height));
+      for (final id in ['flip-camera','autoScroll','toggle-prompt-board',
+          'fontSize','sheetOpacity','retake','pause','video','audioRecord']) {
+        expect(area.contains(tester.getCenter(keyed(id))),isTrue,reason:id);
+      }
+      expect(tester.takeException(),isNull);
+    }
+    await tester.tap(keyed('sheetOpacity'));
+    await tester.pump();
+    expect(find.byType(Slider), findsOneWidget);
+    await tester.tap(keyed('sheetOpacity'));
+    await tester.pump();
+    await tester.drag(find.byIcon(Icons.open_with),const Offset(-65,0));
+    await tester.pump();
+    expect(library.settings.landscapeBoard,isNotNull);
+    expect(library.settings.hasPanelRect,isFalse);
+    final moved = tester.getRect(board);
+    tester.view.physicalSize = const Size(320,568);
+    await tester.pump();
+    await tester.pump();
+    expect(tester.getSize(rail).width,greaterThan(260));
+    tester.view.physicalSize = const Size(568,320);
+    await tester.pump();
+    expect(tester.getRect(board).left,closeTo(moved.left,0.1));
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('capture board toggle and adjustment labels', (tester) async {
     tester.view.physicalSize = const Size(375, 812);
     tester.view.devicePixelRatio = 1;

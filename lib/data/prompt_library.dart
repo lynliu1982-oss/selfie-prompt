@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ui' show Rect;
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -79,6 +80,8 @@ class AppSettings {
 
   /// 提示词面板位置/大小（占屏幕宽高的比例，0–1）；四个都为 null 时
   /// 面板贴底半屏（默认）。左上角标拖动移动、右上角标拖动缩放后记住。
+  // Normalized within the landscape area beside the recording controls.
+  final Rect? landscapeBoard;
   final double? panelLeft;
   final double? panelTop;
   final double? panelWidth;
@@ -91,6 +94,7 @@ class AppSettings {
     this.language = 'system',
     this.sheetOpacity = 0.30,
     this.showDefaultPrompt = true,
+    this.landscapeBoard,
     this.panelLeft,
     this.panelTop,
     this.panelWidth,
@@ -110,6 +114,8 @@ class AppSettings {
     String? language,
     double? sheetOpacity,
     bool? showDefaultPrompt,
+    Rect? landscapeBoard,
+    bool resetLandscape = false,
     double? panelLeft,
     double? panelTop,
     double? panelWidth,
@@ -123,6 +129,7 @@ class AppSettings {
         language: language ?? this.language,
         sheetOpacity: sheetOpacity ?? this.sheetOpacity,
         showDefaultPrompt: showDefaultPrompt ?? this.showDefaultPrompt,
+        landscapeBoard: resetLandscape ? null : (landscapeBoard ?? this.landscapeBoard),
         panelLeft: clearPanelRect ? null : (panelLeft ?? this.panelLeft),
         panelTop: clearPanelRect ? null : (panelTop ?? this.panelTop),
         panelWidth: clearPanelRect ? null : (panelWidth ?? this.panelWidth),
@@ -137,6 +144,8 @@ class AppSettings {
         'language': language,
         'sheetOpacity': sheetOpacity,
         'showDefaultPrompt': showDefaultPrompt,
+        if (landscapeBoard case final rect?)
+          'landscapeBoard': [rect.left, rect.top, rect.width, rect.height],
         'panelLeft': panelLeft,
         'panelTop': panelTop,
         'panelWidth': panelWidth,
@@ -151,6 +160,11 @@ class AppSettings {
         sheetOpacity: ((json['sheetOpacity'] as num?)?.toDouble() ?? 0.30)
             .clamp(0.0, 0.90),
         showDefaultPrompt: json['showDefaultPrompt'] as bool? ?? true,
+        landscapeBoard: switch (json['landscapeBoard']) {
+          [num x, num y, num w, num h] =>
+            Rect.fromLTWH(x.toDouble(), y.toDouble(), w.toDouble(), h.toDouble()),
+          _ => null,
+        },
         panelLeft: (json['panelLeft'] as num?)?.toDouble(),
         panelTop: (json['panelTop'] as num?)?.toDouble(),
         panelWidth: (json['panelWidth'] as num?)?.toDouble(),

@@ -598,6 +598,8 @@ class SelfiePromptController extends ChangeNotifier with WidgetsBindingObserver 
     });
 
     try {
+      await capture.prepareExposure();
+      if (_disposed || !isStarting) return;
       await capture.startRecord();
       if (_disposed) return;
       _recordStartWatchdog?.cancel();

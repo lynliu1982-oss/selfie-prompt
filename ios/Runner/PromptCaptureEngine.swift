@@ -308,6 +308,31 @@ final class PromptCaptureEngine: NSObject {
     }
 
     /// 启动采集会话（供预览 PlatformView 创建后调用）。
+    // Preview runs before the recording clock starts. Never drop samples from a take.
+    private var lastPreviewTime: CFTimeInterval = 0
+    private var previewFrames = 0
+    func prepareExposure(result: @escaping FlutterResult) {
+        do { try startPreview() } catch {
+            result(FlutterError(code:"camera_start", message:error.localizedDescription, details:nil))
+            return
+        }
+        let camera = sessionQueue.sync { videoInput?.device }
+        let deadline = CACurrentMediaTime() + 0.8
+        func check(_ settled: Int) {
+            let now = CACurrentMediaTime()
+            let warm = outputQueue.sync { previewFrames >= 5 && now - lastPreviewTime < 0.2 }
+            let steady = warm && camera?.isAdjustingExposure == false
+            if now >= deadline || (steady && settled >= 1) {
+                result(nil)
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.045) {
+                check(steady ? settled + 1 : 0)
+            }
+        }
+        check(0)
+    }
+
     func startPreview() throws {
         try sessionQueue.sync {
             try configureSession()
@@ -1729,6 +1754,9 @@ extension PromptCaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate,
                        didOutput sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) {
         if output as? AVCaptureVideoDataOutput != nil {
+            let now = CACurrentMediaTime()
+            previewFrames = now - lastPreviewTime > 0.2 ? 1 : min(6, previewFrames + 1)
+            lastPreviewTime = now
             handleVideoSample(sampleBuffer)
         } else {
             if let input = fastSpeechInput, let pcm = makePCMBuffer(from: sampleBuffer) {
@@ -1978,6 +2006,9 @@ final class PromptCaptureBridge: NSObject {
             engine.requestPermissions { grants in
                 result(grants)
             }
+
+        case "prepareExposure":
+            engine.prepareExposure(result: result)
 
         case "startRecord":
             do {
@@ -2235,7 +2266,20 @@ private final class PromptPreviewUIView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        engine.previewLayerForPreview?.frame = bounds
+        guard let layer = engine.previewLayerForPreview else { return }
+        layer.frame = bounds
+        // Rotate the viewfinder independently of the recording's fixed orientation.
+        guard let scene = window?.windowScene, let connection = layer.connection,
+              connection.isVideoOrientationSupported else { return }
+        let direction: AVCaptureVideoOrientation
+        switch scene.interfaceOrientation {
+        case .landscapeLeft: direction = .landscapeLeft
+        case .landscapeRight: direction = .landscapeRight
+        case .portraitUpsideDown: direction = .portraitUpsideDown
+        case .portrait: direction = .portrait
+        default: return
+        }
+        if connection.videoOrientation != direction { connection.videoOrientation = direction }
     }
 }
 

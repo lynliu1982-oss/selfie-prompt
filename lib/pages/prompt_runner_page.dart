@@ -54,6 +54,48 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   /// 只有提示板能移动/缩放，控制面板是独立组件固定在底部，不跟着动；
   /// 提示板下沿始终停在控制面板上方。拖完把比例存回设置。
   Rect? _panelRect;
+  Rect? _wideFractions;
+
+  Rect _rail(Size size) {
+    final pads = MediaQuery.paddingOf(context);
+    final width = (size.width * .16).clamp(118.0, 152.0);
+    final top = pads.top + 8;
+    return Rect.fromLTWH(size.width - pads.right - width - 10, top,
+        width, size.height - top - pads.bottom - 8);
+  }
+
+  Rect _wideBounds(Size size) {
+    final rail = _rail(size);
+    return Rect.fromLTRB(MediaQuery.paddingOf(context).left + 64,
+        rail.top, rail.left - 8, rail.bottom);
+  }
+
+  Rect _wideBoard(Size size) {
+    final area = _wideBounds(size);
+    final saved = _wideFractions ?? _settings.landscapeBoard;
+    final width = ((saved?.width ?? 0) * area.width);
+    final minWidth = area.width.clamp(0.0, 180.0);
+    final w = (saved == null ? size.width * .28 : width).clamp(minWidth, area.width);
+    final h = ((saved?.height ?? 1) * area.height)
+        .clamp(area.height.clamp(0.0, 160.0), area.height);
+    final x = ((saved?.left ?? 1) * area.width).clamp(0.0, area.width - w);
+    final y = ((saved?.top ?? 0) * area.height).clamp(0.0, area.height - h);
+    return Rect.fromLTWH(area.left + x, area.top + y, w, h);
+  }
+
+  void _dragWide(Size size, Offset delta, {required bool resize}) {
+    final area = _wideBounds(size);
+    final r = _wideBoard(size);
+    final x = resize ? r.left : (r.left + delta.dx).clamp(area.left, area.right - r.width + .0001);
+    final y = (r.top + delta.dy).clamp(area.top, resize
+        ? (r.bottom - 160).clamp(area.top, area.bottom)
+        : area.bottom - r.height + .0001);
+    final w = resize ? (r.width + delta.dx).clamp(
+        (area.right - x).clamp(0.0, 180.0), area.right - x) : r.width;
+    setState(() => _wideFractions = Rect.fromLTWH(
+        (x - area.left) / area.width, (y - area.top) / area.height,
+        w / area.width, (resize ? r.bottom - y : r.height) / area.height));
+  }
 
   /// 底部控制区实测高度（算提示板默认高度用）与控制面板上沿位置：
   /// 提示板默认底沿略高于控制面板上沿，拖动/缩放也不越过这条线；
@@ -97,6 +139,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
 
   void _movePanel(Offset delta) {
     final size = MediaQuery.of(context).size;
+    if (size.width > size.height) return _dragWide(size, delta, resize: false);
     final rect = _effectivePanelRect(size);
     setState(() {
       _panelRect = Rect.fromLTWH(
@@ -113,6 +156,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   /// 往下拉从上面变矮；左右拉改宽度，左边缘不动。
   void _resizePanel(Offset delta) {
     final size = MediaQuery.of(context).size;
+    if (size.width > size.height) return _dragWide(size, delta, resize: true);
     final rect = _effectivePanelRect(size);
     setState(() {
       _panelRect = resizeBoardFromTopRight(
@@ -124,6 +168,10 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   }
 
   void _persistPanelRect() {
+    if (MediaQuery.orientationOf(context) == Orientation.landscape) {
+      _updateSettings(_settings.copyWith(landscapeBoard: _wideFractions));
+      return;
+    }
     final rect = _panelRect;
     if (rect == null) return;
     final size = MediaQuery.of(context).size;
@@ -137,6 +185,11 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
 
   /// 双击移动角标：提示板回到默认位置（控制面板上方）。
   void _resetPanel() {
+    if (MediaQuery.orientationOf(context) == Orientation.landscape) {
+      setState(() => _wideFractions = null);
+      _updateSettings(_settings.copyWith(resetLandscape: true));
+      return;
+    }
     setState(() => _panelRect = null);
     _updateSettings(_settings.copyWith(clearPanelRect: true));
   }
@@ -159,13 +212,15 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     _removeSettingsOverlay();
     final entry = OverlayEntry(
       builder: (context) {
-        final top = _controller.audioActive ? 64.0 : 104.0;
+        final wide = !_controller.audioActive && MediaQuery.orientationOf(context) == Orientation.landscape;
+        final top = wide ? MediaQuery.paddingOf(context).top + 62 : _controller.audioActive ? 64.0 : 104.0;
         // 下拉总高（约 444）比齿轮到提词板的距离长，短屏上底部会被视口裁掉、
         // 看着像被提词板压住；限高＋可滚，正常屏上一点不变。
         final maxHeight = MediaQuery.of(context).size.height - top - 16;
         return Positioned(
           top: top,
-          right: 16,
+          left: wide ? MediaQuery.paddingOf(context).left + 12 : null,
+          right: wide ? null : 16,
           child: Material(
             type: MaterialType.transparency,
             child: ConstrainedBox(
@@ -793,8 +848,10 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     // 录音模式：不显示镜头，全屏只放提示词。
     if (_controller.audioActive) return _buildAudioMode();
     final size = MediaQuery.of(context).size;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+    final wide = size.width > size.height;
+    final safe = MediaQuery.paddingOf(context);
+    if (!wide) WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || MediaQuery.sizeOf(context) != size) return;
       final box =
           _controlKey.currentContext?.findRenderObject() as RenderBox?;
       final panelBox =
@@ -811,7 +868,25 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
         });
       }
     });
-    final panelRect = _effectivePanelRect(size);
+    final controls = _ControlColumn(
+              key: _controlKey,
+              panelKey: _panelKey,
+              boardVisible: _boardVisible,
+              onToggleBoard: _toggleBoard,
+              tracking: _settings.autoScroll,
+              onTracking: _toggleTracking,
+              adjustmentBar: wide ? null : _adjustmentBar(),
+              onTypography: () => _toggleAdjustment(_Adjustment.font),
+              onSettings: () => _toggleAdjustment(_Adjustment.opacity),
+              onCamera: _toggleCamera,
+              controller: _controller,
+              lang: _lang,
+              onPrimary: _onPrimary,
+              onRecord: _toggleRecord,
+              onAudioRecord: _enterAudioMode,
+              onTogglePause: _togglePause,
+            );
+    final panelRect = wide ? _wideBoard(size) : _effectivePanelRect(size);
 
     return Scaffold(
       body: Stack(
@@ -846,7 +921,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
 
           Positioned(
             top: MediaQuery.paddingOf(context).top + 6,
-            left: 14, right: 14,
+            left: wide ? safe.left + 10 : 14, right: wide ? null : 14,
             child: Row(children: [
               IconButton(
                 style: IconButton.styleFrom(backgroundColor: Colors.black54),
@@ -854,7 +929,13 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                 onPressed: () => Navigator.maybePop(context),
               ),
               const SizedBox(width: 10),
-              const Expanded(child: Text('Teleprompter',
+              if (wide)
+                IconButton(
+                  tooltip: _t('settings'),
+                  style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                  onPressed: _toggleSettings, icon: const Icon(Icons.settings, color: Colors.white),
+                )
+              else const Expanded(child: Text('Teleprompter',
                 maxLines: 1, overflow: TextOverflow.ellipsis,
                 style: TextStyle(color: Colors.white, fontSize: 18,
                     fontWeight: FontWeight.w600))),
@@ -882,29 +963,23 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
             ),
           ),
 
-          // 控制区：独立组件固定在底部，不随提示板移动/缩放。
-          Positioned(
-            left: 12, right: 12,
-            bottom: MediaQuery.paddingOf(context).bottom.clamp(6.0, double.infinity),
-            child: _ControlColumn(
-              key: _controlKey,
-              panelKey: _panelKey,
-              boardVisible: _boardVisible,
-              onToggleBoard: _toggleBoard,
-              tracking: _settings.autoScroll,
-              onTracking: _toggleTracking,
-              adjustmentBar: _adjustmentBar(),
-              onTypography: () => _toggleAdjustment(_Adjustment.font),
-              onSettings: () => _toggleAdjustment(_Adjustment.opacity),
-              onCamera: _toggleCamera,
-              controller: _controller,
-              lang: _lang,
-              onPrimary: _onPrimary,
-              onRecord: _toggleRecord,
-              onAudioRecord: _enterAudioMode,
-              onTogglePause: _togglePause,
+          if (wide && (_controller.isFallback || _controller.isCompleted) && _boardVisible)
+            Positioned(left: safe.left + 12, bottom: safe.bottom + 10,
+              width: (_wideBounds(size).width * .4).clamp(100.0, 190.0),
+              child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+                child: _PrimaryPill(controller: _controller,onTap: _onPrimary))),
+          if (wide && _adjustment != null)
+            Positioned(right: size.width - _wideBounds(size).right,
+              bottom: safe.bottom + 14, width: _wideBounds(size).width.clamp(0.0, 330.0),
+              child: _adjustmentBar()!),
+          if (wide)
+            Positioned.fromRect(rect: _rail(size), child: controls)
+          else
+            Positioned(
+              left: 12, right: 12,
+              bottom: safe.bottom.clamp(6.0, double.infinity),
+              child: controls,
             ),
-          ),
         ],
       ),
     );
@@ -1275,8 +1350,95 @@ class _ControlColumn extends StatelessWidget {
     required this.onTogglePause,
   });
 
+  Widget _rail(BuildContext context) {
+    final active = controller.recordingActive;
+    final paused = controller.isPaused;
+    return _SilverPanel(
+      key: panelKey,
+      child: LayoutBuilder(builder: (context, constraints) {
+        final height = constraints.maxHeight;
+        final diameter = ((height - 68) / 5).clamp(32.0, 52.0);
+        Widget button(String key, Widget icon, VoidCallback? tap, {
+          String? label, bool? selected, bool dark = false, bool record = false,
+        }) {
+          final color = selected == true ? AppColors.accent
+              : selected == false || dark ? AppColors.graphite
+              : record ? Colors.white : const Color(0xFFE9EAED);
+          return Semantics(toggled: selected, child: SizedBox.square(
+            dimension: diameter,
+            child: IconButton(
+              key: ValueKey(key),
+              tooltip: AppStrings.text(lang, label ?? key),
+              onPressed: tap,
+              style: IconButton.styleFrom(
+                minimumSize: Size.zero, padding: EdgeInsets.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                shape: const CircleBorder(), backgroundColor: color,
+                disabledBackgroundColor: color.withValues(alpha: .55),
+                disabledForegroundColor: Colors.black38,
+                foregroundColor: record ? const Color(0xFFE72A32)
+                    : dark ? AppColors.accent : selected == false ? Colors.white : AppColors.homeText,
+                side: const BorderSide(color: Colors.white54, width: .7),
+              ),
+              icon: icon,
+            ),
+          ));
+        }
+        Widget pair(Widget left, Widget right) => Row(
+          textDirection: TextDirection.ltr, mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: [left, right],
+        );
+        return Padding(
+          key: const ValueKey('control-content'),
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Column(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+            _LevelMeter(level: controller.micLevel),
+            SizedBox(height: 23, child: FittedBox(fit: BoxFit.scaleDown,
+              child: Row(key: const ValueKey('record-timer'),mainAxisSize: MainAxisSize.min, children: [
+                _BreathingDot(breathing: active && !paused, lit: active),
+                const SizedBox(width: 5),
+                Text(controller.isStarting ? AppStrings.text(lang,'starting')
+                    : formatRecordElapsed(active ? controller.recordElapsed : Duration.zero),
+                  style: const TextStyle(color: AppColors.homeText, fontSize: 17,
+                    fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()])),
+              ]))),
+            button('flip-camera', const Icon(Icons.cameraswitch_outlined),
+                active ? null : onCamera, label: 'flipCamera'),
+            pair(
+              button('autoScroll', Icon(tracking ? Icons.graphic_eq : Icons.pan_tool_outlined),
+                  onTracking, selected: tracking),
+              button('toggle-prompt-board', Icon(boardVisible ? Icons.visibility_outlined
+                  : Icons.visibility_off_outlined), onToggleBoard, label: 'promptBoard', selected: boardVisible),
+            ),
+            pair(
+              button('fontSize', const Text('Aa',style: TextStyle(fontSize: 17,fontWeight: FontWeight.w600,
+                color: AppColors.accent)), onTypography, dark: true),
+              button('sheetOpacity', const Icon(Icons.tune), onSettings, dark: true),
+            ),
+            pair(
+              button('retake', const Icon(Icons.refresh), () => controller.retakeRecording()),
+              button('pause', Icon(paused ? Icons.play_arrow_rounded : Icons.pause_rounded),
+                  controller.isRecording ? onTogglePause : null, label: paused ? 'resume' : 'pause'),
+            ),
+            pair(
+              button('video', Icon(active ? Icons.stop_rounded : Icons.fiber_manual_record, size: 30),
+                  controller.isStarting ? null : onRecord, record: true),
+              button('audioRecord', const Icon(Icons.mic_none), active ? null : onAudioRecord),
+            ),
+            Padding(padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: LinearProgressIndicator(
+                value: controller.model.progress, minHeight: 4, borderRadius: BorderRadius.circular(2),
+                color: AppColors.accent, backgroundColor: Colors.black26, stopIndicatorRadius: 0, trackGap: 0,
+              )),
+          ]),
+        );
+      }),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.orientationOf(context) == Orientation.landscape) return _rail(context);
     return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
