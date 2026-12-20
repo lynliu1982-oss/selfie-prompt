@@ -1362,8 +1362,7 @@ class _ControlColumn extends StatelessWidget {
           String? label, bool? selected, bool dark = false, bool record = false,
         }) {
           final color = selected == true ? AppColors.accent
-              : selected == false || dark ? AppColors.graphite
-              : record ? Colors.white : const Color(0xFFE9EAED);
+              : record ? AppColors.coral : AppColors.lightControl;
           return Semantics(toggled: selected, child: SizedBox.square(
             dimension: diameter,
             child: IconButton(
@@ -1376,8 +1375,7 @@ class _ControlColumn extends StatelessWidget {
                 shape: const CircleBorder(), backgroundColor: color,
                 disabledBackgroundColor: color.withValues(alpha: .55),
                 disabledForegroundColor: Colors.black38,
-                foregroundColor: record ? const Color(0xFFE72A32)
-                    : dark ? AppColors.accent : selected == false ? Colors.white : AppColors.homeText,
+                foregroundColor: record ? Colors.white : AppColors.homeText,
                 side: const BorderSide(color: Colors.white54, width: .7),
               ),
               icon: icon,
@@ -1412,7 +1410,7 @@ class _ControlColumn extends StatelessWidget {
             ),
             pair(
               button('fontSize', const Text('Aa',style: TextStyle(fontSize: 17,fontWeight: FontWeight.w600,
-                color: AppColors.accent)), onTypography, dark: true),
+                color: AppColors.homeText)), onTypography, dark: true),
               button('sheetOpacity', const Icon(Icons.tune), onSettings, dark: true),
             ),
             pair(
@@ -1551,8 +1549,8 @@ class _ControlColumn extends StatelessWidget {
                       minimumSize: const Size(0, 44),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       shape: const StadiumBorder(),
-                      backgroundColor: tracking ? AppColors.accent : AppColors.graphite,
-                      foregroundColor: tracking ? Colors.black : Colors.white),
+                      backgroundColor: tracking ? AppColors.accent : AppColors.lightControl,
+                      foregroundColor: Colors.black),
                     onPressed: onTracking,
                     child: FittedBox(fit: BoxFit.scaleDown, child: Row(
                       mainAxisSize: MainAxisSize.min, children: [
@@ -1574,8 +1572,8 @@ class _ControlColumn extends StatelessWidget {
                           padding: EdgeInsets.zero,
                           backgroundColor: boardVisible
                               ? AppColors.accent
-                              : AppColors.graphite,
-                          foregroundColor: boardVisible ? Colors.black : Colors.white,
+                              : AppColors.lightControl,
+                          foregroundColor: Colors.black,
                         ),
                         onPressed: onToggleBoard,
                         icon: Icon(boardVisible
@@ -1730,10 +1728,10 @@ class _ToolbarRow extends StatelessWidget {
           SizedBox(width: double.infinity, height: 44, child: _Rimmed(child: FilledButton(
             style: FilledButton.styleFrom(
               padding: EdgeInsets.zero, minimumSize: Size.zero,
-              backgroundColor: current ? const Color(0xFFD4212C) : AppColors.graphite,
-              foregroundColor: current ? Colors.white : AppColors.accent,
-              disabledBackgroundColor: AppColors.graphite,
-              disabledForegroundColor: const Color(0x99FFCB20),
+              backgroundColor: current ? AppColors.coral : AppColors.lightControl,
+              foregroundColor: current ? Colors.white : AppColors.homeText,
+              disabledBackgroundColor: AppColors.lightControl,
+              disabledForegroundColor: const Color(0x664C4C51),
               side: BorderSide.none,
               shape: const StadiumBorder()),
             onPressed: tap,

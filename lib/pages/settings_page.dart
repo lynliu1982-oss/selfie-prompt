@@ -167,6 +167,8 @@ class _SettingsPageState extends State<SettingsPage> {
           child: Material(
             shape: AppColors.cardShape,
             color: AppColors.homeCard,
+            elevation: 3,
+            shadowColor: const Color(0x26786A5A),
             clipBehavior: Clip.antiAlias,
             textStyle: const TextStyle(color: AppColors.homeText),
             child: ListTileTheme(textColor: AppColors.homeText, child: tile),

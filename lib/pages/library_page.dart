@@ -185,7 +185,7 @@ class _LibraryPageState extends State<LibraryPage>
                 shape: const StadiumBorder(),
                 elevation: 2,
               onPressed: _create,
-              backgroundColor: AppColors.accent,
+              backgroundColor: AppColors.creamYellow,
               foregroundColor: const Color(0xFF1C1C1E),
               icon: const Icon(Icons.add),
               label: Text(_t('newPrompt')),
@@ -257,7 +257,7 @@ class _LibraryPageState extends State<LibraryPage>
                 dividerColor: Colors.transparent,
                 indicatorSize: TabBarIndicatorSize.tab,
                 indicator: const ShapeDecoration(
-                  color: AppColors.accent, shape: StadiumBorder()),
+                  color: AppColors.creamYellow, shape: StadiumBorder()),
                 splashBorderRadius: BorderRadius.circular(30),
                 labelColor: AppColors.homeText,
                 unselectedLabelColor: AppColors.homeTextSecondary,
@@ -336,6 +336,8 @@ class _PromptCard extends StatelessWidget {
     return Material(
       color: AppColors.homeCard,
       shape: AppColors.cardShape,
+      elevation: 3,
+      shadowColor: const Color(0x26786A5A),
       child: InkWell(
         borderRadius: BorderRadius.circular(22),
         onTap: onTap,

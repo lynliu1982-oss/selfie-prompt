@@ -28,12 +28,12 @@ import Flutter
 }
 
 private enum CutPalette {
-    static let canvas = Color(white:0.835)
-    static let muted = Color(white:0.91)
+    static let canvas = Color(red:0.98,green:0.965,blue:0.933)
+    static let muted = Color(red:0.949,green:0.933,blue:0.902)
     static let ink = Color(white:0.17)
     static let accent = Color(red:1,green:0.788,blue:0.078)
-    static let focus = accent.opacity(0.35)
-    static let mark = Color(red:0.65,green:0.27,blue:0.03)
+    static let focus = Color(red:1,green:0.941,blue:0.769)
+    static let mark = Color(red:0.851,green:0.451,blue:0.4)
 }
 
 @available(iOS 26.0, *)
@@ -43,9 +43,9 @@ private extension View {
             .background(
                 LinearGradient(
                     colors: [
-                        Color(red:0.698,green:0.902,blue:0.831),
-                        Color(red:0.941,green:0.949,blue:0.886),
-                        Color(red:0.988,green:0.871,blue:0.788),
+                        Color(red:0.98,green:0.965,blue:0.933),
+                        Color(red:0.988,green:0.973,blue:0.941),
+                        Color(red:0.98,green:0.941,blue:0.894),
                     ],
                     startPoint:.topLeading,endPoint:.bottomTrailing
                 ).ignoresSafeArea()

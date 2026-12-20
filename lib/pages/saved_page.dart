@@ -136,6 +136,8 @@ class _FolderCard extends StatelessWidget {
     return Material(
       color: AppColors.homeCard,
       shape: AppColors.cardShape,
+      elevation: 3,
+      shadowColor: const Color(0x26786A5A),
       child: InkWell(
         borderRadius: BorderRadius.circular(22),
         onTap: onTap,
