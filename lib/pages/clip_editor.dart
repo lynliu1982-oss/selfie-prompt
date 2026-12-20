@@ -41,7 +41,7 @@ class ClipEditor {
       if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
     }
     const labels = [
-      'editTab', 'goEdit', 'importMovie', 'speed', 'editCaption', 'restore', 'onlyCaption', 'pickWords', 'search', 'selectPauses', 'deselectAll', 'retranscribe', 'download', 'processing', 'empty', 'unsupported', 'invalidMedia', 'notice', 'done', 'back', 'requires26', 'clipHint', 'save', 'cancel', 'delete', 'pause', 'settings',
+      'editTab', 'goEdit', 'importMovie', 'speed', 'editCaption', 'restore', 'onlyCaption', 'pickWords', 'search', 'selectPauses', 'deselectAll', 'retranscribe', 'download', 'processing', 'empty', 'unsupported', 'invalidMedia', 'notice', 'done', 'back', 'requires26', 'save', 'cancel', 'delete', 'pause', 'settings',
     ];
     try {
       final output = await _channel.invokeMapMethod<String,dynamic>('editClip', {
@@ -99,9 +99,6 @@ class _ClipHomeState extends State<ClipHome> {
       Material(color: AppColors.homeCard, shape: AppColors.cardShape,
         child: Padding(padding: const EdgeInsets.all(24), child: Column(children: [
           const Icon(Icons.content_cut_rounded,size: 42,color: AppColors.homeText),
-          const SizedBox(height: 14),
-          Text(t('clipHint'),textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 17,height: 1.4,color: AppColors.homeText)),
           const SizedBox(height: 24),
           action('importMovie',Icons.video_library_outlined,AppColors.accent,_pick),
           const SizedBox(height: 12),
