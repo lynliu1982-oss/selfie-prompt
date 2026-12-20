@@ -147,10 +147,10 @@ class _FolderCard extends StatelessWidget {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: AppColors.graphite,
+                  color: AppColors.lightControl,
                   borderRadius: BorderRadius.circular(20),
                 ),
-                child: Icon(icon, color: AppColors.accent, size: 22),
+                child: Icon(icon, color: AppColors.homeText, size: 22),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -393,14 +393,14 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                               width: 44,
                               height: 44,
                               decoration: BoxDecoration(
-                                color: AppColors.graphite,
+                                color: AppColors.lightControl,
                                 borderRadius: BorderRadius.circular(20),
                               ),
                               child: Icon(
                                 _isVideo
                                     ? Icons.play_circle_outline
                                     : Icons.graphic_eq,
-                                color: AppColors.accent,
+                                color: AppColors.homeText,
                                 size: 22,
                               ),
                             ),
