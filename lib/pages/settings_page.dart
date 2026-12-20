@@ -59,7 +59,7 @@ class _SettingsPageState extends State<SettingsPage> {
         iconTheme: const IconThemeData(color: AppColors.homeText),
         title: Text(_t('settings'), style: const TextStyle(color: AppColors.homeText))),
       body: GradientBackground(child: ListView(
-        padding: const EdgeInsets.fromLTRB(14, 64, 14, 36),
+        padding: const EdgeInsets.fromLTRB(14, 124, 14, 36),
         children: <Widget>[
           _SliderTile(
             title: _t('fontSize'),
