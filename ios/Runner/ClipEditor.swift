@@ -43,9 +43,9 @@ private extension View {
             .background(
                 LinearGradient(
                     colors: [
-                        Color(red:0.98,green:0.965,blue:0.933),
-                        Color(red:0.988,green:0.973,blue:0.941),
-                        Color(red:0.98,green:0.941,blue:0.894),
+                        Color(red:0.698,green:0.902,blue:0.831),
+                        Color(red:0.965,green:0.953,blue:0.902),
+                        Color(red:0.988,green:0.871,blue:0.788),
                     ],
                     startPoint:.topLeading,endPoint:.bottomTrailing
                 ).ignoresSafeArea()
