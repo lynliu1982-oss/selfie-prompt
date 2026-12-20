@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app/app_theme.dart';
 import '../data/prompt_library.dart';
+import '../data/prompt_stats.dart';
 import '../i18n/app_strings.dart';
 
 /// 新建 / 编辑提示词。
@@ -67,10 +68,7 @@ class _EditorPageState extends State<EditorPage> {
 
   @override
   Widget build(BuildContext context) {
-    final count = _body.text
-        .split(RegExp(r'[。！？!?؟.\n；;]+'))
-        .where((piece) => piece.trim().isNotEmpty)
-        .length;
+    final stats = PromptStats.measure(_body.text, _lang);
 
     return Scaffold(
       backgroundColor: AppColors.homeBackground,
@@ -130,18 +128,13 @@ class _EditorPageState extends State<EditorPage> {
               const SizedBox(height: 8),
               Row(
                 children: [
-                  Text(
-                    _t('sentenceWordCount', {
-                      's': (_body.text.trim().isEmpty
-                              ? 0
-                              : (count == 0 ? 1 : count))
-                          .toString(),
-                      'w': _body.text.trim().length.toString(),
-                    }),
-                    style: const TextStyle(
-                        fontSize: 12, color: AppColors.homeTextSecondary),
+                  Expanded(
+                    child: Text(
+                      stats.label(_lang),
+                      style: const TextStyle(
+                          fontSize: 12, color: AppColors.homeTextSecondary),
+                    ),
                   ),
-                  const Spacer(),
                   if (_body.text.isNotEmpty)
                     TextButton(
                       onPressed: () => _body.clear(),

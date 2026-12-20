@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app/app_theme.dart';
 import '../data/prompt_library.dart';
+import '../data/prompt_stats.dart';
 import '../diag/diag_log.dart';
 import '../i18n/app_strings.dart';
 import 'clip_editor.dart';
@@ -334,8 +335,7 @@ class _PromptCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      AppStrings.text(lang, 'sentenceCount',
-                          {'n': item.sentenceCount.toString()}),
+                      PromptStats.measure(item.text, lang).label(lang),
                       style: const TextStyle(
                         fontSize: 11,
                         color: AppColors.homeTextSecondary,

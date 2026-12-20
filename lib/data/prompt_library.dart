@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../i18n/app_strings.dart';
+import 'prompt_stats.dart';
 
 /// 一条提示词。
 class PromptItem {
@@ -20,14 +21,7 @@ class PromptItem {
     DateTime? updatedAt,
   }) : updatedAt = updatedAt ?? DateTime.now();
 
-  /// 句数（与展示分句规则一致）。
-  int get sentenceCount {
-    final count = text
-        .split(RegExp(r'[。！？!?؟.\n；;]+'))
-        .where((piece) => piece.trim().isNotEmpty)
-        .length;
-    return count == 0 ? 1 : count;
-  }
+  int get sentenceCount => PromptStats.sentenceCount(text);
 
   String get preview {
     final flat = text.replaceAll(RegExp(r'\s+'), ' ').trim();
