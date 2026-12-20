@@ -300,7 +300,7 @@ class _LibraryPageState extends State<LibraryPage>
                     onRecord: () => _start(PromptItem(id:'', title:'', text:''), fromEditor:true),
                     onSaved: () => _tabController.animateTo(2),
                   ),
-                  SavedPage(key: const ValueKey('saved'), library: widget.library),
+                  SavedPage(key: ValueKey(_titleIndex == 2), library: widget.library),
                 ],
               ),
             ),
