@@ -53,10 +53,11 @@ final class ReviewKitPlugin: NSObject {
             if let id = transaction.appID, id > 0 { return id }
         }
         var lookup = URLComponents(string:"https://itunes.apple.com/lookup")
+        // No country parameter: lookup defaults to the US storefront. The app
+        // is not sold in every region (e.g. mainland China, EU), and a regional
+        // catalog without the app returns no results even though the ID is
+        // global, which would block the review button for those users.
         lookup?.queryItems = [URLQueryItem(name:"bundleId", value:bundle)]
-        if let country = Locale.current.regionCode {
-            lookup?.queryItems?.append(URLQueryItem(name:"country", value:country))
-        }
         guard let url = lookup?.url,
               let (data, _) = try? await URLSession.shared.data(for:URLRequest(url:url,timeoutInterval:8)),
               let response = try? JSONDecoder().decode(Lookup.self,from:data) else { return nil }
