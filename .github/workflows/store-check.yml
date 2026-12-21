@@ -1,7 +1,7 @@
 name: Teleprompter subscription check
 on:
   push:
-    branches: [teleprompter-store-check-91]
+    branches: [teleprompter-store-check-92]
 permissions:
   contents: read
 jobs:
@@ -26,8 +26,8 @@ jobs:
           print('App',app)
           for i in range(25):
               builds=data('builds?filter[app]='+app+'&sort=-uploadedDate&limit=5')
-              state=next((b['attributes']['processingState'] for b in builds if b['attributes']['version']=='91'), 'WAITING')
-              print('Build 91',state,flush=True)
+              state=next((b['attributes']['processingState'] for b in builds if b['attributes']['version']=='92'), 'WAITING')
+              print('Build 92',state,flush=True)
               if state=='VALID':break
               if state in ('FAILED','INVALID'):raise RuntimeError(state)
               time.sleep(15)
