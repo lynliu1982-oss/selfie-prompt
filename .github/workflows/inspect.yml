@@ -1,0 +1,19 @@
+name: Check onboarding footage
+on:
+  push:
+    branches: [intro-footage-92]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          pip install -q imageio-ffmpeg
+          ff=$(python -c "import imageio_ffmpeg;print(imageio_ffmpeg.get_ffmpeg_exe())")
+          src=$(ls marketing/app-store/preview-video/*.mp4 | head -1)
+          "$ff" -i "$src" -vf 'fps=1,scale=148:-2,tile=5x3' -frames:v 1 -q:v 5 /tmp/frames.jpg
+          echo BEGINIMG
+          base64 /tmp/frames.jpg
+          echo ENDIMG
