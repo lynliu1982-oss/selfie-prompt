@@ -196,7 +196,7 @@ function selectPlan(key){
  const p=plans[key];
  $('purchase').disabled=!p&&!subscribed;
  $('purchase').textContent=subscribed?'Continue':!p||p.trial?'Start Free Trial':'Subscribe';
- $('terms').textContent=subscribed?'Subscription active':!p?'7 天免费，随时取消':p.trial?'7 days free':'';
+ $('terms').textContent=subscribed?'Subscription active':!p?'7 days free · Cancel anytime':p.trial?'7 days free':'';
  $('renew').textContent=subscribed?'':(p?(p.trial?'Free trial, then ':'')+p.price+' per '+key+'. ':'Sample pricing only. ')+
  'Auto-renews '+(key==='year'?'yearly':'weekly')+' unless cancelled at least 24 hours before it ends. The free trial is a one-time offer for new subscribers. Cancel or change your plan in Settings → Apple Account → Subscriptions; refunds are handled by Apple.';
 }
