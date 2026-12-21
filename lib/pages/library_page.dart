@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app/app_theme.dart';
 import '../data/prompt_library.dart';
@@ -237,6 +239,18 @@ class _LibraryPageState extends State<LibraryPage>
                       ),
                     ),
                   ),
+                  // 皇冠订阅按钮：设置旁边，已订阅用户也显示，点开订阅页。
+                  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS)
+                    IconButton(
+                      style: AppColors.toolStyle.copyWith(
+                        backgroundColor: const WidgetStatePropertyAll(AppColors.lightControl),
+                        foregroundColor: const WidgetStatePropertyAll(Color(0xFFF59E0B)),
+                      ),
+                      onPressed: () => const MethodChannel('selfie_prompt/intro')
+                          .invokeMethod<void>('plans'),
+                      icon: const Icon(Icons.workspace_premium),
+                      tooltip: 'Teleprompter Pro',
+                    ),
                   IconButton(
                     style: AppColors.toolStyle.copyWith(
                       backgroundColor: const WidgetStatePropertyAll(AppColors.lightControl),

@@ -65,7 +65,7 @@ class _SettingsPageState extends State<SettingsPage> {
         children: <Widget>[
           if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS)
             ListTile(
-              leading: const Icon(Icons.workspace_premium_outlined),
+              leading: const Icon(Icons.workspace_premium, color: Color(0xFFF59E0B)),
               title: const Text('Teleprompter Pro'),
               onTap: () => const MethodChannel('selfie_prompt/intro').invokeMethod<void>('plans'),
             ),
