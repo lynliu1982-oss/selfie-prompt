@@ -1,3 +1,5 @@
+import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../app/app_theme.dart';
@@ -61,6 +63,12 @@ class _SettingsPageState extends State<SettingsPage> {
       body: GradientBackground(child: ListView(
         padding: const EdgeInsets.fromLTRB(14, 124, 14, 36),
         children: <Widget>[
+          if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS)
+            ListTile(
+              leading: const Icon(Icons.workspace_premium_outlined),
+              title: const Text('Teleprompter Pro'),
+              onTap: () => const MethodChannel('selfie_prompt/intro').invokeMethod<void>('plans'),
+            ),
           _SliderTile(
             title: _t('fontSize'),
             subtitle: _t('fontSizeHint'),

@@ -2,6 +2,8 @@ import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
 
+import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 import 'app/app_theme.dart';
 import 'data/prompt_library.dart';
 import 'diag/diag_log.dart';
@@ -36,6 +38,11 @@ Future<void> main() async {
 
   final library = await PromptLibrary.load();
   runApp(SelfiePromptApp(library: library));
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await const MethodChannel('selfie_prompt/intro').invokeMethod<void>('first');
+    });
+  }
 }
 
 class SelfiePromptApp extends StatelessWidget {
