@@ -365,6 +365,9 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                     itemBuilder: (context, index) {
                       final item = _items[index];
                       return _VideoTile(
+                        // 按文件路径认格子：列表增删/重排时缩略图跟着
+                        // 视频走，不会串到别的视频上。
+                        key: ValueKey(item.path),
                         item: item,
                         lang: _lang,
                         onTap: () => _preview(item),
@@ -477,6 +480,7 @@ class _VideoTile extends StatefulWidget {
   final VoidCallback onEditTitle;
 
   const _VideoTile({
+    super.key,
     required this.item,
     required this.lang,
     required this.onTap,
@@ -489,12 +493,22 @@ class _VideoTile extends StatefulWidget {
 }
 
 class _VideoTileState extends State<_VideoTile> {
-  late final Future<Uint8List?> _thumbFuture;
+  late Future<Uint8List?> _thumbFuture;
 
   @override
   void initState() {
     super.initState();
     _thumbFuture = NativeCaptureService().getVideoThumbnail(widget.item.path);
+  }
+
+  @override
+  void didUpdateWidget(_VideoTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 格子被复用给另一个视频时重新取缩略图，别显示上一个的图。
+    if (oldWidget.item.path != widget.item.path) {
+      _thumbFuture =
+          NativeCaptureService().getVideoThumbnail(widget.item.path);
+    }
   }
 
   @override
