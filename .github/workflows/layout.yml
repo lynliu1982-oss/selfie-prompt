@@ -1,0 +1,45 @@
+name: Check intro and paywall
+on:
+  push:
+    branches: [intro-qa-94]
+permissions:
+  contents: read
+jobs:
+  layouts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-save playwright-core
+      - run: |
+          node <<'JS'
+          const {chromium}=require('playwright-core'),assert=require('node:assert');
+          (async()=>{
+          let browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox']});
+          let p=await browser.newPage(),errors=[];
+          p.on('pageerror',e=>errors.push(e.message))
+          await p.goto('file://'+process.cwd()+'/assets/onboarding/index.html')
+          for(let [width,height] of [[320,568],[390,844],[430,932]]){
+            await p.setViewportSize({width,height});
+            for(let lang of await p.evaluate(()=>Object.keys(copy))){
+              await p.evaluate(l=>{localize(l);beginIntro();$('go').click()},lang)
+              await p.waitForTimeout(100)
+              let result=await p.evaluate(()=>{
+                const box=e=>e.getBoundingClientRect(),a=box(v),b=box($('stage')),c=box($('edit'));
+                return [a.width,a.height,a.bottom-b.bottom,b.bottom-c.top,document.documentElement.scrollWidth,document.body.innerText.includes('undefined')]
+              })
+              let [w,h,x,y,wide,bad]=result;
+              if(w<100||Math.abs(w/h-664/900)>.02||x>1||y>1||wide>width||bad)errors.push([width,lang,result]);
+              if(width===390&&lang==='zh')await p.screenshot({path:'edit.jpg',quality:72})
+              await p.evaluate(()=>{document.querySelector('.sentence').click();$('cut').click();$('cut').click();$('go').click();$('week').click()})
+              let report=await p.evaluate(()=>[document.documentElement.scrollWidth,document.body.innerText.includes('undefined'),$('wall').hidden]);
+              if(report[0]>width||report[1]||report[2])errors.push([lang,width,report])
+              if(width===390&&['zh','de','ar'].includes(lang))await p.screenshot({path:lang+'.jpg',quality:68,fullPage:true})
+              await p.evaluate(()=>{receiveStore({plans:{year:{price:'€50',weekly:'€0.96',trial:true},week:{price:'€3',trial:false}}});if($('purchase').textContent!==L.subscribe)throw Error('weekly');$('year').click();if($('purchase').textContent!==L.start)throw Error('annual');receiveStore({plans:{}})})
+            }
+          }
+          console.log('RESULT',JSON.stringify(errors));await browser.close();if(errors.length)process.exitCode=1
+          })().catch(e=>{console.error(e);process.exit(1)})
+          JS
+      - if: always()
+        run: |
+          for i in edit zh de ar; do echo START$i; base64 "$i.jpg";echo END$i;done
