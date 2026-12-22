@@ -1,0 +1,6 @@
+"NSCameraUsageDescription" = "原稿を見ながら自撮り動画をプレビュー、撮影します。";
+"NSMicrophoneUsageDescription" = "声を録音し、話す速さに合わせて原稿を進めます。";
+"NSSpeechRecognitionUsageDescription" = "読み上げた箇所を認識し、原稿を自動でスクロールします。";
+"NSPhotoLibraryAddUsageDescription" = "撮影した動画を「写真」に保存します。";
+"NSPhotoLibraryUsageDescription" = "動画の削除時に「写真」のコピーも削除する場合に使用します。";
+"NSLocationWhenInUseUsageDescription" = "撮影した都市名を記録して、後から動画を探しやすくします。";

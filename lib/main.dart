@@ -1,3 +1,4 @@
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
@@ -40,7 +41,7 @@ Future<void> main() async {
   runApp(SelfiePromptApp(library: library));
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await const MethodChannel('selfie_prompt/intro').invokeMethod<void>('first');
+      await const MethodChannel('selfie_prompt/intro').invokeMethod<void>('first', AppStrings.resolve(library.settings.language));
     });
   }
 }
@@ -58,6 +59,13 @@ class SelfiePromptApp extends StatelessWidget {
       builder: (context, _) {
         final lang = AppStrings.resolve(library.settings.language);
         return MaterialApp(
+          locale: lang == 'zh-Hant' ? const Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant') : Locale(lang),
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          supportedLocales: const [
+            Locale('en'), Locale('zh'), Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
+            Locale('ja'), Locale('ko'), Locale('es'), Locale('fr'), Locale('de'),
+            Locale('pt'), Locale('ru'), Locale('ar'),
+          ],
           title: AppStrings.text(lang, 'appTitle'),
           debugShowCheckedModeBanner: false,
           theme: buildAppTheme(),

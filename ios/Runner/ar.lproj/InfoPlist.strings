@@ -1,0 +1,6 @@
+"NSCameraUsageDescription" = "عاين صورتك وسجّل الفيديو وأنت تقرأ النص.";
+"NSMicrophoneUsageDescription" = "سجّل صوتك واجعل النص يتقدّم بوتيرة كلامك.";
+"NSSpeechRecognitionUsageDescription" = "يتعرّف التطبيق على ما تقرؤه لتمرير النص تلقائيًا.";
+"NSPhotoLibraryAddUsageDescription" = "احفظ تسجيلاتك في تطبيق الصور.";
+"NSPhotoLibraryUsageDescription" = "احذف نسخة الفيديو من تطبيق الصور أيضًا إذا اخترت ذلك عند حذف التسجيل.";
+"NSLocationWhenInUseUsageDescription" = "احفظ اسم المدينة التي صوّرت فيها لتسهيل العثور على الفيديو لاحقًا.";

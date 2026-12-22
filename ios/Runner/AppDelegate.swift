@@ -45,6 +45,7 @@ private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNav
           root.presentedViewController == nil else { result(nil); return }
         let screen = IntroScreen()
         screen.first = first
+        screen.language = call.arguments as? String ?? "en"
         screen.modalPresentationStyle = .fullScreen
         root.present(screen, animated: !first)
         result(nil)
@@ -53,6 +54,7 @@ private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNav
   }
 
   private var first = true
+  private var language = "en"
   private var web: WKWebView!
   private var products: [String: Product] = [:]
   private var busy = false
@@ -79,7 +81,8 @@ private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNav
     web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
   }
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-    webView.evaluateJavaScript(first ? "beginIntro()" : "showWall()", completionHandler: nil)
+    let payload = (try? JSONEncoder().encode(language)).flatMap { String(data: $0, encoding: .utf8) } ?? "\"en\""
+    webView.evaluateJavaScript("localize(" + payload + ");" + (first ? "beginIntro()" : "showWall()"), completionHandler: nil)
     Task { await refresh() }
   }
   func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { close(false) }
@@ -134,18 +137,18 @@ private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNav
       do {
         if action == "restore" {
           try await AppStore.sync()
-          if await active() {close(true)} else {emit(["message":"No active subscription found."])}
+          if await active() {close(true)} else {emit(["message":"none"])}
         } else if let p = products[action] {
           switch try await p.purchase() {
           case .success(.verified(let tx)):
             await tx.finish()
             if await active() {close(true)}
           case .userCancelled: break
-          case .pending: emit(["message":"Purchase pending."])
-          default: emit(["message":"Unable to verify purchase."])
+          case .pending: emit(["message":"pending"])
+          default: emit(["message":"failed"])
           }
         }
-      } catch { emit(["message":error.localizedDescription]) }
+      } catch { emit(["message":"retry"]) }
     }
   }
 }

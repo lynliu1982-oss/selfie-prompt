@@ -67,7 +67,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ListTile(
               leading: const Icon(Icons.workspace_premium, color: Color(0xFFF59E0B)),
               title: const Text('Teleprompter Pro'),
-              onTap: () => const MethodChannel('selfie_prompt/intro').invokeMethod<void>('plans'),
+              onTap: () => const MethodChannel('selfie_prompt/intro').invokeMethod<void>('plans', _lang),
             ),
           _SliderTile(
             title: _t('fontSize'),
@@ -144,7 +144,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                     ),
                     child: Text(
-                      entry.value,
+                      entry.key == AppStrings.systemCode ? _t('followSystem') : entry.value,
                       style: TextStyle(
                         fontSize: 13,
                         color: selected ? AppColors.homeText : AppColors.homeTextSecondary,

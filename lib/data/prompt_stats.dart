@@ -60,11 +60,11 @@ class PromptStats {
     });
     final characterDefault = lang == 'zh' || lang == 'zh-Hant' || lang == 'ja';
     return [
-      t(lang == 'en' && sentences == 1 ? 'singleSentence' : 'sentenceCount'),
+      t(sentences == 1 ? 'singleSentence' : 'sentenceCount'),
       if (characters > 0 || (words == 0 && characterDefault))
-        t(lang == 'en' && characters == 1 ? 'singleCharacter' : 'scriptCharacters'),
+        t(characters == 1 ? 'singleCharacter' : 'scriptCharacters'),
       if (words > 0 || (characters == 0 && !characterDefault))
-        t(lang == 'en' && words == 1 ? 'singleWord' : 'scriptWords'),
+        t(words == 1 ? 'singleWord' : 'scriptWords'),
       t('estimatedReading'),
     ].join(' · ');
   }

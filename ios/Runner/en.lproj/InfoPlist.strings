@@ -1,0 +1,6 @@
+"NSCameraUsageDescription" = "Use the camera to frame and record your video while reading the script.";
+"NSMicrophoneUsageDescription" = "Record your voice and follow your reading pace.";
+"NSSpeechRecognitionUsageDescription" = "Match your speech to your script so the text scrolls as you speak.";
+"NSPhotoLibraryAddUsageDescription" = "Save your recordings to Photos.";
+"NSPhotoLibraryUsageDescription" = "Delete the copy in Photos when you choose to remove it along with a saved video.";
+"NSLocationWhenInUseUsageDescription" = "Add the city where you recorded a video so you can find it later.";

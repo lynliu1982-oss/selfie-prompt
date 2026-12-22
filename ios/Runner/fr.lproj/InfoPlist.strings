@@ -1,0 +1,6 @@
+"NSCameraUsageDescription" = "Cadrez et filmez votre vidéo tout en lisant le texte.";
+"NSMicrophoneUsageDescription" = "Enregistrez votre voix et faites défiler le texte à votre rythme.";
+"NSSpeechRecognitionUsageDescription" = "Repérez les mots prononcés pour faire défiler le texte automatiquement.";
+"NSPhotoLibraryAddUsageDescription" = "Enregistrez vos vidéos dans Photos.";
+"NSPhotoLibraryUsageDescription" = "Permettez la suppression de la copie dans Photos si vous le souhaitez.";
+"NSLocationWhenInUseUsageDescription" = "Ajoutez le nom de la ville de tournage pour retrouver vos vidéos.";

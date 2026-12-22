@@ -1,0 +1,6 @@
+"NSCameraUsageDescription" = "Sieh beim Ablesen die Kameravorschau und nimm dein Video auf.";
+"NSMicrophoneUsageDescription" = "Nimm deine Stimme auf und lass den Text in deinem Tempo mitlaufen.";
+"NSSpeechRecognitionUsageDescription" = "Die Spracherkennung findet die aktuelle Textstelle und scrollt automatisch weiter.";
+"NSPhotoLibraryAddUsageDescription" = "Speichere deine Aufnahmen in Fotos.";
+"NSPhotoLibraryUsageDescription" = "Wenn du es auswählst, wird auch die Kopie in Fotos gelöscht.";
+"NSLocationWhenInUseUsageDescription" = "Speichere den Aufnahmeort als Städtenamen, um Videos leichter zu finden.";

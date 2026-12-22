@@ -1,0 +1,6 @@
+"NSCameraUsageDescription" = "Confira o enquadramento e grave seu vídeo enquanto lê o roteiro.";
+"NSMicrophoneUsageDescription" = "Grave sua voz e faça o texto acompanhar o seu ritmo.";
+"NSSpeechRecognitionUsageDescription" = "Identifique o trecho que você está lendo para rolar o texto automaticamente.";
+"NSPhotoLibraryAddUsageDescription" = "Salve suas gravações no app Fotos.";
+"NSPhotoLibraryUsageDescription" = "Permita excluir também a cópia do app Fotos quando você escolher essa opção.";
+"NSLocationWhenInUseUsageDescription" = "Registre a cidade onde gravou o vídeo para encontrá-lo depois.";

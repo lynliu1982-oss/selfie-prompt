@@ -1,0 +1,6 @@
+"NSCameraUsageDescription" = "讓你一邊看提詞，一邊預覽和錄製自拍影片。";
+"NSMicrophoneUsageDescription" = "錄下你的聲音，讓提詞跟上你的語速。";
+"NSSpeechRecognitionUsageDescription" = "辨識你唸到的位置，讓提詞自動捲動。";
+"NSPhotoLibraryAddUsageDescription" = "將錄好的影片儲存到「照片」。";
+"NSPhotoLibraryUsageDescription" = "當你選擇一併刪除「照片」中的副本時，移除該影片。";
+"NSLocationWhenInUseUsageDescription" = "記錄拍攝時所在的城市，方便日後尋找影片。";

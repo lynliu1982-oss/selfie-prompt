@@ -1,0 +1,6 @@
+"NSCameraUsageDescription" = "Encuadra y graba tu vídeo mientras lees el guion.";
+"NSMicrophoneUsageDescription" = "Graba tu voz y adapta el texto a tu ritmo.";
+"NSSpeechRecognitionUsageDescription" = "Reconoce por dónde vas para que el guion avance mientras hablas.";
+"NSPhotoLibraryAddUsageDescription" = "Guarda tus vídeos en Fotos.";
+"NSPhotoLibraryUsageDescription" = "Permite borrar también la copia de Fotos cuando así lo elijas.";
+"NSLocationWhenInUseUsageDescription" = "Guarda la ciudad donde grabaste el vídeo para encontrarlo fácilmente.";

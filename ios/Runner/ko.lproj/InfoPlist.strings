@@ -1,0 +1,6 @@
+"NSCameraUsageDescription" = "대본을 보면서 촬영 화면을 확인하고 영상을 녹화합니다.";
+"NSMicrophoneUsageDescription" = "목소리를 녹음하고 말하는 속도에 맞춰 대본을 넘깁니다.";
+"NSSpeechRecognitionUsageDescription" = "읽고 있는 부분을 인식해 대본을 자동으로 넘깁니다.";
+"NSPhotoLibraryAddUsageDescription" = "녹화한 영상을 사진 앱에 저장합니다.";
+"NSPhotoLibraryUsageDescription" = "저장한 영상을 지울 때 사진 앱의 사본도 삭제하도록 선택한 경우에 사용합니다.";
+"NSLocationWhenInUseUsageDescription" = "나중에 영상을 쉽게 찾을 수 있도록 촬영한 도시를 기록합니다.";

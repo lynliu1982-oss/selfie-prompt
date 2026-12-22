@@ -247,7 +247,7 @@ class _LibraryPageState extends State<LibraryPage>
                         foregroundColor: const WidgetStatePropertyAll(Color(0xFFF59E0B)),
                       ),
                       onPressed: () => const MethodChannel('selfie_prompt/intro')
-                          .invokeMethod<void>('plans'),
+                          .invokeMethod<void>('plans', _lang),
                       icon: const Icon(Icons.workspace_premium),
                       tooltip: 'Teleprompter Pro',
                     ),

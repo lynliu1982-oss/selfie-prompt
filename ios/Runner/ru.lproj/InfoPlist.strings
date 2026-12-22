@@ -1,0 +1,6 @@
+"NSCameraUsageDescription" = "Смотрите в камеру и записывайте видео, читая текст с экрана.";
+"NSMicrophoneUsageDescription" = "Записывайте голос и прокручивайте текст в темпе речи.";
+"NSSpeechRecognitionUsageDescription" = "Распознавание речи помогает следить за текстом и автоматически его прокручивать.";
+"NSPhotoLibraryAddUsageDescription" = "Сохраняйте записи в приложении «Фото».";
+"NSPhotoLibraryUsageDescription" = "Удаляйте копию из «Фото» вместе с записью, если выберете эту опцию.";
+"NSLocationWhenInUseUsageDescription" = "Сохраняйте название города съёмки, чтобы потом легче найти видео.";

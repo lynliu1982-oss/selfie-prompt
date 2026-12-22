@@ -1,0 +1,6 @@
+"NSCameraUsageDescription" = "边看提词边自拍，预览并录制视频。";
+"NSMicrophoneUsageDescription" = "录制你的声音，让提词跟上你的语速。";
+"NSSpeechRecognitionUsageDescription" = "识别你读到的位置，让提词自动滚动。";
+"NSPhotoLibraryAddUsageDescription" = "把录好的视频保存到相册。";
+"NSPhotoLibraryUsageDescription" = "当你选择同时删除相册副本时，从相册中移除这段视频。";
+"NSLocationWhenInUseUsageDescription" = "保存录制地点的城市名，方便日后查找视频。";
