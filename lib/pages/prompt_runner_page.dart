@@ -250,8 +250,16 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
   String _t(String key, [Map<String, String>? params]) =>
       AppStrings.text(_lang, key, params);
 
+  Future<bool> _hasAccess(String feature) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return true;
+    const channel = MethodChannel('selfie_prompt/capture');
+    final allowed = await channel.invokeMethod<bool>('checkFeatureAccess', feature);
+    return mounted && allowed == true;
+  }
+
   Future<void> _toggleTracking() async {
     final enabled = !_settings.autoScroll;
+    if (enabled && !await _hasAccess('tracking')) return;
     if (!enabled) _controller.scroll.stopFollowing();
     await _updateSettings(_settings.copyWith(autoScroll: enabled));
     if (mounted) _onControllerChanged();
@@ -523,6 +531,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
           );
         }
       } else {
+        if (!await _hasAccess('video')) return;
         await _controller.startRecording();
       }
     } catch (_) {
@@ -552,6 +561,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
           );
         }
       } else {
+        if (!await _hasAccess('audio')) return;
         await _controller.startAudioRecording();
       }
     } catch (_) {
@@ -625,6 +635,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
       return;
     }
     try {
+      if (!await _hasAccess('camera')) return;
       await _controller.switchCamera(mirror: _settings.mirror);
     } on NativeCaptureException catch (_) {
     }
