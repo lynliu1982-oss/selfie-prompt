@@ -1,0 +1,35 @@
+name: Teleprompter subscription check
+on:
+  push:
+    branches: [teleprompter-store-check-95]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read app products
+        env:
+          KID: ${{ secrets.ASC_KEY_ID }}
+          ISS: ${{ secrets.ASC_ISSUER_ID }}
+          KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          python -m pip install -q PyJWT cryptography
+          python - <<'PY'
+          import jwt,time,os,urllib.request,json
+          e=os.environ
+          token=jwt.encode(dict(iss=e['ISS'],exp=int(time.time())+300,aud='appstoreconnect-v1'),e['KEY'],algorithm='ES256',headers=dict(kid=e['KID']))
+          def data(path):
+              r=urllib.request.Request('https://api.appstoreconnect.apple.com/v1/'+path,headers={'Authorization':'Bearer '+token})
+              return json.load(urllib.request.urlopen(r))['data']
+          app=data('apps?filter[bundleId]=com.lennywang1331.selfieprompt')[0]['id']
+          print('App',app)
+          for i in range(25):
+              builds=data('builds?filter[app]='+app+'&sort=-uploadedDate&limit=5')
+              state=next((b['attributes']['processingState'] for b in builds if b['attributes']['version']=='95'), 'WAITING')
+              print('Build 95',state,flush=True)
+              if state=='VALID':break
+              if state in ('FAILED','INVALID'):raise RuntimeError(state)
+              time.sleep(15)
+          else:raise RuntimeError('processing timeout')
+          PY
