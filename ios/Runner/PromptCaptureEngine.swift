@@ -1994,6 +1994,57 @@ final class PromptCaptureBridge: NSObject {
         }
     }
 
+    private var permissionLocale: String?
+    private weak var permissionAlert: UIAlertController?
+
+    // Only user actions enter here. Recognition retries must stay silent.
+    private func missingAccess(_ action: String) -> [Int] {
+        var missing = [Int]()
+        if ["entry", "video", "camera"].contains(action),
+           AVCaptureDevice.authorizationStatus(for: .video) == .denied { missing.append(0) }
+        if ["entry", "video", "audio", "tracking"].contains(action),
+           AVCaptureDevice.authorizationStatus(for: .audio) == .denied { missing.append(1) }
+        if ["entry", "tracking"].contains(action),
+           SFSpeechRecognizer.authorizationStatus() == .denied { missing.append(2) }
+        if action == "saveVideoToPhotos", PHPhotoLibrary.authorizationStatus(for: .addOnly) == .denied { missing.append(3) }
+        if action == "deleteFromAlbum", PHPhotoLibrary.authorizationStatus(for: .readWrite) == .denied { missing.append(3) }
+        if action == "getCurrentPlaceName", CLLocationManager().authorizationStatus == .denied { missing.append(4) }
+        return missing
+    }
+
+    private func explainAccess(_ missing: [Int]) {
+        guard !missing.isEmpty else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, self.permissionAlert == nil,
+                  let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }),
+                  var host = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController else { return }
+            while let next = host.presentedViewController { host = next }
+            guard !(host is UIAlertController) else { return }
+            let locale = self.permissionLocale ?? Locale.preferredLanguages.first ?? "en"
+            let key = locale.hasPrefix("zh") && ["Hant","TW","HK","MO"].contains(where: { locale.contains($0) }) ? "zh-Hant" : String(locale.prefix(2))
+            let strings: [String: [String]] = [
+                "zh": ["相机","麦克风","语音识别","照片","定位","要在设置中开启以下权限吗？","取消","去设置"],
+                "zh-Hant": ["相機","麥克風","語音辨識","照片","定位","要前往設定開啟以下權限嗎？","取消","前往設定"],
+                "ja": ["カメラ","マイク","音声認識","写真","位置情報","設定でアクセスを許可しますか？","キャンセル","設定を開く"],
+                "ko": ["카메라","마이크","음성 인식","사진","위치","설정에서 다음 권한을 허용할까요?","취소","설정 열기"],
+                "es": ["Cámara","Micrófono","Reconocimiento de voz","Fotos","Ubicación","¿Permitir el acceso en Ajustes?","Cancelar","Abrir Ajustes"],
+                "fr": ["Appareil photo","Micro","Reconnaissance vocale","Photos","Localisation","Autoriser l’accès dans Réglages ?","Annuler","Ouvrir Réglages"],
+                "pt": ["Câmera","Microfone","Reconhecimento de fala","Fotos","Localização","Permitir acesso nos Ajustes?","Cancelar","Abrir Ajustes"],
+                "de": ["Kamera","Mikrofon","Spracherkennung","Fotos","Standort","Zugriff in den Einstellungen erlauben?","Abbrechen","Einstellungen"],
+                "ru": ["Камера","Микрофон","Распознавание речи","Фото","Геопозиция","Разрешить доступ в настройках?","Отмена","Настройки"],
+                "ar": ["الكاميرا","الميكروفون","التعرف على الكلام","الصور","الموقع","هل تريد السماح بالوصول في الإعدادات؟","إلغاء","فتح الإعدادات"]
+            ]
+            let copy = strings[key] ?? ["Camera","Microphone","Speech Recognition","Photos","Location","Allow access in Settings?","Cancel","Open Settings"]
+            let alert = UIAlertController(title: copy[5], message: missing.map { copy[$0] }.joined(separator: "\n"), preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: copy[6], style: .cancel))
+            alert.addAction(UIAlertAction(title: copy[7], style: .default) { _ in
+                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            })
+            self.permissionAlert = alert
+            host.present(alert, animated: true)
+        }
+    }
+
     private func handle(call: FlutterMethodCall, result: @escaping FlutterResult) {
         switch call.method {
         case "editClip":
@@ -2002,8 +2053,15 @@ final class PromptCaptureBridge: NSObject {
                 ClipPresenter.open(arguments, result: result)
             }
 
+        case "checkFeatureAccess":
+            let missing = missingAccess(call.arguments as? String ?? "")
+            explainAccess(missing)
+            result(missing.isEmpty)
+
         case "requestAuth":
+            let prior = missingAccess("entry")
             engine.requestPermissions { grants in
+                self.explainAccess(prior)
                 result(grants)
             }
 
@@ -2064,6 +2122,7 @@ final class PromptCaptureBridge: NSObject {
 
         case "setRecognitionLocale":
             let locale = (call.arguments as? [String: Any])?["locale"] as? String
+            permissionLocale = locale
             engine.setRecognitionLocaleOverride(locale)
             if let locale = locale {
                 result(["locale": locale])
@@ -2094,6 +2153,7 @@ final class PromptCaptureBridge: NSObject {
             }
 
         case "saveVideoToPhotos":
+            explainAccess(missingAccess(call.method))
             guard let args = call.arguments as? [String: Any],
                   let path = args["path"] as? String, !path.isEmpty else {
                 result(FlutterError(code: "invalid_args", message: "缺少视频文件路径", details: nil))
@@ -2120,6 +2180,7 @@ final class PromptCaptureBridge: NSObject {
             engine.videoThumbnail(path: path, result: result)
 
         case "deleteFromAlbum":
+            explainAccess(missingAccess(call.method))
             guard let args = call.arguments as? [String: Any],
                   let assetId = args["assetId"] as? String, !assetId.isEmpty else {
                 result(FlutterError(code: "invalid_args", message: "缺少相册资产标识", details: nil))
@@ -2128,6 +2189,7 @@ final class PromptCaptureBridge: NSObject {
             engine.deleteFromAlbum(assetId: assetId, result: result)
 
         case "getCurrentPlaceName":
+            explainAccess(missingAccess(call.method))
             engine.fetchPlaceName(result: result)
 
         case "stopAudioRecord":
