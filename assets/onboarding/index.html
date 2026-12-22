@@ -26,8 +26,8 @@
 #app.editing #stage,#app #stage{flex:1 0 228px;min-height:228px;max-height:none;margin:0;border-radius:0;display:flex;align-items:center;justify-content:center}
 #app #frame{position:relative;flex:none;width:min(100%,var(--movie-width,170px));aspect-ratio:664/900;overflow:hidden;border-radius:18px}
 #app #frame video{width:100%;height:100%;position:static;display:block;transform:none;object-fit:contain;object-position:center;border-radius:0}
-#localized{position:absolute;inset:54% 0 0;background:linear-gradient(155deg,#302520,#331b20 60%,#501b1e);color:white;display:flex;align-items:center;padding:5%;font-weight:600;line-height:1.32;overflow-wrap:anywhere}
-#localized span{border-inline-start:3px solid #ffca34;padding-inline-start:7px}
+#localized{position:absolute;inset:56% 3% 4%;background:rgba(0,0,0,.30);border-radius:24px;box-shadow:inset 0 0 0 1px #ffffff2e;text-shadow:0 1px 3px #0009;overflow:hidden;color:white;display:flex;align-items:center;padding:5%;font-weight:600;line-height:1.32;overflow-wrap:anywhere}
+#app.editing #localized{display:none}#localized span{border-inline-start:3px solid #ffca34;padding-inline-start:7px}
 #app #track{height:3px;bottom:3px}
 #app h1,#wall h1{text-wrap:balance;letter-spacing:-.035em;line-height:1.1;overflow-wrap:anywhere}
 #app h1{font-size:clamp(26px,8.8vw,38px)}
@@ -74,9 +74,9 @@ function tick(){
 let t=v.currentTime,k=t<cuts[1]?0:t<cuts[2]?1:2;
 if(k===removed){k=(k+1)%3;t=cuts[k];v.currentTime=t}
 const trim=removed<0?0:cuts[removed+1]-cuts[removed];
-if(lastLine!==k && lines.length){lastLine=k;$('localized').firstElementChild.textContent=lines[k];fitCaption()}
+if(lastLine!==k && lines.length){lastLine=k;const label=$('localized').firstElementChild;label.textContent=lines[k];fitCaption();if(!step&&!matchMedia('(prefers-reduced-motion: reduce)').matches)label.animate([{transform:'translateY(30%)'},{transform:'translateY(0)'}],{duration:300,easing:'ease-out'})}
 let time=t-(removed>=0&&k>removed?trim:0),duration=cuts[3]-trim;
-$('clock').textContent='0:'+String(Math.floor(time)).padStart(2,'0')+' / 0:'+String(duration).padStart(2,'0');
+$('clock').textContent='0:'+String(Math.floor(time)).padStart(2,'0')+' / 0:'+String(Math.floor(duration)).padStart(2,'0');
 $('bar').style.width=time/duration*100+'%';
 document.querySelectorAll('.sentence').forEach(a=>a.classList.toggle('current',+a.dataset.i===k));
 $('play').textContent=v.paused?'▶':'Ⅱ';$('play').ariaLabel=v.paused?L.play:L.pause;
@@ -230,7 +230,7 @@ function showWall(){v.pause();$('app').hidden=true;$('wall').hidden=false;window
 function localize(lang) {
  locale=Object.prototype.hasOwnProperty.call(copy,lang)?lang:'en'; L=copy[locale];lastLine=-1;
  document.documentElement.lang=locale;document.documentElement.dir=locale==='ar'?'rtl':'ltr';
- lines=[L.first,L.second,L.third];$('localized').hidden=locale==='en';
+ lines=[L.first,L.second,L.third];$('localized').hidden=false;
  $('dismiss').setAttribute('aria-label',L.close);
  document.querySelector('#portrait svg').setAttribute('aria-hidden','true');
  const quote=document.querySelector('#quote div'),accent=document.createElement('span');

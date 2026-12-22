@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: npm install --no-save playwright-core
+      - run: sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk && npm install --no-save playwright-core
       - run: |
           node <<'JS'
           const {chromium}=require('playwright-core'),assert=require('node:assert');
@@ -21,7 +21,7 @@ jobs:
           for(let [width,height] of [[320,568],[390,844],[430,932]]){
             await p.setViewportSize({width,height});
             for(let lang of await p.evaluate(()=>Object.keys(copy))){
-              await p.evaluate(l=>{localize(l);beginIntro();$('go').click()},lang)
+              await p.evaluate(l=>{localize(l);beginIntro()},lang);await p.waitForTimeout(75);if(lang==='ja'&&width===390)await p.screenshot({path:'first.jpg',quality:72});await p.evaluate(()=>$('go').click())
               await p.waitForTimeout(100)
               let result=await p.evaluate(()=>{
                 const box=e=>e.getBoundingClientRect(),a=box(v),b=box($('stage')),c=box($('edit'));
@@ -42,4 +42,4 @@ jobs:
           JS
       - if: always()
         run: |
-          for i in edit zh de ar; do echo START$i; base64 "$i.jpg";echo END$i;done
+          for i in first edit zh de ar; do echo START$i; base64 "$i.jpg";echo END$i;done
