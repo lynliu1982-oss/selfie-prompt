@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../app/app_theme.dart';
 import '../i18n/app_strings.dart';
 
 class ReviewCard extends StatefulWidget {
@@ -69,13 +70,13 @@ class _ReviewCardState extends State<ReviewCard> {
   @override
   Widget build(BuildContext context) {
     if (!visible) return const SizedBox.shrink();
-    const ink = Color(0xFF431908);
+    const ink = AppColors.homeText;
     return Container(
       key: const ValueKey('review-card'),
       margin: const EdgeInsets.fromLTRB(16,4,16,6),
       decoration: BoxDecoration(
         gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
-          colors: [Color(0xFFFFF2D2),Color(0xFFFFFAF0),Color(0xFFFFE9B9)]),
+          colors: [Color(0xFFFFF3C8),Color(0xFFFFE499),Color(0xFFFFEDB6)]),
         border: Border.all(color: const Color(0x88FFFFFF), width: .8),
         boxShadow: const [
           BoxShadow(color: Color(0x547B808B), spreadRadius: .55, blurStyle: BlurStyle.outer),
@@ -85,41 +86,58 @@ class _ReviewCardState extends State<ReviewCard> {
       ),
       child: Stack(children: [
         Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(12,14,38,12),
-          child: Row(children: [
-            Flexible(flex: 1, child: FittedBox(child: ExcludeSemantics(
-              child: Image.asset('assets/review-envelope.png',width:84,height:84,fit:BoxFit.contain),
-            ))),
-            const SizedBox(width: 8),
-            Expanded(flex: 3,child: Column(mainAxisSize: MainAxisSize.min,children:[
-              Text(t('reviewTitle'),textAlign:TextAlign.center,
-                style: const TextStyle(fontSize:16,fontWeight:FontWeight.w700,color:ink)),
-              const SizedBox(height:4),
-              ExcludeSemantics(child:FittedBox(fit:BoxFit.scaleDown,child:Row(
-                mainAxisSize:MainAxisSize.min,
-                children:List.generate(5, (_) => const Icon(Icons.star_rounded,
-                  color: Color(0xFFFFB000),size:30,
-                  shadows:[Shadow(color:Color(0x66C77300),offset:Offset(0,1),blurRadius:2)])),
-              ))),
-              const SizedBox(height:6),
-              FilledButton(
-                key: const ValueKey('review-rate'),
-                style: FilledButton.styleFrom(backgroundColor:const Color(0xFFFFCB20),
-                  foregroundColor:ink,minimumSize:const Size(0,40),
-                  padding:const EdgeInsets.symmetric(horizontal:14,vertical:8)),
-                onPressed: busy ? null : _rate,
-                child: busy ? const SizedBox.square(dimension:18,
-                    child:CircularProgressIndicator(strokeWidth:2,color:ink))
-                    : Text(t('reviewRate'),textAlign:TextAlign.center),
+          padding: const EdgeInsetsDirectional.fromSTEB(12, 14, 19, 14),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Row(children: [
+              ExcludeSemantics(child: Image.asset('assets/review-envelope.png',
+                width: 44, height: 48, fit: BoxFit.contain)),
+              const SizedBox(width: 8),
+              const SizedBox(height: 44, child: VerticalDivider(width: 1,
+                color: Color(0x26654B13))),
+              const SizedBox(width: 10),
+              Expanded(child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min, children: [
+                  Text(t('reviewTitle'), style: const TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w700, color: ink)),
+                  const SizedBox(height: 5),
+                  ExcludeSemantics(child: FittedBox(fit: BoxFit.scaleDown,
+                    child: Row(mainAxisSize: MainAxisSize.min,
+                      children: List.generate(5, (_) => const Icon(
+                        Icons.star_rounded, color: Color(0xFFF4AD00), size: 19))))),
+                ],
+              )),
+              const SizedBox(width: 6),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 96),
+                child: DecoratedBox(
+                  decoration: AppGlass.selected,
+                  child: FilledButton(
+                    key: const ValueKey('review-rate'),
+                    style: FilledButton.styleFrom(
+                      foregroundColor: ink, backgroundColor: Colors.transparent,
+                      disabledBackgroundColor: Colors.transparent,
+                      minimumSize: const Size(78, 34),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7)),
+                    onPressed: busy ? null : _rate,
+                    child: busy ? const SizedBox.square(dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: ink))
+                      : Text(t('reviewRate'), textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                  ),
+                ),
               ),
-              if (failed) Semantics(liveRegion:true,child:Text(t('reviewFailure'),
-                textAlign:TextAlign.center,style:const TextStyle(color:ink,fontSize:12))),
-            ])),
+            ]),
+            if (failed) Semantics(liveRegion: true, child: Text(t('reviewFailure'),
+              textAlign: TextAlign.center, style: const TextStyle(color: ink, fontSize: 12))),
           ]),
         ),
         PositionedDirectional(end:0,top:0,child:IconButton(
+          constraints: const BoxConstraints.tightFor(width: 26, height: 26),
+          padding: EdgeInsets.zero, style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
           key: const ValueKey('review-close'),tooltip:t('reviewClose'),
-          onPressed:_close,icon:const Icon(Icons.close,size:19,color:ink),
+          onPressed:_close,icon:const Icon(Icons.close,size:16,color:AppColors.homeTextTertiary),
         )),
       ]),
     );

@@ -96,23 +96,23 @@ abstract final class AppGlass {
   static const gold = Color(0xFFF2B70E);
   static const silver = LinearGradient(
     begin: Alignment.topCenter, end: Alignment.bottomCenter,
-    colors: [Color(0xFAFFFFFF), Color(0xAAEFF0F5), Color(0xBDF9FAFD), Color(0xEDFFFFFF)],
+    colors: [Color(0xE6FFFFFF), Color(0x91F7F9F9), Color(0x86F7F8F9), Color(0xBDFFFFFF)],
     stops: [0, .13, .92, 1],
   );
   static const warm = LinearGradient(
     begin: Alignment.topCenter, end: Alignment.bottomCenter,
-    colors: [Color(0xFFFFD65A), gold, Color(0xFFF8C136)],
-    stops: [0, .56, 1],
+    colors: [Color(0xFFFFFBE7), Color(0xFFFFF0BC), Color(0xFFFFEBAC), Color(0xFFFFF5D6)],
+    stops: [0, .20, .76, 1],
   );
   static const shadows = [
     BoxShadow(color: Color(0x190E1E2A), blurRadius: 10, offset: Offset(0, 4)),
   ];
-  static const edge = BorderSide(color: Color(0x547B808B), width: .6);
+  static const edge = BorderSide(color: Color(0xD9FFFFFF), width: .85);
   static const pill = ShapeDecoration(
     gradient: silver, shape: StadiumBorder(side: edge), shadows: shadows);
   static const selected = ShapeDecoration(
     gradient: warm, shape: StadiumBorder(side: BorderSide(
-      color: Color(0x66B97D00), width: .6)), shadows: shadows);
+      color: Color(0xEDFFFFFF), width: .95)), shadows: shadows);
   static const circle = ShapeDecoration(
     gradient: silver, shape: CircleBorder(side: edge), shadows: shadows);
   static BoxDecoration card([double radius = 22]) => BoxDecoration(

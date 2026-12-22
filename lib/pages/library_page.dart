@@ -192,7 +192,7 @@ class _LibraryPageState extends State<LibraryPage>
               backgroundColor: Colors.transparent,
               foregroundColor: const Color(0xFF1C1C1E),
               icon: const Icon(Icons.add),
-              label: Text(_t('newPrompt')),
+              label: Text(_t('newPrompt'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
               ),
             )
           : null,
@@ -258,6 +258,7 @@ class _LibraryPageState extends State<LibraryPage>
                       tooltip: _t('proMembership'),
                     ),
                     ),
+                  const SizedBox(width: 10),
                   DecoratedBox(
                     decoration: AppGlass.circle,
                     child: IconButton(
@@ -283,6 +284,8 @@ class _LibraryPageState extends State<LibraryPage>
                 dividerColor: Colors.transparent,
                 indicatorSize: TabBarIndicatorSize.tab,
                 indicator: AppGlass.selected,
+                labelStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                labelPadding: const EdgeInsets.symmetric(horizontal: 4),
                 splashBorderRadius: BorderRadius.circular(30),
                 labelColor: AppColors.homeText,
                 unselectedLabelColor: AppColors.homeTextSecondary,
@@ -370,11 +373,13 @@ class _PromptCard extends StatelessWidget {
               Container(
                 width: 44,
                 height: 44,
-                decoration: AppGlass.circle,
+                decoration: AppGlass.card(16),
                 child: const Icon(Icons.record_voice_over_outlined,
                     color: AppColors.homeText, size: 22),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 10),
+              const SizedBox(height: 56, child: VerticalDivider(width: 1, color: Color(0x1F626267))),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
