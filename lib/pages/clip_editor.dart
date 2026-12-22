@@ -96,11 +96,11 @@ class _ClipHomeState extends State<ClipHome> {
         minimumSize: const Size.fromHeight(54), shape: const StadiumBorder()),
     );
     return ListView(padding: const EdgeInsets.all(18), children: [
-      Material(color: AppColors.homeCard, shape: AppColors.cardShape,
+      GlassCard(
         child: Padding(padding: const EdgeInsets.all(24), child: Column(children: [
           const Icon(Icons.content_cut_rounded,size: 42,color: AppColors.homeText),
           const SizedBox(height: 24),
-          action('importMovie',Icons.video_library_outlined,AppColors.accent,_pick),
+          action('importMovie',Icons.video_library_outlined,AppGlass.gold,_pick),
           const SizedBox(height: 12),
           action('record',Icons.videocam_outlined,AppColors.lightControl,widget.onRecord),
         ]))),

@@ -133,11 +133,7 @@ class _FolderCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.homeCard,
-      shape: AppColors.cardShape,
-      elevation: 3,
-      shadowColor: const Color(0x26786A5A),
+    return GlassCard(
       child: InkWell(
         borderRadius: BorderRadius.circular(22),
         onTap: onTap,
@@ -148,10 +144,7 @@ class _FolderCard extends StatelessWidget {
               Container(
                 width: 44,
                 height: 44,
-                decoration: BoxDecoration(
-                  color: AppColors.lightControl,
-                  borderRadius: BorderRadius.circular(20),
-                ),
+                decoration: AppGlass.circle,
                 child: Icon(icon, color: AppColors.homeText, size: 22),
               ),
               const SizedBox(width: 14),
@@ -385,9 +378,7 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                   final duration = formatRecordElapsed(
                     Duration(milliseconds: (item.duration * 1000).round()),
                   );
-                  return Material(
-                    color: AppColors.homeCard,
-                    shape: AppColors.cardShape,
+                  return GlassCard(
                     child: InkWell(
                       borderRadius: BorderRadius.circular(22),
                       onTap: () => _preview(item),
@@ -398,10 +389,7 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                             Container(
                               width: 44,
                               height: 44,
-                              decoration: BoxDecoration(
-                                color: AppColors.lightControl,
-                                borderRadius: BorderRadius.circular(20),
-                              ),
+                              decoration: AppGlass.circle,
                               child: Icon(
                                 _isVideo
                                     ? Icons.play_circle_outline
@@ -520,10 +508,8 @@ class _VideoTileState extends State<_VideoTile> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
-          child: Material(
-            color: AppColors.homeCard,
-            borderRadius: BorderRadius.circular(20),
-            clipBehavior: Clip.antiAlias,
+          child: GlassCard(
+            radius: 20,
             child: InkWell(
               onTap: widget.onTap,
               child: Stack(

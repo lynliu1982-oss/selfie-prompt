@@ -91,3 +91,48 @@ class GradientBackground extends StatelessWidget {
     );
   }
 }
+
+abstract final class AppGlass {
+  static const gold = Color(0xFFF2B70E);
+  static const silver = LinearGradient(
+    begin: Alignment.topCenter, end: Alignment.bottomCenter,
+    colors: [Color(0xFAFFFFFF), Color(0xAAEFF0F5), Color(0xBDF9FAFD), Color(0xEDFFFFFF)],
+    stops: [0, .13, .92, 1],
+  );
+  static const warm = LinearGradient(
+    begin: Alignment.topCenter, end: Alignment.bottomCenter,
+    colors: [Color(0xFFFFD65A), gold, Color(0xFFF8C136)],
+    stops: [0, .56, 1],
+  );
+  static const shadows = [
+    BoxShadow(color: Color(0x190E1E2A), blurRadius: 10, offset: Offset(0, 4)),
+  ];
+  static const edge = BorderSide(color: Color(0x547B808B), width: .6);
+  static const pill = ShapeDecoration(
+    gradient: silver, shape: StadiumBorder(side: edge), shadows: shadows);
+  static const selected = ShapeDecoration(
+    gradient: warm, shape: StadiumBorder(side: BorderSide(
+      color: Color(0x66B97D00), width: .6)), shadows: shadows);
+  static const circle = ShapeDecoration(
+    gradient: silver, shape: CircleBorder(side: edge), shadows: shadows);
+  static BoxDecoration card([double radius = 22]) => BoxDecoration(
+    gradient: silver, borderRadius: BorderRadius.circular(radius),
+    border: Border.fromBorderSide(edge), boxShadow: shadows);
+}
+
+class GlassCard extends StatelessWidget {
+  const GlassCard({super.key, required this.child, this.radius = 22, this.textStyle});
+  final Widget child;
+  final double radius;
+  final TextStyle? textStyle;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: AppGlass.card(radius),
+    child: Material(
+      color: Colors.transparent, textStyle: textStyle,
+      borderRadius: BorderRadius.circular(radius), clipBehavior: Clip.antiAlias,
+      child: child,
+    ),
+  );
+}

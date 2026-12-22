@@ -183,14 +183,17 @@ class _LibraryPageState extends State<LibraryPage>
     return Scaffold(
       backgroundColor: Colors.transparent,
       floatingActionButton: _tabIndex == 0
-          ? FloatingActionButton.extended(
+          ? DecoratedBox(
+              decoration: AppGlass.selected,
+              child: FloatingActionButton.extended(
                 shape: const StadiumBorder(),
-                elevation: 2,
+                elevation: 0, highlightElevation: 0,
               onPressed: _create,
-              backgroundColor: AppColors.creamYellow,
+              backgroundColor: Colors.transparent,
               foregroundColor: const Color(0xFF1C1C1E),
               icon: const Icon(Icons.add),
               label: Text(_t('newPrompt')),
+              ),
             )
           : null,
       body: AnimatedBuilder(
@@ -241,9 +244,12 @@ class _LibraryPageState extends State<LibraryPage>
                   ),
                   // 皇冠订阅按钮：设置旁边，已订阅用户也显示，点开订阅页。
                   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS)
-                    IconButton(
+                    DecoratedBox(
+                    decoration: AppGlass.circle,
+                    child: IconButton(
                       style: AppColors.toolStyle.copyWith(
-                        backgroundColor: const WidgetStatePropertyAll(AppColors.lightControl),
+                        side: const WidgetStatePropertyAll(BorderSide.none),
+                        backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
                         foregroundColor: const WidgetStatePropertyAll(Color(0xFFF59E0B)),
                       ),
                       onPressed: () => const MethodChannel('selfie_prompt/intro')
@@ -251,14 +257,19 @@ class _LibraryPageState extends State<LibraryPage>
                       icon: const Icon(Icons.workspace_premium),
                       tooltip: _t('proMembership'),
                     ),
-                  IconButton(
-                    style: AppColors.toolStyle.copyWith(
-                      backgroundColor: const WidgetStatePropertyAll(AppColors.lightControl),
+                    ),
+                  DecoratedBox(
+                    decoration: AppGlass.circle,
+                    child: IconButton(
+                      style: AppColors.toolStyle.copyWith(
+                        side: const WidgetStatePropertyAll(BorderSide.none),
+                        backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
                       foregroundColor: const WidgetStatePropertyAll(AppColors.homeText),
                     ),
                   onPressed: _openSettings,
                   icon: const Icon(Icons.settings_outlined),
                     tooltip: _t('settings'),
+                    ),
                   ),
                 ],
               ),
@@ -266,14 +277,12 @@ class _LibraryPageState extends State<LibraryPage>
             Container(
               margin: const EdgeInsets.fromLTRB(16, 4, 16, 14),
               padding: const EdgeInsets.all(4),
-              decoration: const ShapeDecoration(
-                color: AppColors.homeCard, shape: StadiumBorder(side: BorderSide(color: Colors.white70))),
+              decoration: AppGlass.pill,
               child: TabBar(
                 controller: _tabController,
                 dividerColor: Colors.transparent,
                 indicatorSize: TabBarIndicatorSize.tab,
-                indicator: const ShapeDecoration(
-                  color: AppColors.creamYellow, shape: StadiumBorder()),
+                indicator: AppGlass.selected,
                 splashBorderRadius: BorderRadius.circular(30),
                 labelColor: AppColors.homeText,
                 unselectedLabelColor: AppColors.homeTextSecondary,
@@ -349,11 +358,7 @@ class _PromptCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.homeCard,
-      shape: AppColors.cardShape,
-      elevation: 3,
-      shadowColor: const Color(0x26786A5A),
+    return GlassCard(
       child: InkWell(
         borderRadius: BorderRadius.circular(22),
         onTap: onTap,
@@ -365,10 +370,7 @@ class _PromptCard extends StatelessWidget {
               Container(
                 width: 44,
                 height: 44,
-                decoration: BoxDecoration(
-                  color: AppColors.lightControl,
-                  borderRadius: BorderRadius.circular(20),
-                ),
+                decoration: AppGlass.circle,
                 child: const Icon(Icons.record_voice_over_outlined,
                     color: AppColors.homeText, size: 22),
               ),

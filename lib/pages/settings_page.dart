@@ -94,7 +94,7 @@ class _SettingsPageState extends State<SettingsPage> {
             title: Text(_t('mirrorTitle'), style: const TextStyle(fontSize: 15)),
             subtitle: Text(_t('mirrorHint'),
                 style: const TextStyle(fontSize: 12, color: AppColors.homeTextSecondary)),
-            activeTrackColor: AppColors.accent,
+            activeTrackColor: AppGlass.gold,
             activeThumbColor: Colors.white,
             inactiveThumbColor: Colors.white,
             trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
@@ -106,7 +106,7 @@ class _SettingsPageState extends State<SettingsPage> {
             title: Text(_t('autoScroll'), style: const TextStyle(fontSize: 15)),
             subtitle: Text(_t('autoScrollHint'),
                 style: const TextStyle(fontSize: 12, color: AppColors.homeTextSecondary)),
-            activeTrackColor: AppColors.accent,
+            activeTrackColor: AppGlass.gold,
             activeThumbColor: Colors.white,
             inactiveThumbColor: Colors.white,
             trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
@@ -132,17 +132,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                         horizontal: 14, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: selected
-                        ? AppColors.accent
-                        : AppColors.lightControl,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(
-                        color: selected
-                            ? AppColors.accent
-                            : Colors.white70,
-                      ),
-                    ),
+                    decoration: selected ? AppGlass.selected : AppGlass.pill,
                     child: Text(
                       entry.key == AppStrings.systemCode ? _t('followSystem') : entry.value,
                       style: TextStyle(
@@ -163,7 +153,7 @@ class _SettingsPageState extends State<SettingsPage> {
             title: Text(_t('defaultPrompt'), style: const TextStyle(fontSize: 15)),
             subtitle: Text(_t('defaultPromptHint'),
                 style: const TextStyle(fontSize: 12, color: AppColors.homeTextSecondary)),
-            activeTrackColor: AppColors.accent,
+            activeTrackColor: AppGlass.gold,
             activeThumbColor: Colors.white,
             inactiveThumbColor: Colors.white,
             trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
@@ -173,12 +163,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ].map((tile) => Padding(
           padding: const EdgeInsets.only(bottom: 10),
-          child: Material(
-            shape: AppColors.cardShape,
-            color: AppColors.homeCard,
-            elevation: 3,
-            shadowColor: const Color(0x26786A5A),
-            clipBehavior: Clip.antiAlias,
+          child: GlassCard(
             textStyle: const TextStyle(color: AppColors.homeText),
             child: ListTileTheme(textColor: AppColors.homeText, child: tile),
           ),
@@ -235,7 +220,7 @@ class _SliderTile extends StatelessWidget {
             max: max,
             divisions: divisions,
             inactiveColor: Colors.black26,
-            activeColor: AppColors.accent,
+            activeColor: AppGlass.gold,
             onChanged: onChanged,
           ),
         ],

@@ -76,7 +76,11 @@ class _ReviewCardState extends State<ReviewCard> {
       decoration: BoxDecoration(
         gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
           colors: [Color(0xFFFFF2D2),Color(0xFFFFFAF0),Color(0xFFFFE9B9)]),
-        border: Border.all(color: const Color(0xFFEDBB57)),
+        border: Border.all(color: const Color(0x88FFFFFF), width: .8),
+        boxShadow: const [
+          BoxShadow(color: Color(0x547B808B), spreadRadius: .55, blurStyle: BlurStyle.outer),
+          BoxShadow(color: Color(0x160E1E2A), blurRadius: 9, offset: Offset(0, 3)),
+        ],
         borderRadius: BorderRadius.circular(22),
       ),
       child: Stack(children: [
