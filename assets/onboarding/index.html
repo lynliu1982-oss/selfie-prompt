@@ -247,7 +247,12 @@ body,main#app,#wall{background:linear-gradient(165deg,#b2e6d4,#f0f2e2 51%,#fcdec
   background:linear-gradient(#fcfffcf7,#f2f5f3e6,#fffaf3f2);color:#2c2c2e;box-shadow:var(--rim)
 }
 #app #stage{outline:1px solid #ffffffc7;outline-offset:-1px}
-#wall #purchase:disabled{opacity:.65}
+#wall #purchase{
+  background:linear-gradient(180deg,#ffdf52,#ffce21 48%,#ffbf00);
+  color:#211d12;
+  box-shadow:inset 0 1px 2px #fff9,0 5px 12px #bf81002b
+}
+#wall #purchase:disabled{opacity:1;background:#ffd452;color:#635122;box-shadow:none}
 </style>
 <script>
 const send = name => window.webkit.messageHandlers.intro.postMessage(name);
