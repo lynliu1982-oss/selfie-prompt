@@ -249,7 +249,7 @@ class _LibraryPageState extends State<LibraryPage>
                       onPressed: () => const MethodChannel('selfie_prompt/intro')
                           .invokeMethod<void>('plans', _lang),
                       icon: const Icon(Icons.workspace_premium),
-                      tooltip: 'Teleprompter Pro',
+                      tooltip: _t('proMembership'),
                     ),
                   IconButton(
                     style: AppColors.toolStyle.copyWith(

@@ -143,6 +143,7 @@ class AppStrings {
 
   static const Map<String, Map<String, String>> _table = {
     'zh': {
+      'proMembership': '提词器会员',
       'singleSentence': '1 句',
       'singleWord': '1 词',
       'singleCharacter': '1 字',
@@ -311,6 +312,7 @@ class AppStrings {
       'hintUnknown': '正在准备…',
     },
     'zh-Hant': {
+      'proMembership': '提詞器會員',
       'singleSentence': '1 句',
       'singleWord': '1 詞',
       'singleCharacter': '1 字',
@@ -479,6 +481,7 @@ class AppStrings {
       'hintUnknown': '正在準備…',
     },
     'en': {
+      'proMembership': 'Teleprompter Pro',
       'reviewTitle': "Your support means a lot",
       'reviewRate': "Rate on the App Store",
       'reviewClose': "Close",
@@ -652,6 +655,7 @@ class AppStrings {
       'hintUnknown': 'Preparing…',
     },
     'ja': {
+      'proMembership': 'プレミアムプラン',
       'singleSentence': '1文',
       'singleWord': '1語',
       'singleCharacter': '1文字',
@@ -820,6 +824,7 @@ class AppStrings {
       'hintUnknown': '準備中…',
     },
     'ko': {
+      'proMembership': '프리미엄 멤버십',
       'singleSentence': '1문장',
       'singleWord': '1단어',
       'singleCharacter': '1자',
@@ -988,6 +993,7 @@ class AppStrings {
       'hintUnknown': '준비 중…',
     },
     'es': {
+      'proMembership': 'Teleprompter Premium',
       'singleSentence': '1 frase',
       'singleWord': '1 palabra',
       'singleCharacter': '1 carácter',
@@ -1160,6 +1166,7 @@ class AppStrings {
       'hintUnknown': 'Preparando…',
     },
     'fr': {
+      'proMembership': 'Teleprompter Premium',
       'singleSentence': '1 phrase',
       'singleWord': '1 mot',
       'singleCharacter': '1 caractère',
@@ -1334,6 +1341,7 @@ class AppStrings {
       'hintUnknown': 'Préparation…',
     },
     'de': {
+      'proMembership': 'Teleprompter Pro',
       'singleSentence': '1 Satz',
       'singleWord': '1 Wort',
       'singleCharacter': '1 Zeichen',
@@ -1507,6 +1515,7 @@ class AppStrings {
       'hintUnknown': 'Wird vorbereitet…',
     },
     'pt': {
+      'proMembership': 'Teleprompter Premium',
       'singleSentence': '1 frase',
       'singleWord': '1 palavra',
       'singleCharacter': '1 caractere',
@@ -1679,6 +1688,7 @@ class AppStrings {
       'hintUnknown': 'Preparando…',
     },
     'ru': {
+      'proMembership': 'Премиум-подписка',
       'singleSentence': '1 предложение',
       'singleWord': '1 слово',
       'singleCharacter': '1 символ',
@@ -1851,6 +1861,7 @@ class AppStrings {
       'hintUnknown': 'Подготовка…',
     },
     'ar': {
+      'proMembership': 'اشتراك مميز',
       'singleSentence': 'جملة واحدة',
       'singleWord': 'كلمة واحدة',
       'singleCharacter': 'حرف واحد',
