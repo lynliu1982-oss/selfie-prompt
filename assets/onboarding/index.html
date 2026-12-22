@@ -230,6 +230,24 @@ body{background:#fffcf6}main,#wall{min-height:100vh;min-height:100dvh;width:100%
 main{height:100vh;height:100dvh;min-height:630px}
 #feedback{font-size:12px;text-align:center;margin:5px 0;color:#51575a}
 #feedback:empty{display:none}
+
+:root {
+  --mist:linear-gradient(180deg,#ffffffe6,#f7f9f991 13%,#f7f8f986 92%,#ffffffbd);
+  --lemon:linear-gradient(180deg,#fffbe7,#fff0bc 20%,#ffebac 76%,#fff5d6);
+  --rim:inset 0 0 0 1px #ffffffdf,0 4px 10px #0e1e2a19;
+}
+body,main#app,#wall{background:linear-gradient(165deg,#b2e6d4,#f0f2e2 51%,#fcdec9);color:#2c2c2e}
+#app #go,#wall #purchase,#notice button,#edit .sentence.current:not(.mark){
+  background:var(--lemon);color:#2c2c2e;box-shadow:var(--rim)
+}
+#wall header #dismiss,#wave,#app .line button:not(.hot),#edit .sentence:not(.mark):not(.current){
+  background:var(--mist);color:#2c2c2e;box-shadow:var(--rim)
+}
+#app .tools button,#app .clock,#portrait #quote,#notice{
+  background:linear-gradient(#fcfffcf7,#f2f5f3e6,#fffaf3f2);color:#2c2c2e;box-shadow:var(--rim)
+}
+#app #stage{outline:1px solid #ffffffc7;outline-offset:-1px}
+#wall #purchase:disabled{opacity:.65}
 </style>
 <script>
 const send = name => window.webkit.messageHandlers.intro.postMessage(name);

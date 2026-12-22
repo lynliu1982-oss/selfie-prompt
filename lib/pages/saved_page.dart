@@ -144,7 +144,7 @@ class _FolderCard extends StatelessWidget {
               Container(
                 width: 44,
                 height: 44,
-                decoration: AppGlass.circle,
+                decoration: AppGlass.card(16),
                 child: Icon(icon, color: AppColors.homeText, size: 22),
               ),
               const SizedBox(width: 14),
@@ -321,6 +321,7 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
       extendBodyBehindAppBar: true,
       backgroundColor: Colors.transparent,
       appBar: AppBar(
+        leading: const GlassBack(),
         backgroundColor: Colors.transparent,
         foregroundColor: AppColors.homeText,
         title: Text(
@@ -389,7 +390,7 @@ class _SavedFolderPageState extends State<SavedFolderPage> {
                             Container(
                               width: 44,
                               height: 44,
-                              decoration: AppGlass.circle,
+                              decoration: AppGlass.card(16),
                               child: Icon(
                                 _isVideo
                                     ? Icons.play_circle_outline
@@ -523,11 +524,11 @@ class _VideoTileState extends State<_VideoTile> {
                         return Image.memory(bytes, fit: BoxFit.cover);
                       }
                       return Container(
-                        color: AppColors.graphite,
+                        color: Colors.transparent,
                         child: const Center(
                           child: Icon(
                             Icons.play_circle_outline,
-                            color: AppColors.accent,
+                            color: AppColors.homeText,
                             size: 28,
                           ),
                         ),
@@ -538,13 +539,10 @@ class _VideoTileState extends State<_VideoTile> {
                     child: Container(
                       width: 30,
                       height: 30,
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.45),
-                        shape: BoxShape.circle,
-                      ),
+                      decoration: AppGlass.mediaCircle,
                       child: const Icon(
                         Icons.play_arrow,
-                        color: Colors.white,
+                        color: AppColors.homeText,
                         size: 18,
                       ),
                     ),

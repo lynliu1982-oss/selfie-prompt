@@ -93,6 +93,15 @@ class GradientBackground extends StatelessWidget {
 }
 
 abstract final class AppGlass {
+  static const media = LinearGradient(
+    begin: Alignment.topCenter, end: Alignment.bottomCenter,
+    colors: [Color(0xFFF9FFFD), Color(0xE0F1F5F3), Color(0xEAFDF8F2)],
+    stops: [0, .24, 1],
+  );
+  static const mediaCircle = ShapeDecoration(
+    gradient: media, shape: CircleBorder(side: edge), shadows: shadows);
+  static const mediaPill = ShapeDecoration(
+    gradient: media, shape: StadiumBorder(side: edge), shadows: shadows);
   static const gold = Color(0xFFF2B70E);
   static const silver = LinearGradient(
     begin: Alignment.topCenter, end: Alignment.bottomCenter,
@@ -133,6 +142,33 @@ class GlassCard extends StatelessWidget {
       color: Colors.transparent, textStyle: textStyle,
       borderRadius: BorderRadius.circular(radius), clipBehavior: Clip.antiAlias,
       child: child,
+    ),
+  );
+}
+
+class GlassAction extends StatelessWidget {
+  const GlassAction({super.key, required this.child, this.primary = false,
+    this.enabled = true, this.overMedia = false});
+  final Widget child;
+  final bool primary;
+  final bool enabled;
+  final bool overMedia;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: primary && enabled ? AppGlass.selected
+        : overMedia ? AppGlass.mediaPill : AppGlass.pill,
+    child: child,
+  );
+}
+
+class GlassBack extends StatelessWidget {
+  const GlassBack({super.key});
+  @override
+  Widget build(BuildContext context) => Center(
+    child: DecoratedBox(
+      decoration: AppGlass.circle,
+      child: BackButton(color: AppColors.homeText),
     ),
   );
 }

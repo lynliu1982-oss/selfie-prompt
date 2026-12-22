@@ -38,6 +38,17 @@ private enum CutPalette {
 
 @available(iOS 26.0, *)
 private extension View {
+    func cutGlass<S: Shape>(_ shape: S, selected: Bool = false) -> some View {
+        let colors: [Color] = selected
+            ? [Color(red:1,green:0.986,blue:0.906), CutPalette.focus,
+               Color(red:1,green:0.92,blue:0.675)]
+            : [.white.opacity(0.90), .white.opacity(0.53), .white.opacity(0.72)]
+        return self.background(
+            shape.fill(LinearGradient(colors:colors,startPoint:.top,endPoint:.bottom))
+                .shadow(color:.black.opacity(0.08),radius:5,x:0,y:3)
+        ).overlay(shape.stroke(Color.white.opacity(0.87),lineWidth:0.85).allowsHitTesting(false))
+    }
+
     func cutCanvas() -> some View {
         frame(maxWidth:.infinity,maxHeight:.infinity)
             .background(
@@ -124,7 +135,7 @@ private struct ClipEditor: View {
         }
         .font(.caption.monospacedDigit())
         .padding(.horizontal,14).padding(.vertical,6)
-        .background(Color.white,in:RoundedRectangle(cornerRadius:14))
+        .cutGlass(RoundedRectangle(cornerRadius:14))
         .padding(.horizontal,16)
         .onDisappear { draggingSpeed = false; applySpeed() }
     }
@@ -161,7 +172,7 @@ private struct ClipEditor: View {
                 TextEditor(text:$draft)
                     .focused($typing).font(.title3)
                     .scrollContentBackground(.hidden).padding(10)
-                    .background(Color.white,in:RoundedRectangle(cornerRadius:14))
+                    .cutGlass(RoundedRectangle(cornerRadius:14))
                 HStack {
                     Button(t("restore")) { draft = row.original ?? row.text }
                     Spacer()
@@ -272,9 +283,9 @@ private struct ClipEditor: View {
                 HStack(spacing:4) {
                     Text(speedLabel).monospacedDigit()
                     Image(systemName:showSpeed ? "chevron.up" : "chevron.down").font(.caption2)
-                }.foregroundStyle(showSpeed ? Color.white : CutPalette.mark)
+                }.foregroundStyle(CutPalette.ink)
                     .padding(.horizontal,9).frame(height:32)
-                    .background(CutPalette.mark.opacity(showSpeed ? 1 : 0.12),in:Capsule())
+                    .cutGlass(Capsule(),selected:showSpeed)
             }.accessibilityLabel(t("speed")).accessibilityValue(speedLabel)
             Spacer()
             Button { studio.toggle() } label: { Image(systemName:studio.playing ? "pause.fill":"play.fill") }
@@ -394,7 +405,7 @@ private struct ClipEditor: View {
                         Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary)
                             .frame(width:36,height:38)
                     }.accessibilityLabel(t("cancel"))
-                }.padding(.leading,12).background(Color.white,in:Capsule())
+                }.padding(.leading,12).cutGlass(Capsule())
             } else {
                 let pauses = PauseSelection(studio.phrases)
                 Button {
@@ -408,7 +419,7 @@ private struct ClipEditor: View {
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(CutPalette.ink)
                     .padding(.horizontal,9).frame(height:30)
-                    .background(pauses.allMarked ? CutPalette.accent : CutPalette.muted,in:Capsule())
+                    .cutGlass(Capsule(),selected:pauses.allMarked)
                     .frame(minHeight:44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -423,7 +434,7 @@ private struct ClipEditor: View {
                         .lineLimit(1).minimumScaleFactor(0.72)
                         .foregroundStyle(CutPalette.ink)
                         .padding(.horizontal,9).frame(height:30)
-                        .background(CutPalette.muted,in:Capsule())
+                        .cutGlass(Capsule())
                         .frame(minHeight:44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -436,8 +447,8 @@ private struct ClipEditor: View {
             } label: {
                 Image(systemName:search ? "arrow.right" : "magnifyingglass")
                     .font(.body.weight(.semibold)).frame(width:44,height:44)
-                    .foregroundStyle(search ? Color.white : CutPalette.ink)
-                    .background(search ? CutPalette.mark : Color.clear,in:Circle())
+                    .foregroundStyle(CutPalette.ink)
+                    .cutGlass(Circle(),selected:search)
             }.accessibilityLabel(t("search"))
         }.padding(.horizontal,12)
     }
@@ -450,7 +461,7 @@ private struct ClipEditor: View {
             .foregroundStyle(active ? CutPalette.ink : Color.secondary)
             .padding(.horizontal,8)
             .frame(maxWidth:.infinity,minHeight:50)
-            .background(active ? CutPalette.accent : CutPalette.muted,in:Capsule())
+            .cutGlass(Capsule(),selected:active)
             .contentShape(Rectangle())
     }
 
@@ -480,7 +491,6 @@ private struct ClipEditor: View {
         VStack(spacing:4) {
             preview.frame(height:searchFocus || studio.audioOnly ? 105 : 196)
                 .clipShape(RoundedRectangle(cornerRadius: 20)).padding(.horizontal, 12)
-                .background(CutPalette.muted)
                 .overlay(alignment:.bottomTrailing) {
                     if !studio.audioOnly { Button { subtitles.toggle() } label: { Image(systemName:subtitles ? "captions.bubble.fill":"captions.bubble").padding(8).background(.regularMaterial,in:Circle()) }.padding() }
                 }
@@ -488,7 +498,7 @@ private struct ClipEditor: View {
             controls
             if showSpeed { speedBar }
             searchBar
-            transcript.background(Color(white: 0.935), in: RoundedRectangle(cornerRadius: 20))
+            transcript.cutGlass(RoundedRectangle(cornerRadius:20))
                 .clipShape(RoundedRectangle(cornerRadius: 20)).padding(.horizontal, 12)
             actions
         }.fullScreenCover(isPresented:$fullscreen) {
@@ -505,7 +515,7 @@ private struct ClipEditor: View {
                 else if !studio.busy {
                     Button(t(initialURL == nil ? "importMovie":"retranscribe")) {
                         if let initialURL { transcribe(initialURL) } else { picking = true }
-                    }.buttonStyle(.borderedProminent).tint(CutPalette.accent).foregroundStyle(CutPalette.ink)
+                    }.buttonStyle(.plain).foregroundStyle(CutPalette.ink).padding(.horizontal,20).padding(.vertical,13).cutGlass(Capsule(),selected:true)
                 }
             }.cutCanvas().navigationTitle(t("editTab")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -639,7 +649,7 @@ private struct WordPicker: View {
                                     .font(.body.weight(.medium))
                                     .foregroundStyle(selected ? CutPalette.mark : CutPalette.ink)
                                     .padding(.horizontal,6).frame(maxWidth:.infinity,minHeight:46)
-                                    .background(selected ? CutPalette.mark.opacity(0.18) : Color.white,in:RoundedRectangle(cornerRadius:12))
+                                    .cutGlass(RoundedRectangle(cornerRadius:12)).background(selected ? CutPalette.mark.opacity(0.44) : Color.clear,in:RoundedRectangle(cornerRadius:12))
                             }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
                         }
                     }.padding(.horizontal)

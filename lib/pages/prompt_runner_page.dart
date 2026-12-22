@@ -290,7 +290,6 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
     final font = item == _Adjustment.font;
     final value = font ? _settings.fontSize : _settings.sheetOpacity * 100;
     return _LightGlass(
-      opacity: .78,
       borderRadius: BorderRadius.circular(25),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -935,16 +934,16 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
             left: wide ? safe.left + 10 : 14, right: wide ? null : 14,
             child: Row(children: [
               IconButton(
-                style: IconButton.styleFrom(backgroundColor: Colors.black54),
-                icon: const Icon(Icons.arrow_back_ios_new, color: AppColors.accent),
+                style: AppColors.toolStyle.copyWith(backgroundColor: const WidgetStatePropertyAll(Color(0xEAF7FAF9)), side: const WidgetStatePropertyAll(AppGlass.edge)),
+                icon: const Icon(Icons.arrow_back_ios_new, color: AppColors.homeText),
                 onPressed: () => Navigator.maybePop(context),
               ),
               const SizedBox(width: 10),
               if (wide)
                 IconButton(
                   tooltip: _t('settings'),
-                  style: IconButton.styleFrom(backgroundColor: Colors.black54),
-                  onPressed: _toggleSettings, icon: const Icon(Icons.settings, color: Colors.white),
+                  style: AppColors.toolStyle.copyWith(backgroundColor: const WidgetStatePropertyAll(Color(0xEAF7FAF9)), side: const WidgetStatePropertyAll(AppGlass.edge)),
+                  onPressed: _toggleSettings, icon: const Icon(Icons.settings, color: AppColors.homeText),
                 )
               else const Expanded(child: Text('Teleprompter',
                 maxLines: 1, overflow: TextOverflow.ellipsis,
@@ -1098,22 +1097,18 @@ class _PreviewPlaceholder extends StatelessWidget {
   }
 }
 
-/// 浅色磨砂玻璃容器：50% 白底 + 模糊 + 细白边 + 轻阴影。
+/// Extra contrast over live video, without blurring the preview.
 /// 齿轮、设置药丸、语言列表和回退按钮共用。
 class _LightGlass extends StatelessWidget {
   final double? width;
   final double? height;
   final BorderRadiusGeometry borderRadius;
-  final double opacity;
-  final Color tint;
   final Widget child;
 
   const _LightGlass({
     this.width,
     this.height,
     required this.borderRadius,
-    this.tint = Colors.white,
-    this.opacity = 0.5,
     required this.child,
   });
 
@@ -1123,31 +1118,12 @@ class _LightGlass extends StatelessWidget {
       width: width,
       height: height,
       decoration: BoxDecoration(
+        gradient: AppGlass.media,
         borderRadius: borderRadius,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.18),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        border: const Border.fromBorderSide(AppGlass.edge),
+        boxShadow: AppGlass.shadows,
       ),
-      child: ClipRRect(
-        borderRadius: borderRadius,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
-          child: Container(
-            decoration: BoxDecoration(
-            color: tint.withValues(alpha: opacity),
-              borderRadius: borderRadius,
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.55),
-              ),
-            ),
-            child: child,
-          ),
-        ),
-      ),
+      child: child,
     );
   }
 }
@@ -1159,8 +1135,6 @@ class _SilverPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _LightGlass(
     borderRadius: BorderRadius.circular(24),
-    tint: const Color(0xFFCCD2DC),
-    opacity: .76,
     child: child,
   );
 }
@@ -1179,16 +1153,12 @@ class _IconCircleButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (yellowBackground) {
-      // 黄底实心圆 + 黑图标（右上角齿轮用）。
       return GestureDetector(
         onTap: onTap,
         child: Container(
           width: 44,
           height: 44,
-          decoration: const BoxDecoration(
-            color: AppColors.accent,
-            shape: BoxShape.circle,
-          ),
+          decoration: AppGlass.mediaCircle,
           child: Icon(icon, color: const Color(0xFF1C1C1E), size: 20),
         ),
       );
@@ -1372,11 +1342,11 @@ class _ControlColumn extends StatelessWidget {
         Widget button(String key, Widget icon, VoidCallback? tap, {
           String? label, bool? selected, bool dark = false, bool record = false,
         }) {
-          final color = selected == true ? AppColors.accent
-              : record ? AppColors.coral : AppColors.lightControl;
+          final color = record ? AppColors.coral : Colors.transparent;
           return Semantics(toggled: selected, child: SizedBox.square(
             dimension: diameter,
-            child: IconButton(
+            child: GlassAction(primary: selected == true, enabled: tap != null,
+              child: IconButton(
               key: ValueKey(key),
               tooltip: AppStrings.text(lang, label ?? key),
               onPressed: tap,
@@ -1384,13 +1354,13 @@ class _ControlColumn extends StatelessWidget {
                 minimumSize: Size.zero, padding: EdgeInsets.zero,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 shape: const CircleBorder(), backgroundColor: color,
-                disabledBackgroundColor: color.withValues(alpha: .55),
+                disabledBackgroundColor: Colors.transparent,
                 disabledForegroundColor: Colors.black38,
                 foregroundColor: record ? Colors.white : AppColors.homeText,
                 side: const BorderSide(color: Colors.white54, width: .7),
               ),
               icon: icon,
-            ),
+            )),
           ));
         }
         Widget pair(Widget left, Widget right) => Row(
@@ -1500,14 +1470,14 @@ class _ControlColumn extends StatelessWidget {
         Row(textDirection: TextDirection.ltr, children: [
           Expanded(child: Align(alignment: Alignment.centerLeft,
             child: FittedBox(fit: BoxFit.scaleDown, child: DecoratedBox(
-              decoration: const ShapeDecoration(color: Colors.black54, shape: StadiumBorder()),
+              decoration: AppGlass.mediaPill,
               child: Padding(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
                 child: _LevelMeter(level: controller.micLevel)),
             )),
           )),
           Expanded(child: Center(child: DecoratedBox(
             key: const ValueKey('record-timer'),
-            decoration: const ShapeDecoration(color: Colors.black54, shape: StadiumBorder()),
+            decoration: AppGlass.mediaPill,
             child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
               child: FittedBox(fit: BoxFit.scaleDown, child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -1522,7 +1492,7 @@ class _ControlColumn extends StatelessWidget {
                   Text(
                     controller.isStarting ? AppStrings.text(lang, 'startingVideo')
                       : formatRecordElapsed(controller.recordingActive ? controller.recordElapsed : Duration.zero),
-                    style: TextStyle(color: controller.isPaused ? AppColors.accent : Colors.white,
+                    style: TextStyle(color: controller.isPaused ? const Color(0xFF865700) : AppColors.homeText,
                       fontSize: 15, fontFeatures: const [FontFeature.tabularFigures()]),
                   ),
                 ],
@@ -1532,7 +1502,7 @@ class _ControlColumn extends StatelessWidget {
           Expanded(child: Align(alignment: Alignment.centerRight, child: IconButton(
             key: const ValueKey('flip-camera'),
             tooltip: AppStrings.text(lang, 'flipCamera'),
-            style: IconButton.styleFrom(backgroundColor: Colors.black54),
+            style: AppColors.toolStyle.copyWith(backgroundColor: const WidgetStatePropertyAll(Color(0xEAF7FAF9)), side: const WidgetStatePropertyAll(AppGlass.edge)),
             onPressed: controller.recordingActive ? null : onCamera,
             icon: const Icon(Icons.cameraswitch_outlined),
           ))),
@@ -1552,15 +1522,15 @@ class _ControlColumn extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                 Row(children: [
-                  Expanded(child: Align(alignment: Alignment.centerLeft, child: Semantics(toggled: tracking, child: _Rimmed(child: FilledButton(
+                  Expanded(child: Align(alignment: Alignment.centerLeft, child: Semantics(toggled: tracking, child: _Rimmed(selected: tracking, child: FilledButton(
                     style: FilledButton.styleFrom(
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       // 去掉默认点击区内缩：布局尺寸就是按钮本身，
-                      // 银边才贴得住黄色边缘，不会大一圈错位。
+                      // 银边贴合按钮。
                       minimumSize: const Size(0, 44),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       shape: const StadiumBorder(),
-                      backgroundColor: tracking ? AppColors.accent : AppColors.lightControl,
+                      backgroundColor: Colors.transparent,
                       foregroundColor: Colors.black),
                     onPressed: onTracking,
                     child: FittedBox(fit: BoxFit.scaleDown, child: Row(
@@ -1573,7 +1543,7 @@ class _ControlColumn extends StatelessWidget {
                   const SizedBox(width: 6),
                   Semantics(
                     toggled: boardVisible,
-                    child: _Rimmed(
+                    child: _Rimmed(selected: boardVisible,
                       child: IconButton.filled(
                         key: const ValueKey('toggle-prompt-board'),
                         tooltip: AppStrings.text(lang, 'promptBoard'),
@@ -1581,9 +1551,7 @@ class _ControlColumn extends StatelessWidget {
                           minimumSize: const Size.square(44),
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           padding: EdgeInsets.zero,
-                          backgroundColor: boardVisible
-                              ? AppColors.accent
-                              : AppColors.lightControl,
+                          backgroundColor: Colors.transparent,
                           foregroundColor: Colors.black,
                         ),
                         onPressed: onToggleBoard,
@@ -1596,14 +1564,16 @@ class _ControlColumn extends StatelessWidget {
                   _Rimmed(child: IconButton.filled(
                     tooltip: AppStrings.text(lang, 'fontSize'),
                     style: AppColors.toolStyle.copyWith(
+                      backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
                       padding: const WidgetStatePropertyAll(EdgeInsets.zero),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       side: const WidgetStatePropertyAll(BorderSide.none)),
                     onPressed: onTypography,
-                    icon: const Text('Aa', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: AppColors.accent)))),
+                    icon: const Text('Aa', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17, color: AppColors.homeText)))),
                   _Rimmed(child: IconButton.filled(
                     tooltip: AppStrings.text(lang, 'sheetOpacity'),
                     style: AppColors.toolStyle.copyWith(
+                      backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
                       padding: const WidgetStatePropertyAll(EdgeInsets.zero),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       side: const WidgetStatePropertyAll(BorderSide.none)),
@@ -1739,9 +1709,9 @@ class _ToolbarRow extends StatelessWidget {
           SizedBox(width: double.infinity, height: 44, child: _Rimmed(child: FilledButton(
             style: FilledButton.styleFrom(
               padding: EdgeInsets.zero, minimumSize: Size.zero,
-              backgroundColor: current ? AppColors.coral : AppColors.lightControl,
+              backgroundColor: current ? AppColors.coral : Colors.transparent,
               foregroundColor: current ? Colors.white : AppColors.homeText,
-              disabledBackgroundColor: AppColors.lightControl,
+              disabledBackgroundColor: Colors.transparent,
               disabledForegroundColor: const Color(0x664C4C51),
               side: BorderSide.none,
               shape: const StadiumBorder()),
@@ -1780,10 +1750,7 @@ class _PrimaryPill extends StatelessWidget {
       child: Container(
         height: 48,
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        decoration: BoxDecoration(
-          color: AppColors.accent,
-          borderRadius: BorderRadius.circular(24),
-        ),
+        decoration: AppGlass.selected,
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -2011,7 +1978,6 @@ class _SettingsDropdownState extends State<_SettingsDropdown>
           child: _LightGlass(
             width: 252,
             borderRadius: BorderRadius.circular(20),
-            opacity: 1.0,
             child: Padding(
               padding: const EdgeInsets.all(10),
               child: GridView.builder(
@@ -2263,9 +2229,11 @@ class _SilverEdge extends CustomPainter {
 /// Stack 里缩到内容大小、图标跑到左上角。）
 class _Rimmed extends StatelessWidget {
   final Widget child;
-  const _Rimmed({required this.child});
+  final bool selected;
+  const _Rimmed({required this.child, this.selected = false});
 
   @override
   Widget build(BuildContext context) =>
-      CustomPaint(foregroundPainter: const _SilverEdge(), child: child);
+      GlassAction(primary: selected, child:
+        CustomPaint(foregroundPainter: const _SilverEdge(), child: child));
 }

@@ -74,22 +74,28 @@ class _EditorPageState extends State<EditorPage> {
       extendBodyBehindAppBar: true,
       backgroundColor: Colors.transparent,
       appBar: AppBar(
+        leading: const GlassBack(),
         backgroundColor: Colors.transparent,
         iconTheme: const IconThemeData(color: AppColors.homeText),
         titleTextStyle: const TextStyle(color: AppColors.homeText, fontSize: 18, fontWeight: FontWeight.w600),
         title: Text(widget.item == null ? _t('newPrompt') : _t('editPromptTitle')),
         actions: [
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.accent),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 12),
+            child: Center(child: GlassAction(primary: true, enabled: _canSave,
+              child: FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.transparent,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              disabledBackgroundColor: Colors.transparent),
             onPressed: _canSave ? _save : null,
             child: Text(
               _t('save'),
               style: TextStyle(
-                color: AppColors.homeText,
+                color: _canSave ? AppColors.homeText : AppColors.homeTextTertiary,
                 fontWeight: FontWeight.w600,
               ),
             ),
-          ),
+          )))),
         ],
       ),
       body: GradientBackground(child: SafeArea(top: false,

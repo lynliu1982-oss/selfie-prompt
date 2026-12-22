@@ -69,17 +69,18 @@ class _PlaybackPageState extends State<PlaybackPage> {
   }
 
   Widget _button(String key, bool primary, VoidCallback? tap) => Expanded(
-    child: FilledButton(
+    child: GlassAction(primary: primary, enabled: !_busy && tap != null, overMedia: true,
+      child: FilledButton(
       onPressed: _busy ? null : tap,
       style: FilledButton.styleFrom(
         padding: const EdgeInsets.symmetric(vertical: 15,horizontal: 8),
-        backgroundColor: primary ? AppColors.accent : AppColors.graphite,
-        foregroundColor: primary ? Colors.black : Colors.white,
-        disabledBackgroundColor: AppColors.graphite, disabledForegroundColor: Colors.white60,
+        backgroundColor: Colors.transparent,
+        foregroundColor: AppColors.homeText,
+        disabledBackgroundColor: Colors.transparent, disabledForegroundColor: AppColors.homeTextTertiary,
         shape: const StadiumBorder(), textStyle: const TextStyle(fontSize: 17,fontWeight: FontWeight.w600),
       ),
       child: FittedBox(fit: BoxFit.scaleDown,child: Text(_t(key),maxLines: 1)),
-    ),
+    )),
   );
 
   String _t(String key) => AppStrings.text(widget.lang, key);
@@ -157,7 +158,7 @@ class _PlaybackPageState extends State<PlaybackPage> {
       canPop: !_busy && _saved,
       child: Scaffold(
       backgroundColor: Colors.black,
-      body: SafeArea(
+      body: GradientBackground(child: SafeArea(
         child: Column(
           children: [
             Expanded(
@@ -220,13 +221,10 @@ class _PlaybackPageState extends State<PlaybackPage> {
                       child: Container(
                         width: 64,
                         height: 64,
-                        decoration: const BoxDecoration(
-                          color: Color(0x73000000),
-                          shape: BoxShape.circle,
-                        ),
+                        decoration: AppGlass.mediaCircle,
                         child: Icon(
                           _ended ? Icons.replay : Icons.play_arrow,
-                          color: Colors.white,
+                          color: AppColors.homeText,
                           size: 36,
                         ),
                       ),
@@ -254,10 +252,11 @@ class _PlaybackPageState extends State<PlaybackPage> {
                     ),
                   ),
                   if (_saved)
-                    PositionedDirectional(top: 8,start: 8,child: IconButton.filledTonal(
+                    PositionedDirectional(top: 8,start: 8,child: DecoratedBox(decoration: AppGlass.mediaCircle, child: IconButton(
+                      color: AppColors.homeText,
                       onPressed: _busy ? null : () => Navigator.pop(context,PlaybackDecision.store),
                       icon: const Icon(Icons.arrow_back),
-                    )),
+                    ))),
                 ],
               ),
             ),
@@ -277,6 +276,6 @@ class _PlaybackPageState extends State<PlaybackPage> {
           ],
         ),
       ),
-    ));
+    )));
   }
 }

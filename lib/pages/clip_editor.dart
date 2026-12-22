@@ -90,19 +90,21 @@ class _ClipHomeState extends State<ClipHome> {
   @override
   Widget build(BuildContext context) {
     String t(String key) => AppStrings.text(AppStrings.resolve(widget.setting),key);
-    Widget action(String key, IconData icon, Color color, VoidCallback tap) => FilledButton.icon(
+    Widget action(String key, IconData icon, bool primary, VoidCallback tap) => GlassAction(
+      primary: primary, enabled: !busy, child: FilledButton.icon(
       onPressed: busy ? null : tap, icon: Icon(icon), label: Text(t(key)),
-      style: FilledButton.styleFrom(backgroundColor: color, foregroundColor: AppColors.homeText,
-        minimumSize: const Size.fromHeight(54), shape: const StadiumBorder()),
+      style: FilledButton.styleFrom(backgroundColor: Colors.transparent, foregroundColor: AppColors.homeText,
+        disabledBackgroundColor: Colors.transparent, disabledForegroundColor: AppColors.homeTextTertiary,
+        minimumSize: const Size.fromHeight(54), shape: const StadiumBorder())),
     );
     return ListView(padding: const EdgeInsets.all(18), children: [
       GlassCard(
         child: Padding(padding: const EdgeInsets.all(24), child: Column(children: [
           const Icon(Icons.content_cut_rounded,size: 42,color: AppColors.homeText),
           const SizedBox(height: 24),
-          action('importMovie',Icons.video_library_outlined,AppGlass.gold,_pick),
+          action('importMovie',Icons.video_library_outlined,true,_pick),
           const SizedBox(height: 12),
-          action('record',Icons.videocam_outlined,AppColors.lightControl,widget.onRecord),
+          action('record',Icons.videocam_outlined,false,widget.onRecord),
         ]))),
     ]);
   }

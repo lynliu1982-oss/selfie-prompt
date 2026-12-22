@@ -56,6 +56,7 @@ class _SettingsPageState extends State<SettingsPage> {
       extendBodyBehindAppBar: true,
       backgroundColor: Colors.transparent,
       appBar: AppBar(
+        leading: const GlassBack(),
         backgroundColor: Colors.transparent,
         foregroundColor: AppColors.homeText,
         iconTheme: const IconThemeData(color: AppColors.homeText),
