@@ -1,6 +1,7 @@
 name: iOS build
 on:
-  workflow_dispatch:
+  push:
+    branches: [testflight-glass-96]
 jobs:
   build:
     uses: lynliu1982-oss/ios-build-public/.github/workflows/build-ios.yml@main
