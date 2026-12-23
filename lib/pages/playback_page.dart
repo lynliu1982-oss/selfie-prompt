@@ -65,10 +65,10 @@ class _PlaybackPageState extends State<PlaybackPage> {
           bytes: widget.sizeBytes, title: widget.title, lang: widget.lang,
         );
         if (!mounted) return;
+        // 录完第一步「存储」只存不跳，留在本页还能去剪辑；
+        // 剪辑完的「存储」才跳已保存文件夹（上面 edit 分支）。
         setState(() => _saved = true);
         if (warning != null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(warning)));
-        _goSaved(widget.isAudio ? 'audio' : 'video');
-        return;
       }
     } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
