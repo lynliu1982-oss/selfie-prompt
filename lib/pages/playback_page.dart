@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app/app_theme.dart';
+import '../data/prompt_library.dart';
 import '../i18n/app_strings.dart';
 
 import 'clip_editor.dart';
+import 'saved_page.dart';
 
 enum PlaybackDecision { discard, store }
 
@@ -19,6 +21,7 @@ class PlaybackPage extends StatefulWidget {
   final String languageSetting;
   final int sizeBytes;
   final String title;
+  final PromptLibrary? library;
 
   const PlaybackPage({
     super.key,
@@ -29,6 +32,7 @@ class PlaybackPage extends StatefulWidget {
     this.languageSetting = 'system',
     this.sizeBytes = 0,
     this.title = '',
+    this.library,
   });
 
   @override
@@ -51,7 +55,10 @@ class _PlaybackPageState extends State<PlaybackPage> {
     setState(() => _busy = true);
     try {
       if (edit) {
-        await ClipEditor.open(context,widget.languageSetting,path:widget.path,title:widget.title);
+        final kind = await ClipEditor.open(context,widget.languageSetting,path:widget.path,title:widget.title);
+        if (!mounted) return;
+        // 剪辑完点「存储」：直接跳到已保存的视频/音频，不停在原视频页。
+        if (kind != null) { setState(() => _saved = true); _goSaved(kind); return; }
       } else {
         final warning = await ClipEditor.save(
           path: widget.path, audio: widget.isAudio, duration: widget.durationSeconds,
@@ -60,12 +67,22 @@ class _PlaybackPageState extends State<PlaybackPage> {
         if (!mounted) return;
         setState(() => _saved = true);
         if (warning != null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(warning)));
+        _goSaved(widget.isAudio ? 'audio' : 'video');
+        return;
       }
     } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  void _goSaved(String kind) {
+    final library = widget.library;
+    if (library == null) return;
+    Navigator.of(context).pushReplacement(MaterialPageRoute(
+      builder: (_) => SavedFolderPage(kind: kind, library: library),
+    ));
   }
 
   Widget _button(String key, bool primary, VoidCallback? tap) => Expanded(

@@ -34,7 +34,8 @@ class ClipEditor {
     }
   }
 
-  static Future<bool> open(BuildContext context, String setting, {String? path, String title = ''}) async {
+  /// 打开剪辑器；点「存储」导出成功后返回保存的种类（'video'/'audio'），取消返回 null。
+  static Future<String?> open(BuildContext context, String setting, {String? path, String title = ''}) async {
     final lang = AppStrings.resolve(setting);
     String t(String key) => AppStrings.text(lang,key);
     void notify(String text) {
@@ -48,14 +49,14 @@ class ClipEditor {
         'path': path, 'locale': AppStrings.recognitionLocale(setting),
         'labels': {for (final key in labels) key: t(key)},
       });
-      if (output == null) return false;
+      if (output == null) return null;
       final audio = output['audio'] == true;
       final warning = await save(
         path: output['path'] as String, audio: audio, title: title, lang: lang,
         duration: (output['duration'] as num).toDouble(), bytes: output['bytes'] as int,
       );
       notify(warning ?? t(audio ? 'audioSaved' : 'videoSaved'));
-      return true;
+      return audio ? 'audio' : 'video';
     } on PlatformException catch (error) {
       notify(error.code == 'requires26' ? t('requires26') : error.message ?? t('invalidMedia'));
     } on MissingPluginException {
@@ -63,14 +64,14 @@ class ClipEditor {
     } catch (error) {
       notify('$error');
     }
-    return false;
+    return null;
   }
 }
 
 class ClipHome extends StatefulWidget {
   final String setting;
   final VoidCallback onRecord;
-  final VoidCallback onSaved;
+  final ValueChanged<String> onSaved;
   const ClipHome({super.key, required this.setting, required this.onRecord, required this.onSaved});
 
   @override
@@ -81,10 +82,10 @@ class _ClipHomeState extends State<ClipHome> {
   bool busy = false;
   Future<void> _pick() async {
     setState(() => busy = true);
-    final exported = await ClipEditor.open(context,widget.setting);
+    final kind = await ClipEditor.open(context,widget.setting);
     if (!mounted) return;
     setState(() => busy = false);
-    if (exported) widget.onSaved();
+    if (kind != null) widget.onSaved(kind);
   }
 
   @override

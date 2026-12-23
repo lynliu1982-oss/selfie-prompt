@@ -332,7 +332,12 @@ class _LibraryPageState extends State<LibraryPage>
                   ClipHome(
                     setting: widget.library.settings.language,
                     onRecord: () => _start(PromptItem(id:'', title:'', text:''), fromEditor:true),
-                    onSaved: () => _tabController.animateTo(2),
+                    onSaved: (kind) {
+                      _tabController.animateTo(2);
+                      Navigator.of(context).push(MaterialPageRoute(
+                        builder: (_) => SavedFolderPage(kind: kind, library: widget.library),
+                      ));
+                    },
                   ),
                   SavedPage(key: ValueKey(_titleIndex == 2), library: widget.library),
                 ],

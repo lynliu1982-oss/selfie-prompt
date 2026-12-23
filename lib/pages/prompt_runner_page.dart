@@ -492,7 +492,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
         MaterialPageRoute(builder: (_) => PlaybackPage(
           path: path, isAudio: isAudio, durationSeconds: durationSeconds,
           lang: _lang, languageSetting: _settings.language,
-          sizeBytes: sizeBytes, title: widget.item.title,
+          sizeBytes: sizeBytes, title: widget.item.title, library: widget.library,
         )),
       );
       if (decision == PlaybackDecision.discard) await _deleteFile(path);
@@ -679,8 +679,14 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
                   padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
                   child: Row(
                     children: [
+                      // 回退键与录像页同款：左上角，点按退回上一页。
+                      IconButton(
+                        style: AppColors.toolStyle.copyWith(backgroundColor: const WidgetStatePropertyAll(Color(0xEAF7FAF9)), side: const WidgetStatePropertyAll(AppGlass.edge)),
+                        icon: const Icon(Icons.arrow_back_ios_new, color: AppColors.homeText),
+                        onPressed: () => Navigator.maybePop(context),
+                      ),
                       const Spacer(),
-                      // 录制状态已移到控制面板下面，顶栏只剩齿轮。
+                      // 录制状态已移到控制面板下面，顶栏只剩回退键和齿轮。
                       _IconCircleButton(
                         icon: Icons.settings,
                         yellowBackground: true,
@@ -1469,11 +1475,8 @@ class _ControlColumn extends StatelessWidget {
             ],
         Row(textDirection: TextDirection.ltr, children: [
           Expanded(child: Align(alignment: Alignment.centerLeft,
-            child: FittedBox(fit: BoxFit.scaleDown, child: DecoratedBox(
-              decoration: AppGlass.mediaPill,
-              child: Padding(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-                child: _LevelMeter(level: controller.micLevel)),
-            )),
+            child: FittedBox(fit: BoxFit.scaleDown,
+              child: _LevelMeter(level: controller.micLevel)),
           )),
           Expanded(child: Center(child: DecoratedBox(
             key: const ValueKey('record-timer'),
