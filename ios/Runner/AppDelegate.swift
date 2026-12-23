@@ -70,7 +70,8 @@ private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNav
           .flatMap({ $0.windows }).first(where: { $0.isKeyWindow })?.rootViewController,
           root.presentedViewController == nil else { result(nil); return }
         let screen = IntroScreen()
-        screen.first = first && !hard
+        // 冷启动只有没看过引导才播引导；看过的一律直接付费墙。
+        screen.first = first && !defaults.bool(forKey: seen)
         screen.hard = hard
         screen.language = call.arguments as? String ?? "en"
         screen.modalPresentationStyle = .fullScreen
