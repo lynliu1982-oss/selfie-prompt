@@ -40,14 +40,34 @@ private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNav
     }
     return false
   }
-  /// 试用是否已用完：订阅的 introductory offer 不再 eligible（试用过/过期）。
-  static func trialUsed() async -> Bool {
-    for product in (try? await Product.products(for: ids)) ?? [] {
-      if let sub = product.subscription, sub.introductoryOffer != nil {
-        return !(await sub.isEligibleForIntroOffer)
-      }
+  /// 唯一的7天标准：首次打开时间存钥匙串（删App不清、重装不重置），
+  /// 满7天且非会员就弹无叉付费墙。试用期内是会员、不弹；试用过期
+  /// 非会员且首次打开早已满7天，同样弹。不再另设苹果试用资格判定。
+  static func firstSeenDate() -> Date {
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: "com.lennywang1331.selfieprompt",
+      kSecAttrAccount as String: firstSeen,
+      kSecReturnData as String: true,
+    ]
+    var item: CFTypeRef?
+    if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+       let data = item as? Data,
+       let stamp = Double(String(decoding: data, as: UTF8.self)) {
+      return Date(timeIntervalSince1970: stamp)
     }
-    return false
+    // 老版本存在 UserDefaults 的首次时间迁过来，没有就以现在为首次。
+    let legacy = UserDefaults.standard.double(forKey: firstSeen)
+    let date = legacy > 0 ? Date(timeIntervalSince1970: legacy) : Date()
+    let add: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: "com.lennywang1331.selfieprompt",
+      kSecAttrAccount as String: firstSeen,
+      kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+      kSecValueData as String: Data(String(date.timeIntervalSince1970).utf8),
+    ]
+    SecItemAdd(add as CFDictionary, nil)
+    return date
   }
   static func register(_ registrar: FlutterApplicationRegistrar) {
     let link = FlutterMethodChannel(name: "selfie_prompt/intro", binaryMessenger: registrar.messenger())
@@ -57,16 +77,13 @@ private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNav
         let first = call.method == "first"
         if ProcessInfo.processInfo.arguments.contains("--selftest") { result(nil); return }
         let defaults = UserDefaults.standard
-        if defaults.object(forKey: firstSeen) == nil {
-          defaults.set(Date().timeIntervalSince1970, forKey: firstSeen)
-        }
+        let firstDate = firstSeenDate()
         var hard = false
         if first && defaults.bool(forKey: seen) {
-          // 已看过引导：会员（含试用期内）不弹；试用已用完、或首次打开满7天仍非会员，
+          // 已看过引导：会员（含试用期内）不弹；首次打开满7天仍非会员，
           // 弹付费墙且不给右上角的叉，只能订阅/恢复购买后关闭。
           if await isMember() { result(nil); return }
-          let days = (Date().timeIntervalSince1970 - defaults.double(forKey: firstSeen)) / 86400
-          guard await trialUsed() || days >= 7 else { result(nil); return }
+          guard Date().timeIntervalSince(firstDate) >= 7 * 86400 else { result(nil); return }
           hard = true
         }
         guard let root = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
