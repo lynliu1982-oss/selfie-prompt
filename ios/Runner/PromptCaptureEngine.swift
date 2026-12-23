@@ -118,6 +118,8 @@ final class PromptCaptureEngine: NSObject {
     private var videoInput: AVCaptureDeviceInput?
     private var audioInput: AVCaptureDeviceInput?
     private var videoOutput: AVCaptureVideoDataOutput?
+    /// 镜像偏好：看到什么录什么，预览与录进文件的画面一致（前置才镜像）。
+    private var mirrorPreference = true
     private var audioOutput: AVCaptureAudioDataOutput?
 
     private var writer: AVAssetWriter?
@@ -357,11 +359,10 @@ final class PromptCaptureEngine: NSObject {
             return
         }
         layer.frame = view.bounds
-        // 前置自拍镜像在原生预览层连接上处理，避免 Dart 侧 Transform 套 PlatformView 导致图层异常。
-        if let connection = layer.connection {
-            connection.automaticallyAdjustsVideoMirroring = false
-            connection.isVideoMirrored = mirror
-        }
+        // 前置自拍镜像在原生连接上处理，避免 Dart 侧 Transform 套 PlatformView 导致图层异常。
+        // 预览连接与录制数据连接一起设：看到什么录什么。
+        mirrorPreference = mirror
+        applyMirrorToConnections()
         if layer.superlayer == nil {
             view.layer.addSublayer(layer)
         }
@@ -377,6 +378,24 @@ final class PromptCaptureEngine: NSObject {
             }
             guard let session = self.session, !session.isRunning else { return }
             session.startRunning()
+        }
+    }
+
+    /// 把镜像偏好同时写到预览连接和录制数据连接：预览看到什么，文件里就是什么。
+    /// 后置不镜像。录制中改开关只影响预览，文件在 startRecord 时锁定。
+    func setMirror(_ mirror: Bool) {
+        mirrorPreference = mirror
+        applyMirrorToConnections()
+    }
+
+    private func applyMirrorToConnections() {
+        let mirrored = videoInput?.device.position == .front ? mirrorPreference : false
+        // 录制中只动预览连接，文件镜像在 startRecord 时已锁定，避免中途翻面。
+        let dataConnection = recording ? nil : videoOutput?.connection(with: .video)
+        for connection in [previewLayer?.connection, dataConnection] {
+            guard let connection, connection.isVideoMirroringSupported else { continue }
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = mirrored
         }
     }
 
@@ -413,10 +432,8 @@ final class PromptCaptureEngine: NSObject {
             }
             session.commitConfiguration()
             self.videoInput = newInput
-            if let connection = previewLayer?.connection {
-                connection.automaticallyAdjustsVideoMirroring = false
-                connection.isVideoMirrored = targetPosition == .front ? mirror : false
-            }
+            mirrorPreference = mirror
+            applyMirrorToConnections()
             return targetPosition == .back ? "back" : "front"
         }
     }
@@ -447,7 +464,7 @@ final class PromptCaptureEngine: NSObject {
     /// 都指向同一结论：竖屏正确角度就是 90，与前后置无关。
     /// writer 尺寸也要跟着竖，否则竖帧会被压进横框。
     /// 旋转只在 connection 上设一次，writer input 不再叠加 transform；
-    /// 文件不做前置镜像。
+    /// 镜像与预览一致（applyMirrorToConnections），看到什么录什么。
     private func orientationAngle(for orientation: UIDeviceOrientation) -> (Int, Bool) {
         switch orientation {
         case .portrait:
@@ -580,6 +597,7 @@ final class PromptCaptureEngine: NSObject {
             let orientation = self.currentDeviceOrientation()
             let (angle, portrait) = self.orientationAngle(for: orientation)
             self.applyConnectionRotation(angle: angle, orientation: orientation)
+            self.applyMirrorToConnections()
             _ = try makeWriter(portrait: portrait)
             self.recordPortrait = portrait
             self.segmentURLs = []
@@ -2215,11 +2233,8 @@ final class PromptCaptureBridge: NSObject {
             }
 
         case "setPreviewMirror":
-            if let mirror = (call.arguments as? [String: Any])?["mirror"] as? Bool,
-               let connection = engine.previewLayerForPreview?.connection,
-               connection.isVideoMirroringSupported {
-                connection.automaticallyAdjustsVideoMirroring = false
-                connection.isVideoMirrored = mirror
+            if let mirror = (call.arguments as? [String: Any])?["mirror"] as? Bool {
+                engine.setMirror(mirror)
             }
             result(nil)
 
