@@ -40,34 +40,15 @@ private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNav
     }
     return false
   }
-  /// 唯一的7天标准：首次打开时间存钥匙串（删App不清、重装不重置），
-  /// 满7天且非会员就弹无叉付费墙。试用期内是会员、不弹；试用过期
-  /// 非会员且首次打开早已满7天，同样弹。不再另设苹果试用资格判定。
+  /// 唯一的7天标准：App里面的计数器记首次打开时间（UserDefaults），
+  /// 满7天且非会员弹无叉付费墙。试用期内是会员、不弹。
   static func firstSeenDate() -> Date {
-    let query: [String: Any] = [
-      kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: "com.lennywang1331.selfieprompt",
-      kSecAttrAccount as String: firstSeen,
-      kSecReturnData as String: true,
-    ]
-    var item: CFTypeRef?
-    if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-       let data = item as? Data,
-       let stamp = Double(String(decoding: data, as: UTF8.self)) {
-      return Date(timeIntervalSince1970: stamp)
-    }
-    // 老版本存在 UserDefaults 的首次时间迁过来，没有就以现在为首次。
-    let legacy = UserDefaults.standard.double(forKey: firstSeen)
-    let date = legacy > 0 ? Date(timeIntervalSince1970: legacy) : Date()
-    let add: [String: Any] = [
-      kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: "com.lennywang1331.selfieprompt",
-      kSecAttrAccount as String: firstSeen,
-      kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
-      kSecValueData as String: Data(String(date.timeIntervalSince1970).utf8),
-    ]
-    SecItemAdd(add as CFDictionary, nil)
-    return date
+    let defaults = UserDefaults.standard
+    let stamp = defaults.double(forKey: firstSeen)
+    if stamp > 0 { return Date(timeIntervalSince1970: stamp) }
+    let now = Date()
+    defaults.set(now.timeIntervalSince1970, forKey: firstSeen)
+    return now
   }
   static func register(_ registrar: FlutterApplicationRegistrar) {
     let link = FlutterMethodChannel(name: "selfie_prompt/intro", binaryMessenger: registrar.messenger())
