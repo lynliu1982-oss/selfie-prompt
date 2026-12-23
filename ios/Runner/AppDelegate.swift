@@ -80,11 +80,10 @@ private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNav
         let firstDate = firstSeenDate()
         var hard = false
         if first && defaults.bool(forKey: seen) {
-          // 已看过引导：会员（含试用期内）不弹；首次打开满7天仍非会员，
-          // 弹付费墙且不给右上角的叉，只能订阅/恢复购买后关闭。
+          // 已看过引导：非会员每次冷启动都弹付费墙；首次打开满7天后
+          // 不给右上角的叉，只能订阅/恢复购买后关闭。会员（含试用期内）不弹。
           if await isMember() { result(nil); return }
-          guard Date().timeIntervalSince(firstDate) >= 7 * 86400 else { result(nil); return }
-          hard = true
+          hard = Date().timeIntervalSince(firstDate) >= 7 * 86400
         }
         guard let root = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
           .flatMap({ $0.windows }).first(where: { $0.isKeyWindow })?.rootViewController,
