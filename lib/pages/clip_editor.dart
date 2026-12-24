@@ -9,15 +9,28 @@ import '../i18n/app_strings.dart';
 class ClipEditor {
   static const _channel = MethodChannel('selfie_prompt/capture');
 
+  // 保存名后缀：分清原始录制还是剪辑出来的，11语种。
+  static const _originTag = {
+    'zh': ['原始录制', '剪辑'], 'zh-Hant': ['原始錄製', '剪輯'],
+    'en': ['Original', 'Edited'], 'ja': ['元の録画', '編集済み'],
+    'ko': ['원본 녹화', '편집본'], 'es': ['Grabación original', 'Editado'],
+    'fr': ['Enregistrement original', 'Monté'], 'de': ['Originalaufnahme', 'Geschnitten'],
+    'pt': ['Gravação original', 'Editado'], 'ru': ['Оригинал', 'Смонтировано'],
+    'ar': ['التسجيل الأصلي', 'مُحرَّر'],
+  };
+
   static Future<String?> save({
     required String path, required bool audio, required double duration,
     required int bytes, required String title, required String lang,
+    bool edited = false,
   }) async {
     final created = DateTime.now().millisecondsSinceEpoch;
+    final tag = (_originTag[lang] ?? _originTag['en']!)[edited ? 1 : 0];
+    final name = title.isEmpty ? tag : '$title · $tag';
     SavedItem item(String? asset) => SavedItem(
       id: path.split('/').last, path: path, kind: audio ? 'audio' : 'video',
       assetId: asset, duration: duration, sizeBytes: bytes,
-      createdAtMs: created, promptTitle: title, title: title,
+      createdAtMs: created, promptTitle: title, title: name,
     );
     final library = SavedRecordings.instance;
     await library.add(item(null));
@@ -52,7 +65,7 @@ class ClipEditor {
       if (output == null) return null;
       final audio = output['audio'] == true;
       final warning = await save(
-        path: output['path'] as String, audio: audio, title: title, lang: lang,
+        path: output['path'] as String, audio: audio, title: title, lang: lang, edited: true,
         duration: (output['duration'] as num).toDouble(), bytes: output['bytes'] as int,
       );
       notify(warning ?? t(audio ? 'audioSaved' : 'videoSaved'));
