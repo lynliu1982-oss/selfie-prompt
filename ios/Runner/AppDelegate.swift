@@ -55,6 +55,19 @@ private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNav
     channel = link
     link.setMethodCallHandler { call, result in
       Task { @MainActor in
+        // 开发者页面：查/调试用天数（首次打开时间）。中文页在 Flutter 侧。
+        if call.method == "devInfo" {
+          let firstDate = firstSeenDate()
+          result(["days": Date().timeIntervalSince(firstDate) / 86400,
+                  "member": await isMember()])
+          return
+        }
+        if call.method == "devSetDays" {
+          let days = (call.arguments as? NSNumber)?.doubleValue ?? 0
+          UserDefaults.standard.set(Date().timeIntervalSince1970 - days * 86400, forKey: firstSeen)
+          result(nil)
+          return
+        }
         let first = call.method == "first"
         if ProcessInfo.processInfo.arguments.contains("--selftest") { result(nil); return }
         let defaults = UserDefaults.standard

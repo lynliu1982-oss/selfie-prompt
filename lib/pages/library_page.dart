@@ -29,6 +29,8 @@ class _LibraryPageState extends State<LibraryPage>
   late final TabController _tabController;
   int _tabIndex = 0;
   int _titleIndex = 0;
+  int _titleTaps = 0;
+  DateTime? _titleTapAt;
 
   /// 当前界面文案语言（跟随 App 语言设置）。
   String get _lang => AppStrings.resolve(widget.library.settings.language);
@@ -233,12 +235,30 @@ class _LibraryPageState extends State<LibraryPage>
               child: Row(
                 children: [
                   Expanded(
-                    child: Text(
+                    // 左上角标题连点7下进开发者页面（中文，调试用天数）。
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        final now = DateTime.now();
+                        if (_titleTapAt == null ||
+                            now.difference(_titleTapAt!) > const Duration(seconds: 2)) {
+                          _titleTaps = 0;
+                        }
+                        _titleTapAt = now;
+                        if (++_titleTaps >= 7) {
+                          _titleTaps = 0;
+                          Navigator.of(context).push(MaterialPageRoute(
+                            builder: (_) => const _DevPage(),
+                          ));
+                        }
+                      },
+                      child: Text(
                     _t(const ['libraryTitle','editTab','savedTab'][_titleIndex]),
                       style: const TextStyle(
                         fontSize: 26,
                         fontWeight: FontWeight.w700,
                         color: AppColors.homeText,
+                      ),
                       ),
                     ),
                   ),
@@ -473,6 +493,87 @@ class _EmptyState extends StatelessWidget {
               ),
               child: Text(AppStrings.text(lang, 'useSample')),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+/// 开发者页面（中文）：左上角标题连点7下进入，调试用天数。
+class _DevPage extends StatefulWidget {
+  const _DevPage();
+  @override
+  State<_DevPage> createState() => _DevPageState();
+}
+
+class _DevPageState extends State<_DevPage> {
+  static const _channel = MethodChannel('selfie_prompt/intro');
+  double? _days;
+  bool? _member;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final info = await _channel.invokeMapMethod<String, dynamic>('devInfo');
+      if (!mounted || info == null) return;
+      setState(() {
+        _days = (info['days'] as num).toDouble();
+        _member = info['member'] == true;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _set(double days) async {
+    await _channel.invokeMethod<void>('devSetDays', days);
+    await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final days = _days;
+    return Scaffold(
+      appBar: AppBar(title: const Text('开发者')),
+      body: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(days == null
+                ? '试用天数：读取中…'
+                : '已用天数：${days.toStringAsFixed(2)} 天（满7天无叉付费墙）'),
+            const SizedBox(height: 8),
+            Text('会员状态：${_member == null ? '读取中…' : _member! ? '会员（不弹墙）' : '非会员（冷启动弹墙）'}'),
+            const SizedBox(height: 24),
+            FilledButton(
+              onPressed: () => _set(0),
+              child: const Text('天数归零（从头算7天）'),
+            ),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: () => _set(7),
+              child: const Text('天数打满（满7天，无叉墙）'),
+            ),
+            const SizedBox(height: 12),
+            Row(children: [
+              Expanded(child: OutlinedButton(
+                onPressed: days == null ? null : () => _set((days - 1).clamp(0, 999)),
+                child: const Text('减1天'),
+              )),
+              const SizedBox(width: 12),
+              Expanded(child: OutlinedButton(
+                onPressed: days == null ? null : () => _set(days + 1),
+                child: const Text('加1天'),
+              )),
+            ]),
+            const SizedBox(height: 16),
+            const Text('改完杀掉 App 冷启动看付费墙。'),
           ],
         ),
       ),
