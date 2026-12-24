@@ -288,7 +288,7 @@ function selectPlan(key){
  const p=plans[key];
  $('purchase').disabled=!p&&!subscribed;
  $('purchase').textContent=subscribed?L.next:!p||p.trial?L.start:L.subscribe;
- $('terms').textContent=subscribed?L.active:!p?L.days+' · '+L.cancel:p.trial?L.days:'';
+ $('terms').textContent=subscribed?L.active:!p?L.days+' · '+L.cancel:p.trial?L.days+' · '+L.cancel:L.cancel;
  $('renew').textContent=subscribed?'':(p?(p.trial?L.after+' ':'')+'\u2068'+p.price+'\u2069 / '+L[key]+' · ':'')+L.renewal;
 }
 function receiveStore(data){
