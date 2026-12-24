@@ -166,6 +166,14 @@ private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNav
   private func active() async -> Bool { await Self.isMember() }
   private func refresh() async {
     if await active() { emit(["active":true]); return }
+    // 苹果有时只返回一个产品（周付常见），缺哪个就隔几秒重试，最多约30秒。
+    for attempt in 0..<8 {
+      await loadProducts()
+      if products.count == ids.count || attempt == 7 { break }
+      try? await Task.sleep(nanoseconds: 4_000_000_000)
+    }
+  }
+  private func loadProducts() async {
     var info = [String:Any]()
     for product in (try? await Product.products(for: ids)) ?? [] {
       guard let sub = product.subscription, sub.subscriptionPeriod.value == 1 else {continue}
