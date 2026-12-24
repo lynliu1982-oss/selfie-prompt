@@ -126,6 +126,9 @@ final class PromptCaptureEngine: NSObject {
     private var videoWriterInput: AVAssetWriterInput?
     private var audioWriterInput: AVAssetWriterInput?
     private var writerStarted = false
+    /// 录制开始时先丢掉的帧数：按下录制那一刻改了连接旋转/镜像，
+    /// 紧跟着的头几帧是黑的，写进文件就是首帧黑画面。
+    private var warmupFramesLeft = 0
     private var recording = false
     /// 纯音频录制进行中（与录像互斥）。
     private var audioRecording = false
@@ -562,6 +565,7 @@ final class PromptCaptureEngine: NSObject {
         self.videoWriterInput = videoWriterInput
         self.audioWriterInput = audioInput
         self.writerStarted = false
+        self.warmupFramesLeft = 3
         self.outputURL = url
         NSLog("[PromptCapture] writer output path=%@", url.path)
         return url
@@ -1796,6 +1800,8 @@ extension PromptCaptureEngine: AVCaptureVideoDataOutputSampleBufferDelegate,
             return
         }
         if !writerStarted {
+            // 头几帧黑帧不写，从第4帧起写；音频在写入器启动前也不写，音画同步不受影响。
+            if warmupFramesLeft > 0 { warmupFramesLeft -= 1; return }
             let started = writer.startWriting()
             NSLog("[PromptCapture] writer startWriting=%@ status=%d", started ? "YES" : "NO", writer.status.rawValue)
             guard started else {
