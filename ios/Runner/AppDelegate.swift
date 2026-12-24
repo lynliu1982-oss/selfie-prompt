@@ -40,15 +40,39 @@ private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNav
     }
     return false
   }
-  /// 唯一的7天标准：App里面的计数器记首次打开时间（UserDefaults），
-  /// 满7天且非会员弹无叉付费墙。试用期内是会员、不弹。
+  /// 唯一的7天标准：首次打开时间存钥匙串（手机本地，删App不清、重装不重置），
+  /// 满7天且非会员弹无叉付费墙。试用期内是会员、不弹。不联网、不问苹果。
   static func firstSeenDate() -> Date {
-    let defaults = UserDefaults.standard
-    let stamp = defaults.double(forKey: firstSeen)
-    if stamp > 0 { return Date(timeIntervalSince1970: stamp) }
-    let now = Date()
-    defaults.set(now.timeIntervalSince1970, forKey: firstSeen)
-    return now
+    if let stamp = keychainStamp() { return Date(timeIntervalSince1970: stamp) }
+    // 旧版计数器里的时间迁过来，没有就以现在为首次。
+    let legacy = UserDefaults.standard.double(forKey: firstSeen)
+    let date = legacy > 0 ? Date(timeIntervalSince1970: legacy) : Date()
+    saveKeychainStamp(date.timeIntervalSince1970)
+    return date
+  }
+  private static func keychainStamp() -> Double? {
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: "com.lennywang1331.selfieprompt",
+      kSecAttrAccount as String: firstSeen,
+      kSecReturnData as String: true,
+    ]
+    var item: CFTypeRef?
+    guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+          let data = item as? Data else { return nil }
+    return Double(String(decoding: data, as: UTF8.self))
+  }
+  static func saveKeychainStamp(_ stamp: Double) {
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: "com.lennywang1331.selfieprompt",
+      kSecAttrAccount as String: firstSeen,
+    ]
+    SecItemDelete(query as CFDictionary)
+    var add = query
+    add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+    add[kSecValueData as String] = Data(String(stamp).utf8)
+    SecItemAdd(add as CFDictionary, nil)
   }
   static func register(_ registrar: FlutterApplicationRegistrar) {
     let link = FlutterMethodChannel(name: "selfie_prompt/intro", binaryMessenger: registrar.messenger())
@@ -64,7 +88,7 @@ private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNav
         }
         if call.method == "devSetDays" {
           let days = (call.arguments as? NSNumber)?.doubleValue ?? 0
-          UserDefaults.standard.set(Date().timeIntervalSince1970 - days * 86400, forKey: firstSeen)
+          saveKeychainStamp(Date().timeIntervalSince1970 - days * 86400)
           result(nil)
           return
         }
