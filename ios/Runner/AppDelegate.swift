@@ -190,6 +190,14 @@ private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNav
       if hard { Task { if await active() { close(true) } }; return }
       close(true); return
     }
+    if action == "privacy" {
+      let files = ["zh": "PRIVACY.zh-Hans.md", "zh-Hant": "PRIVACY.zh-Hant.md",
+                   "ja": "PRIVACY.ja.md", "ko": "PRIVACY.ko.md", "es": "PRIVACY.es.md",
+                   "fr": "PRIVACY.fr.md", "de": "PRIVACY.de.md", "pt": "PRIVACY.pt-BR.md"]
+      let file = files[language] ?? "PRIVACY.md"
+      UIApplication.shared.open(URL(string: "https://github.com/lynliu1982-oss/selfie-prompt/blob/main/\(file)")!)
+      return
+    }
     if action == "terms" {
       UIApplication.shared.open(URL(string:"https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)
       return

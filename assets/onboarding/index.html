@@ -303,7 +303,14 @@ $('year').onclick=()=>selectPlan('year');$('week').onclick=()=>selectPlan('week'
 $('purchase').onclick=()=>{if(subscribed)send('close');else if(plans[selected]){ $('purchase').disabled=true;send(selected) }};
 const links=document.querySelectorAll('#wall footer button');
 links[0].onclick=()=>send('restore');
-links[1].disabled=true;
+links[1].onclick=()=>send('privacy');
 links[2].onclick=()=>send('terms');
 
-</script></html>
+</script><style>
+/* 切换方案不跳：按钮下小字与续费说明固定高度，文字长短不撑动版面 */
+#terms{height:16px;line-height:16px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#renew{height:48px;overflow:hidden}
+#sheet #plans .plan{min-height:56px}
+#purchase{height:54px}
+</style>
+</html>
