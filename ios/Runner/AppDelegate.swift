@@ -32,7 +32,7 @@ private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNav
   static var channel: FlutterMethodChannel?
   static let seen = "teleprompter.intro.v1"
   static let firstSeen = "teleprompter.firstSeen.v1"
-  static let ids = ["com.lennywang1331.selfieprompt.annual","com.lennywang1331.selfieprompt.weekly"]
+  static let ids = ["com.lennywang1331.selfieprompt.annual","com.lennywang1331.selfieprompt.weekly2"]
   /// 会员判定：StoreKit 当前权益里有年付/周付任一未撤销交易（含7天免费试用期内）。
   static func isMember() async -> Bool {
     for await item in Transaction.currentEntitlements {
@@ -83,7 +83,8 @@ private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNav
         if call.method == "devInfo" {
           let firstDate = firstSeenDate()
           result(["days": Date().timeIntervalSince(firstDate) / 86400,
-                  "member": await isMember()])
+                  "member": await isMember(),
+                  "productLog": UserDefaults.standard.string(forKey: "dev.productLog") ?? "还没有记录：打开一次付费墙再来看"])
           return
         }
         if call.method == "devSetDays" {
@@ -175,7 +176,16 @@ private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNav
   }
   private func loadProducts() async {
     var info = [String:Any]()
-    for product in (try? await Product.products(for: ids)) ?? [] {
+    var returned: [Product] = []
+    var errorText = ""
+    do { returned = try await Product.products(for: ids) }
+    catch { errorText = "\(error)" }
+    // 开发者页记录：向苹果要了什么、苹果回了什么，分清是苹果没给还是代码问题。
+    let stamp = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
+    let line = "\(stamp) 要：\(ids.joined(separator: ","))｜苹果回：\(returned.map(\.id).joined(separator: ","))\(errorText.isEmpty ? "" : "｜报错：\(errorText)")"
+    let old = UserDefaults.standard.string(forKey: "dev.productLog") ?? ""
+    UserDefaults.standard.set(String((line + "\n" + old).prefix(3000)), forKey: "dev.productLog")
+    for product in returned {
       guard let sub = product.subscription, sub.subscriptionPeriod.value == 1 else {continue}
       let annual = product.id == ids[0]
       guard sub.subscriptionPeriod.unit == (annual ? .year : .week) else {continue}

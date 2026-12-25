@@ -512,6 +512,7 @@ class _DevPageState extends State<_DevPage> {
   static const _channel = MethodChannel('selfie_prompt/intro');
   double? _days;
   bool? _member;
+  String? _productLog;
 
   @override
   void initState() {
@@ -526,6 +527,7 @@ class _DevPageState extends State<_DevPage> {
       setState(() {
         _days = (info['days'] as num).toDouble();
         _member = info['member'] == true;
+        _productLog = info['productLog'] as String?;
       });
     } catch (_) {}
   }
@@ -574,6 +576,14 @@ class _DevPageState extends State<_DevPage> {
             ]),
             const SizedBox(height: 16),
             const Text('改完杀掉 App 冷启动看付费墙。'),
+            const SizedBox(height: 24),
+            const Text('向苹果要产品记录（最新在上）：',
+                style: TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            Expanded(child: SingleChildScrollView(
+              child: Text(_productLog ?? '读取中…',
+                  style: const TextStyle(fontSize: 12)),
+            )),
           ],
         ),
       ),
