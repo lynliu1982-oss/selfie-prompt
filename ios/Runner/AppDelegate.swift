@@ -174,11 +174,6 @@ private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNav
       try? await Task.sleep(nanoseconds: 4_000_000_000)
     }
   }
-  private func logDev(_ text: String) {
-    let stamp = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
-    let old = UserDefaults.standard.string(forKey: "dev.productLog") ?? ""
-    UserDefaults.standard.set(String(("\(stamp) \(text)\n" + old).prefix(3000)), forKey: "dev.productLog")
-  }
   private func loadProducts() async {
     var info = [String:Any]()
     var returned: [Product] = []
@@ -186,7 +181,10 @@ private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNav
     do { returned = try await Product.products(for: ids) }
     catch { errorText = "\(error)" }
     // 开发者页记录：向苹果要了什么、苹果回了什么，分清是苹果没给还是代码问题。
-    logDev("要：\(ids.joined(separator: ","))｜苹果回：\(returned.map(\.id).joined(separator: ","))\(errorText.isEmpty ? "" : "｜报错：\(errorText)")")
+    let stamp = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
+    let line = "\(stamp) 要：\(ids.joined(separator: ","))｜苹果回：\(returned.map(\.id).joined(separator: ","))\(errorText.isEmpty ? "" : "｜报错：\(errorText)")"
+    let old = UserDefaults.standard.string(forKey: "dev.productLog") ?? ""
+    UserDefaults.standard.set(String((line + "\n" + old).prefix(3000)), forKey: "dev.productLog")
     for product in returned {
       guard let sub = product.subscription, sub.subscriptionPeriod.value == 1 else {continue}
       let annual = product.id == ids[0]
@@ -232,17 +230,16 @@ private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNav
           try await AppStore.sync()
           if await active() {close(true)} else {emit(["message":"none"])}
         } else if let p = products[action] {
-          logDev("点购买 \(action) 产品 \(p.id)，向苹果发起")
           switch try await p.purchase() {
           case .success(.verified(let tx)):
             await tx.finish()
             if await active() {close(true)}
-          case .userCancelled: logDev("购买 \(action)：用户取消")
+          case .userCancelled: break
           case .pending: emit(["message":"pending"])
           default: emit(["message":"failed"])
           }
         }
-      } catch { logDev("购买 \(action) 报错：\(error)"); emit(["message":"retry","error":"\(error)"]) }
+      } catch { emit(["message":"retry","error":"\(error)"]) }
     }
   }
 }
