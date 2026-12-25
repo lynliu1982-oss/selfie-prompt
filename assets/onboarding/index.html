@@ -286,7 +286,7 @@ function selectPlan(key){
   row.querySelector('.trial').textContent=(p.trial!==false?L.trial+' · ':'')+L.cancel;
  }
  const p=plans[key];
- $('purchase').disabled=!p&&!subscribed;
+ $('purchase').disabled=false;
  $('purchase').textContent=subscribed?L.next:!p||p.trial?L.start:L.subscribe;
  $('terms').textContent=subscribed?L.active:!p?L.days+' · '+L.cancel:p.trial?L.days+' · '+L.cancel:L.cancel;
  $('renew').textContent=subscribed?'':(p?(p.trial?L.after+' ':'')+'\u2068'+p.price+'\u2069 / '+L[key]+' · ':'')+L.renewal;
@@ -300,7 +300,7 @@ function receiveStore(data){
 $('dismiss').onclick=()=>send('close');
 $('go').onclick=()=>step===0?change(1):showWall();
 $('year').onclick=()=>selectPlan('year');$('week').onclick=()=>selectPlan('week');
-$('purchase').onclick=()=>{if(subscribed)send('close');else if(plans[selected]){ $('purchase').disabled=true;send(selected) }};
+$('purchase').onclick=()=>{if(subscribed)send('close');else if(plans[selected]){ $('purchase').disabled=true;send(selected) }else{ $('feedback').textContent='Loading price… tap again in a few seconds';send('refresh') }};
 const links=document.querySelectorAll('#wall footer button');
 links[0].onclick=()=>send('restore');
 links[1].onclick=()=>send('privacy');

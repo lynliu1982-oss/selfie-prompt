@@ -198,6 +198,7 @@ private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNav
       if hard { Task { if await active() { close(true) } }; return }
       close(true); return
     }
+    if action == "refresh" { Task { await refresh() }; return }
     if action == "privacy" {
       let files = ["zh": "PRIVACY.zh-Hans.md", "zh-Hant": "PRIVACY.zh-Hant.md",
                    "ja": "PRIVACY.ja.md", "ko": "PRIVACY.ko.md", "es": "PRIVACY.es.md",
