@@ -293,7 +293,7 @@ function selectPlan(key){
 }
 function receiveStore(data){
  if(data.active) subscribed=true;
- if(data.plans) plans=data.plans;
+ if(data.plans){plans=data.plans;$('feedback').textContent='Loaded: '+(Object.keys(plans).join(',')||'none');}
  if(data.message) $('feedback').textContent=L[data.message]||L.retry;
  selectPlan(selected);
 }

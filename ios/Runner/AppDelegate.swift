@@ -229,7 +229,7 @@ private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNav
           default: emit(["message":"failed"])
           }
         }
-      } catch { emit(["message":"retry"]) }
+      } catch { emit(["message":"retry","error":"\(error)"]) }
     }
   }
 }
