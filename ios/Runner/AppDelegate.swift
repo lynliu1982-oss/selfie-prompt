@@ -229,7 +229,13 @@ private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNav
         if action == "restore" {
           try await AppStore.sync()
           if await active() {close(true)} else {emit(["message":"none"])}
-        } else if let p = products[action] {
+        } else if action == "year" || action == "week" {
+          // 用户选哪个，就向苹果要哪个，拿到直接买。不提前全拿、不反复拿。
+          let wanted = action == "year" ? Self.ids[0] : Self.ids[1]
+          guard let p = try await Product.products(for: [wanted]).first else {
+            emit(["message":"retry","error":"Apple returned no product for \(wanted)"])
+            return
+          }
           switch try await p.purchase() {
           case .success(.verified(let tx)):
             await tx.finish()
