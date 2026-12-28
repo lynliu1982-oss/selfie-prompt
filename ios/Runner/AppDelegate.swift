@@ -200,6 +200,22 @@ private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNav
     }
     emit(["plans":info])
   }
+  /// 开发者页面：付费墙左上角 logo 连点7下进入，调已用天数（首次打开时间存钥匙串）。
+  private func showDevPanel() {
+    let days = Date().timeIntervalSince(Self.firstSeenDate()) / 86400
+    let sheet = UIAlertController(title: "开发者页面",
+      message: String(format: "已用 %.2f 天（满7天无叉墙）", days), preferredStyle: .actionSheet)
+    func set(_ d: Double) { Self.saveKeychainStamp(Date().timeIntervalSince1970 - d * 86400) }
+    sheet.addAction(UIAlertAction(title: "天数归零（从头算7天）", style: .default) { _ in set(0) })
+    sheet.addAction(UIAlertAction(title: "天数打满（满7天，无叉墙）", style: .default) { _ in set(7) })
+    sheet.addAction(UIAlertAction(title: "减1天", style: .default) { _ in set(max(0, days - 1)) })
+    sheet.addAction(UIAlertAction(title: "加1天", style: .default) { _ in set(days + 1) })
+    sheet.addAction(UIAlertAction(title: "关闭", style: .cancel))
+    if let pop = sheet.popoverPresentationController {
+      pop.sourceView = view; pop.sourceRect = CGRect(x: 40, y: 80, width: 1, height: 1)
+    }
+    present(sheet, animated: true)
+  }
   func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
     guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.isFileURL == true,
           let action = message.body as? String else {return}
@@ -209,6 +225,7 @@ private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNav
       close(true); return
     }
     if action == "refresh" { Task { await refresh() }; return }
+    if action == "dev" { showDevPanel(); return }
     if action == "privacy" {
       let files = ["zh": "PRIVACY.zh-Hans.md", "zh-Hant": "PRIVACY.zh-Hant.md",
                    "ja": "PRIVACY.ja.md", "ko": "PRIVACY.ko.md", "es": "PRIVACY.es.md",

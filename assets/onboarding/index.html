@@ -298,6 +298,7 @@ function receiveStore(data){
  selectPlan(selected);
 }
 $('dismiss').onclick=()=>send('close');
+let logoTaps=0,logoAt=0;document.querySelector('#wall header img').onclick=()=>{const now=Date.now();if(now-logoAt>2000)logoTaps=0;logoAt=now;if(++logoTaps>=7){logoTaps=0;send('dev')}};
 $('go').onclick=()=>step===0?change(1):showWall();
 $('year').onclick=()=>selectPlan('year');$('week').onclick=()=>selectPlan('week');
 $('purchase').onclick=()=>{if(subscribed)send('close');else{ $('purchase').disabled=true;send(selected) }};
