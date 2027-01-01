@@ -58,7 +58,6 @@ class ClipEditor {
     const labels = [
       'editTab', 'goEdit', 'importMovie', 'speed', 'editCaption', 'restore', 'onlyCaption', 'pickWords', 'search', 'selectPauses', 'deselectAll', 'retranscribe', 'download', 'processing', 'empty', 'unsupported', 'invalidMedia', 'notice', 'done', 'back', 'requires26', 'save', 'cancel', 'delete', 'pause', 'settings',
     ];
-    UsageCounter.bump('edit_page');
     try {
       final output = await _channel.invokeMapMethod<String,dynamic>('editClip', {
         'path': path, 'locale': AppStrings.recognitionLocale(setting),

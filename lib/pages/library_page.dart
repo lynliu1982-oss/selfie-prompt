@@ -45,6 +45,7 @@ class _LibraryPageState extends State<LibraryPage>
     _tabController = TabController(length: 3, vsync: this);
     _tabController.addListener(() {
       if (mounted && _tabController.index != _tabIndex) {
+        if (_tabController.index == 1) UsageCounter.bump('edit_page');
         setState(() => _tabIndex = _tabController.index);
       }
     });
