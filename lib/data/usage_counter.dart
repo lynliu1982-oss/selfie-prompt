@@ -13,7 +13,7 @@ class UsageCounter {
   static const _channel = MethodChannel('selfie_prompt/intro');
   static const fields = [
     'app_launch', 'free_trial', 'paywall_close', 'new_script', 'record',
-    'record_to_edit', 'edit_page', 'edit_save', 'edit_delete',
+    'record_to_edit', 'edit_page', 'edit_save', 'edit_delete', 'edit_import',
   ];
   static Timer? _timer;
 

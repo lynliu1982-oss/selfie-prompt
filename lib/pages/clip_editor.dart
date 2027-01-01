@@ -96,6 +96,7 @@ class ClipHome extends StatefulWidget {
 class _ClipHomeState extends State<ClipHome> {
   bool busy = false;
   Future<void> _pick() async {
+    UsageCounter.bump('edit_import');
     setState(() => busy = true);
     final kind = await ClipEditor.open(context,widget.setting);
     if (!mounted) return;
