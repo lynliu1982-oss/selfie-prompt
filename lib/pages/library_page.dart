@@ -76,7 +76,7 @@ class _LibraryPageState extends State<LibraryPage>
 
   Future<void> _create() async {
     DiagLog.instance.log('tap_new');
-    UsageCounter.bump('new_prompt');
+    UsageCounter.bump('new_script');
     final result = await Navigator.of(context).push<PromptItem>(
       MaterialPageRoute(
         builder: (_) => EditorPage(library: widget.library),

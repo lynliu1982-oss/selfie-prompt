@@ -285,7 +285,7 @@ final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNavigationD
           }
           switch try await p.purchase() {
           case .success(.verified(let tx)):
-            Self.bumpUsage("trial_start")
+            Self.bumpUsage("free_trial")
             await tx.finish()
             if await active() {close(true)}
           case .userCancelled: break

@@ -286,7 +286,7 @@ class _PlaybackPageState extends State<PlaybackPage> {
                   _button('discard',false,() => Navigator.pop(context,PlaybackDecision.discard)),
                   const SizedBox(width: 8),
                 ],
-                _button('goEdit',_saved,() { UsageCounter.bump('go_edit'); _handleAction(true); }),
+                _button('goEdit',_saved,() { UsageCounter.bump('record_to_edit'); _handleAction(true); }),
                 const SizedBox(width: 8),
                 _button(_saved ? 'savedTab' : 'store',!_saved,_saved ? null : () => _handleAction(false)),
               ]),

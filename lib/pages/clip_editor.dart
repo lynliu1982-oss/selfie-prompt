@@ -58,7 +58,7 @@ class ClipEditor {
     const labels = [
       'editTab', 'goEdit', 'importMovie', 'speed', 'editCaption', 'restore', 'onlyCaption', 'pickWords', 'search', 'selectPauses', 'deselectAll', 'retranscribe', 'download', 'processing', 'empty', 'unsupported', 'invalidMedia', 'notice', 'done', 'back', 'requires26', 'save', 'cancel', 'delete', 'pause', 'settings',
     ];
-    UsageCounter.bump('clip_page');
+    UsageCounter.bump('edit_page');
     try {
       final output = await _channel.invokeMapMethod<String,dynamic>('editClip', {
         'path': path, 'locale': AppStrings.recognitionLocale(setting),
@@ -70,7 +70,7 @@ class ClipEditor {
         path: output['path'] as String, audio: audio, title: title, lang: lang, edited: true,
         duration: (output['duration'] as num).toDouble(), bytes: output['bytes'] as int,
       );
-      UsageCounter.bump('clip_save');
+      UsageCounter.bump('edit_save');
       notify(warning ?? t(audio ? 'audioSaved' : 'videoSaved'));
       return audio ? 'audio' : 'video';
     } on PlatformException catch (error) {
