@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../app/app_theme.dart';
 import '../data/prompt_library.dart';
 import '../data/prompt_stats.dart';
+import '../data/usage_counter.dart';
 import '../diag/diag_log.dart';
 import '../i18n/app_strings.dart';
 import 'clip_editor.dart';
@@ -75,6 +76,7 @@ class _LibraryPageState extends State<LibraryPage>
 
   Future<void> _create() async {
     DiagLog.instance.log('tap_new');
+    UsageCounter.bump('new_prompt');
     final result = await Navigator.of(context).push<PromptItem>(
       MaterialPageRoute(
         builder: (_) => EditorPage(library: widget.library),

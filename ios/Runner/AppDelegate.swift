@@ -28,7 +28,7 @@ import WebKit
 import StoreKit
 
 @MainActor
-private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNavigationDelegate {
+final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNavigationDelegate {
   static var channel: FlutterMethodChannel?
   static let seen = "teleprompter.intro.v1"
   static let firstSeen = "teleprompter.firstSeen.v1"
@@ -74,12 +74,42 @@ private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNav
     add[kSecValueData as String] = Data(String(stamp).utf8)
     SecItemAdd(add as CFDictionary, nil)
   }
+  /// 设备号：代码随机生成存钥匙串，删App重装不变。
+  static func deviceId() -> String {
+    let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: "com.lennywang1331.selfieprompt",
+      kSecAttrAccount as String: "teleprompter.deviceId.v1", kSecReturnData as String: true]
+    var item: CFTypeRef?
+    if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+       let data = item as? Data, let id = String(data: data, encoding: .utf8) { return id }
+    let id = UUID().uuidString
+    var add = query; add.removeValue(forKey: kSecReturnData as String)
+    add[kSecValueData as String] = Data(id.utf8)
+    add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+    SecItemAdd(add as CFDictionary, nil)
+    return id
+  }
+  /// 原生侧使用计数（付费墙叉/开始试用/剪辑删除），Dart 定时合并上传。
+  static func bumpUsage(_ field: String) {
+    let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
+    let key = "\(f.string(from: Date())).\(field)"
+    var counts = UserDefaults.standard.dictionary(forKey: "usage.counts") ?? [:]
+    counts[key] = (counts[key] as? Int ?? 0) + 1
+    UserDefaults.standard.set(counts, forKey: "usage.counts")
+  }
   static func register(_ registrar: FlutterApplicationRegistrar) {
     let link = FlutterMethodChannel(name: "selfie_prompt/intro", binaryMessenger: registrar.messenger())
     channel = link
     link.setMethodCallHandler { call, result in
       Task { @MainActor in
         // 开发者页面：查/调试用天数（首次打开时间）。中文页在 Flutter 侧。
+        if call.method == "deviceId" { result(deviceId()); return }
+        if call.method == "usageCounts" {
+          result(UserDefaults.standard.dictionary(forKey: "usage.counts") ?? [:]); return
+        }
+        if call.method == "usageClear" {
+          UserDefaults.standard.removeObject(forKey: "usage.counts"); result(nil); return
+        }
         if call.method == "devInfo" {
           let firstDate = firstSeenDate()
           result(["days": Date().timeIntervalSince(firstDate) / 86400,
@@ -222,7 +252,7 @@ private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNav
     if action == "close" {
       // 硬付费墙没有叉；就算页面发来 close，非会员也不关。
       if hard { Task { if await active() { close(true) } }; return }
-      close(true); return
+      Self.bumpUsage("paywall_close"); close(true); return
     }
     if action == "refresh" { Task { await refresh() }; return }
     if action == "dev" { showDevPanel(); return }
@@ -255,6 +285,7 @@ private final class IntroScreen: UIViewController, WKScriptMessageHandler, WKNav
           }
           switch try await p.purchase() {
           case .success(.verified(let tx)):
+            Self.bumpUsage("trial_start")
             await tx.finish()
             if await active() {close(true)}
           case .userCancelled: break

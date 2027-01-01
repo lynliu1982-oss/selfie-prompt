@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import 'app/app_theme.dart';
 import 'data/prompt_library.dart';
+import 'data/usage_counter.dart';
 import 'diag/diag_log.dart';
 import 'i18n/app_strings.dart';
 import 'pages/library_page.dart';
@@ -39,6 +40,7 @@ Future<void> main() async {
 
   final library = await PromptLibrary.load();
   runApp(SelfiePromptApp(library: library));
+  UsageCounter.start();
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await const MethodChannel('selfie_prompt/intro').invokeMethod<void>('first', AppStrings.resolve(library.settings.language));

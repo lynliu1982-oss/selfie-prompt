@@ -472,6 +472,7 @@ private struct ClipEditor: View {
         return GeometryReader { proxy in
             HStack(spacing:10) {
                 Button {
+                    IntroScreen.bumpUsage("clip_delete")
                     closeSearch()
                     change(studio.phrases.compactMap { $0.confirmed() })
                 } label: {

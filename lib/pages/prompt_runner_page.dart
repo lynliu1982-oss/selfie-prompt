@@ -12,6 +12,7 @@ import '../capture/record_format.dart';
 import '../coordinator/selfie_prompt_controller.dart';
 import '../data/local_file.dart';
 import '../data/prompt_library.dart';
+import '../data/usage_counter.dart';
 import '../diag/diag_log.dart';
 import '../i18n/app_strings.dart';
 import '../prompt/panel_geometry.dart';
@@ -531,6 +532,7 @@ class _PromptRunnerPageState extends State<PromptRunnerPage> {
         }
       } else {
         if (!await _hasAccess('video')) return;
+        UsageCounter.bump('record');
         await _controller.startRecording();
       }
     } catch (_) {

@@ -8,6 +8,7 @@ import '../app/app_theme.dart';
 import '../data/prompt_library.dart';
 import '../i18n/app_strings.dart';
 
+import '../data/usage_counter.dart';
 import 'clip_editor.dart';
 import 'saved_page.dart';
 
@@ -285,7 +286,7 @@ class _PlaybackPageState extends State<PlaybackPage> {
                   _button('discard',false,() => Navigator.pop(context,PlaybackDecision.discard)),
                   const SizedBox(width: 8),
                 ],
-                _button('goEdit',_saved,() => _handleAction(true)),
+                _button('goEdit',_saved,() { UsageCounter.bump('go_edit'); _handleAction(true); }),
                 const SizedBox(width: 8),
                 _button(_saved ? 'savedTab' : 'store',!_saved,_saved ? null : () => _handleAction(false)),
               ]),
